@@ -1,4 +1,5 @@
 import { describe, it, expect } from "vitest";
+import { buildAskSnapshot } from "./aiSnapshot";
 import { AskRequestSchema, AI_WIDGET_TYPES, AiClarificationSchema, AskResultEventSchema } from "./aiAsk";
 
 const base = () => ({
@@ -160,5 +161,32 @@ describe("Phase 139 snapshot extensions", () => {
     expect(bad([{ ...e, reason: "x".repeat(301) }])).toBe(false);
     expect(bad([{ ...e, rowCount: -1 }])).toBe(false);
     expect(bad(Array.from({ length: 51 }, () => e))).toBe(false);
+  });
+});
+
+describe("Phase 153 snapshot layer names", () => {
+  const map = { id: 1, type: "map", title: "m" };
+  const snapOf = (layer: Record<string, unknown>) => buildAskSnapshot({ widgets: [map], layouts: {}, layers: [layer as any], dynamicViews: [] });
+  it("REFS153-3 snapshot lists track + class-break names and spatialMode, never break values", () => {
+    const cb = JSON.stringify({ attr: "vehicle_type", valsType: "categorical", breaks: [{ value: "SENTINEL_CAT_7Q", min: 13371337.25 }] });
+    const tr = JSON.stringify({ enabled: true, xCol: "X", yCol: "Y", trackIdAttr: "TRACKID", trackOrderAttr: "TIMESTAMP" });
+    const snapshot = snapOf({ id: 7, table_id: 5, config: { name: "Trips", renderMode: "classbreak", spatialMode: "track" }, cb_config: cb, track_config: tr });
+    expect(snapshot.layers[0]!.spatialMode).toBe("track");
+    expect(snapshot.layers[0]!.columns).toEqual(["vehicle_type", "X", "Y", "TRACKID", "TIMESTAMP"]);
+    const json = JSON.stringify(snapshot);
+    expect(json).not.toContain("SENTINEL_CAT_7Q");
+    expect(json).not.toContain("13371337");
+    expect(AskRequestSchema.safeParse({ ...base(), snapshot }).success).toBe(true);
+  });
+  it("REFS153-4 cap is 8 columns", () => {
+    const cfg = (n: number) => Object.fromEntries(["latColumn", "lonColumn", "wktColumn", "wkbColumn", "valueColumn"].slice(0, Math.min(n, 5)).map((k, i) => [k, `c${i}`]));
+    const track = { xCol: "x1", yCol: "y1", trackIdAttr: "t1", trackOrderAttr: "o1" };
+    const eight = snapOf({ id: 1, config: cfg(4), track_config: track });
+    expect(eight.layers[0]!.columns).toHaveLength(8);
+    const nine = snapOf({ id: 1, config: cfg(5), cb_config: { attr: "cb1" }, track_config: track });
+    expect(nine.layers[0]!.columns).toEqual(["c0", "c1", "c2", "c3", "c4", "cb1", "x1", "y1"]);
+    const layer = (n: number) => ({ id: 2, widgetId: 1, columns: Array.from({ length: n }, (_, i) => `c${i}`) });
+    expect(ok({ ...base(), snapshot: { ...base().snapshot, layers: [layer(8)] } })).toBe(true);
+    expect(ok({ ...base(), snapshot: { ...base().snapshot, layers: [layer(9)] } })).toBe(false);
   });
 });

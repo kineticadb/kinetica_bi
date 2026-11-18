@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
   AiKeepRequestSchema,
+  AiKeepLayerAddSchema,
   KEEP_CONFLICT_MESSAGE,
   KEEP_FAILED_MESSAGE,
   KEEP_RIGHTS_ORDER,
@@ -137,5 +138,14 @@ describe("dashboard version headers (141)", () => {
     expect(DASHBOARD_VERSION_HEADER).toBe("X-Kbi-Dashboard-Version");
     expect(DASHBOARD_VERSION_READ_HEADER).toBe("X-Kbi-Dashboard-Version-Read");
     expect([...DASHBOARD_VERSION_LISTS]).toEqual(["widgets", "layers", "dynamic-views", "tables"]);
+  });
+});
+
+describe("Keep layer add cb/track fields (153)", () => {
+  const base = { tempId: -2, tableId: 5, config: {} };
+  it("REFS153-5 accepts optional nullable strings, rejects oversize and non-string", () => {
+    expect(AiKeepLayerAddSchema.safeParse({ ...base, cb_config: "{}", track_config: null }).success).toBe(true);
+    expect(AiKeepLayerAddSchema.safeParse({ ...base, cb_config: "x".repeat(20001) }).success).toBe(false);
+    expect(AiKeepLayerAddSchema.safeParse({ ...base, cb_config: { attr: "a" } }).success).toBe(false);
   });
 });
