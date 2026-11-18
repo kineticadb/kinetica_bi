@@ -1,5 +1,5 @@
 // 150: future-tense wording of a pending AI proposal (client-side; values stay out of Turn.answer and the audit). Plain text only.
-import type { AskRequest } from "@kinetica-bi/shared";
+import { aiLayerKindWord, type AskRequest } from "@kinetica-bi/shared";
 import { buildChipText, type DrillDownDataType } from "../columnTypes";
 import type { SessionBaseline } from "./types";
 
@@ -75,8 +75,9 @@ export function describeProposal(ops: readonly unknown[], names: ProposalNames):
       case "add_layer": {
         const name = str(raw.name);
         const tempId = num(raw.tempId);
-        if (tempId !== null) layers[tempId] = name ?? "heatmap layer";
-        return name ? `Will add heatmap layer "${name}"` : `Will add a heatmap layer to ${wref(num(raw.widgetId))}`;
+        const kind = aiLayerKindWord(str(raw.renderMode) ?? undefined, str(raw.spatialMode) ?? undefined);
+        if (tempId !== null) layers[tempId] = name ?? `${kind} layer`;
+        return name ? `Will add ${kind} layer "${name}"` : `Will add a ${kind} layer to ${wref(num(raw.widgetId))}`;
       }
       case "add_dynamic_view": {
         const name = str(raw.name);
