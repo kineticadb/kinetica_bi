@@ -14,12 +14,12 @@ const drift = (names: string[]) => {
   const table = Object.keys(VIEWER_AI_TOOL_CLASS);
   return { unclassified: names.filter((n) => !table.includes(n)).sort(), stale: table.filter((n) => !names.includes(n)).sort() };
 };
-const CHANGE = ["add_widget", "edit_widget", "rename_widget", "change_widget_type", "set_layout", "add_heatmap_layer", "edit_heatmap_layer", "set_layer_visibility", "patch", "add_dynamic_view", "remove_widget", "remove_layer", "remove_dynamic_view"];
+const CHANGE = ["add_widget", "edit_widget", "rename_widget", "change_widget_type", "set_layout", "add_heatmap_layer", "edit_heatmap_layer", "set_layer_visibility", "patch", "add_dynamic_view", "remove_widget", "remove_layer", "remove_dynamic_view", "add_point_layer", "add_class_break_layer", "add_track_layer", "edit_point_layer", "edit_class_break_layer", "edit_track_layer", "make_heatmap_layer"];
 
 describe("Viewer AI classification (152)", () => {
-  it("VAICLS-1: every registered tool is classified, none stale (20)", () => {
+  it("VAICLS-1: every registered tool is classified, none stale (27)", () => {
     const names = reg().tools.map((t) => t.name);
-    expect(names).toHaveLength(20);
+    expect(names).toHaveLength(27);
     expect(drift(names)).toEqual({ unclassified: [], stale: [] });
     expect(names.sort()).toEqual(Object.keys(VIEWER_AI_TOOL_CLASS).sort());
   });
@@ -55,7 +55,7 @@ describe("Viewer AI classification (152)", () => {
   it("VAICLS-6: offered narrows specs only; byName stays complete", () => {
     const r = buildToolRegistry({ dataAccess: "query", extraTools: [...QUERY_TOOLS], offered: (t) => isToolAllowedForViewerMode(t.name, "answers_filters") });
     expect(r.specs.map((s) => s.name).sort()).toEqual(["apply_filter", "clear_filter", "describe_table", "get_column_profile", "get_dashboard", "list_tables", "run_query"]);
-    expect(r.tools).toHaveLength(20);
+    expect(r.tools).toHaveLength(27);
     expect(r.byName.get("add_widget")).toBeDefined();
   });
 });

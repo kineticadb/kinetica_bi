@@ -3,6 +3,7 @@ import { AI_HEATMAP_RAMPS, AI_PALETTE_NAMES, AI_WIDGET_TYPES, type AskRequest } 
 import {
   AI_DV_RULES,
   AI_FILTER_RULES,
+  AI_LAYER_RULES,
   AI_SYSTEM_RULES,
   AI_TRAILER_RULE,
   buildConversationMessages,
@@ -99,6 +100,11 @@ describe("CTX snapshot + system parts", () => {
     for (const needle of ["Omit tableId unless the user named a table", "never guess a value", "clear_filter with no arguments"]) expect(AI_FILTER_RULES, needle).toContain(needle);
     expect(AI_SYSTEM_RULES.split(AI_FILTER_RULES)).toHaveLength(2);
     expect(AI_SYSTEM_RULES.split("\n").length).toBeLessThanOrEqual(30);
+  });
+  it("TOOL153-9 layer rules appear once", () => {
+    for (const needle of ["add_point_layer", "add_class_break_layer", "add_track_layer", "make_heatmap_layer", "never send break values or colours", "x, y, TIMESTAMP and TRACKID", "one of its candidates", "same tempId or layer id", "unless the user asks to rename"])
+      expect(AI_LAYER_RULES, needle).toContain(needle);
+    expect(AI_SYSTEM_RULES.split(AI_LAYER_RULES)).toHaveLength(2);
   });
   it("CTXDV-1 dynamic view rules: three lines, once, before the filter rules", () => {
     expect(AI_DV_RULES.split("\n")).toHaveLength(3);
