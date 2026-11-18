@@ -1,5 +1,5 @@
 // Phase 136 (D-03, D-10, D-11..D-13, D-23): positive AI config catalogue. Pure (zod only).
-// Never imports ./aiOp (aiOp imports AiHeatmapStyleSchema from here).
+// Never imports ./aiOp (aiOp imports the layer schemas from here).
 import { z } from "zod";
 import { AI_PALETTE_NAMES, AiIdentifierSchema, CHART_AGGREGATIONS, getWidgetAllowListSchemas } from "./actionAllowList";
 import type { AiWidgetType } from "./aiAsk";
@@ -135,6 +135,26 @@ export const AI_HEATMAP_PATCH_KEYS = [
   "colormap", "reverseColormap", "blurRadius", "opacity", "valueColumn", "visible", "name",
 ] as const;
 
+// 153: AI map layer kinds (AILAYER-V22-01..04). One applicability table for add_layer and layer patches.
+export const AI_LAYER_RENDER_MODES = ["raster", "heatmap", "classbreak"] as const; // contour excluded (CB-V17-01)
+export type AiLayerRenderMode = (typeof AI_LAYER_RENDER_MODES)[number];
+export const AI_LAYER_SPATIAL_MODES = ["latlon", "wkt", "wkb", "track"] as const;
+export type AiLayerSpatialMode = (typeof AI_LAYER_SPATIAL_MODES)[number];
+export const AI_POINT_SHAPES = ["circle", "square", "diamond", "dot", "hollowcircle"] as const;
+export const AI_CB_METHODS = ["quantile", "equal", "stddev", "top_values"] as const;
+export type AiCbMethod = (typeof AI_CB_METHODS)[number];
+/** ColorBrewer ids only: no hex anywhere in the AI contract. */
+export const AI_CB_THEMES = [
+  "YlOrRd", "YlGnBu", "OrRd", "PuBu", "BuGn", "Blues", "Greens", "Reds", "Purples", "Oranges",
+  "RdYlBu", "Spectral", "RdBu", "PiYG", "BrBG", "Set1", "Set2", "Dark2", "Paired", "Accent",
+] as const;
+export type AiCbTheme = (typeof AI_CB_THEMES)[number];
+export const AI_CB_DEFAULT_THEME = { numeric: "YlOrRd", categorical: "Dark2" } as const satisfies Record<"numeric" | "categorical", AiCbTheme>;
+export const AI_CB_COUNT_DEFAULT = 5;
+export const AI_CB_COUNT_MAX = 10;
+export const AI_CB_OTHER = "<other>";
+export const AI_CB_STAMPED_REASON = "class breaks are computed by the server; send only column, method, count and theme";
+
 const HEATMAP_FIELDS = {
   colormap: z.enum(AI_HEATMAP_RAMPS),
   reverseColormap: z.boolean(),
@@ -142,28 +162,152 @@ const HEATMAP_FIELDS = {
   opacity: z.number().min(0).max(1),
   valueColumn: AiIdentifierSchema,
 };
-const PATCH_SCHEMAS: Record<string, z.ZodTypeAny> = {
-  ...HEATMAP_FIELDS,
-  visible: z.boolean(),
-  name: z.string().trim().min(1).max(100),
-};
 
 export const AiHeatmapStyleSchema = z.object(HEATMAP_FIELDS).partial().strict();
 
-/** D-13: only heatmap layers can be restyled; `visible` is accepted on any layer. */
-export function validateAiLayerPatch(patch: Record<string, unknown>, renderMode: string | undefined): AiValidation {
+export const AiLayerStyleSchema = z
+  .object({
+    ...HEATMAP_FIELDS,
+    colour: z.enum(AI_PALETTE_NAMES),
+    pointSize: z.number().int().min(1).max(20),
+    pointShape: z.enum(AI_POINT_SHAPES),
+  })
+  .partial()
+  .strict();
+
+export const AiCbStampedBreakSchema = z.union([
+  z.object({ min: z.number().finite(), max: z.number().finite() }).strict(),
+  z.object({ value: z.string().min(1).max(200) }).strict(),
+]);
+
+export const AiClassBreaksSchema = z
+  .object({
+    column: AiIdentifierSchema,
+    method: z.enum(AI_CB_METHODS),
+    count: z.number().int().min(2).max(AI_CB_COUNT_MAX),
+    theme: z.enum(AI_CB_THEMES),
+    valsType: z.enum(["numeric", "categorical"]),
+    breaks: z.array(AiCbStampedBreakSchema).min(2).max(AI_CB_COUNT_MAX),
+  })
+  .partial()
+  .strict();
+export type AiClassBreaks = z.infer<typeof AiClassBreaksSchema>;
+
+export const AiTrackSchema = z
+  .object({
+    xColumn: AiIdentifierSchema,
+    yColumn: AiIdentifierSchema,
+    idColumn: AiIdentifierSchema,
+    orderColumn: AiIdentifierSchema,
+    headSize: z.number().int().min(1).max(30),
+    lineWidth: z.number().int().min(1).max(20),
+  })
+  .partial()
+  .strict();
+export type AiTrack = z.infer<typeof AiTrackSchema>;
+
+const PATCH_SCHEMAS: Record<string, z.ZodTypeAny> = {
+  ...HEATMAP_FIELDS,
+  colour: z.enum(AI_PALETTE_NAMES),
+  pointSize: z.number().int().min(1).max(20),
+  pointShape: z.enum(AI_POINT_SHAPES),
+  visible: z.boolean(),
+  name: z.string().trim().min(1).max(100),
+  renderMode: z.enum(AI_LAYER_RENDER_MODES),
+  spatialMode: z.enum(AI_LAYER_SPATIAL_MODES),
+  latColumn: AiIdentifierSchema,
+  lonColumn: AiIdentifierSchema,
+  wktColumn: AiIdentifierSchema,
+  wkbColumn: AiIdentifierSchema,
+  classBreaks: AiClassBreaksSchema,
+  track: AiTrackSchema,
+};
+
+export function aiLayerKindWord(renderMode: string | undefined, spatialMode: string | undefined): string {
+  if (renderMode === "heatmap") return "heatmap";
+  if (renderMode === "raster") return spatialMode === "track" ? "track" : "point";
+  if (renderMode === "classbreak") return spatialMode === "track" ? "track class-break" : "class-break";
+  return renderMode ?? "unknown";
+}
+
+/** key -> predicate over the effective (renderMode, spatialMode). Keys absent here (opacity, name, visible, ...) always apply. */
+const KEY_APPLIES: Record<string, (rm: string | undefined, sm: string | undefined) => boolean> = {
+  colormap: (rm) => rm === "heatmap",
+  reverseColormap: (rm) => rm === "heatmap",
+  blurRadius: (rm) => rm === "heatmap",
+  valueColumn: (rm) => rm === "heatmap",
+  colour: (rm) => rm === "raster",
+  pointSize: (rm, sm) => (rm === "raster" || rm === "classbreak") && sm !== "track",
+  pointShape: (rm, sm) => (rm === "raster" || rm === "classbreak") && sm !== "track",
+  classBreaks: (rm) => rm === "classbreak",
+  track: (_rm, sm) => sm === "track",
+  latColumn: (_rm, sm) => sm === "latlon",
+  lonColumn: (_rm, sm) => sm === "latlon",
+  wktColumn: (_rm, sm) => sm === "wkt",
+  wkbColumn: (_rm, sm) => sm === "wkb",
+};
+
+/** The ONE applicability table, shared by parseAiOp (add_layer) and validateAiLayerPatch. */
+export function aiLayerKeyProblems(keys: readonly string[], renderMode: string | undefined, spatialMode: string | undefined): string[] {
+  const out: string[] = [];
+  for (const k of keys) {
+    const rule = Object.prototype.hasOwnProperty.call(KEY_APPLIES, k) ? KEY_APPLIES[k] : undefined;
+    if (rule && !rule(renderMode, spatialMode)) out.push(`${k} doesn't apply to a ${aiLayerKindWord(renderMode, spatialMode)} layer`);
+  }
+  if (renderMode === "heatmap" && spatialMode === "track") {
+    out.push("a track layer can't be a heatmap; send spatialMode latlon, wkt or wkb with its columns");
+  }
+  return out;
+}
+
+/** 153 replaced D-13 (heatmap-only): a patch is judged against the EFFECTIVE kind after the patch; `visible`/`name` apply to any layer. */
+export function validateAiLayerPatch(
+  patch: Record<string, unknown>,
+  current: string | undefined | { renderMode?: string; spatialMode?: string },
+  opts?: { allowServerStamped?: boolean },
+): AiValidation {
+  const cur = typeof current === "string" || current === undefined ? { renderMode: current } : current;
+  const rm = (patch.renderMode as string | undefined) ?? cur.renderMode;
+  const sm = (patch.spatialMode as string | undefined) ?? cur.spatialMode;
   const reasons: string[] = [];
-  for (const k of Object.keys(patch)) {
+  const push = (r: string) => { if (!reasons.includes(r)) reasons.push(r); };
+  const keys = Object.keys(patch);
+  const stampedKeys = new Set<string>();
+  for (const k of keys) {
     const schema = Object.prototype.hasOwnProperty.call(PATCH_SCHEMAS, k) ? PATCH_SCHEMAS[k] : undefined;
     if (!schema) {
-      reasons.push(`layer key "${k}" is not allowed`);
+      push(`layer key "${k}" is not allowed`);
       continue;
     }
-    if (k !== "visible" && renderMode !== "heatmap") {
-      if (!reasons.includes("only heatmap layers can be restyled")) reasons.push("only heatmap layers can be restyled");
-      continue;
+    if (k === "classBreaks" && patch[k] && typeof patch[k] === "object" && !Array.isArray(patch[k])) {
+      const cb = patch[k] as Record<string, unknown>;
+      if (cb.breaks !== undefined || cb.valsType !== undefined) {
+        if (!opts?.allowServerStamped) {
+          push(AI_CB_STAMPED_REASON);
+          stampedKeys.add(k);
+          continue;
+        }
+      }
     }
-    if (!schema.safeParse(patch[k]).success) reasons.push(`invalid value for ${k}`);
+    if (!schema.safeParse(patch[k]).success) push(`invalid value for ${k}`);
+  }
+  const styleKeys = keys.filter((k) => !["renderMode", "spatialMode", "name", "visible"].includes(k));
+  if (rm !== undefined && !(AI_LAYER_RENDER_MODES as readonly string[]).includes(rm) && keys.some((k) => k !== "visible" && k !== "name" && PATCH_SCHEMAS[k])) {
+    push(`a ${aiLayerKindWord(rm, sm)} layer can only be shown, hidden or renamed by the AI`);
+  } else {
+    for (const r of aiLayerKeyProblems(styleKeys.filter((k) => PATCH_SCHEMAS[k]), rm, sm)) push(r);
+  }
+  const cbPatch = patch.classBreaks as { column?: unknown; method?: unknown; count?: unknown } | undefined;
+  if (patch.renderMode === "classbreak" && cur.renderMode !== "classbreak" && !cbPatch?.column) {
+    push("classBreaks.column is required to make a class-break layer");
+  }
+  if (patch.spatialMode !== undefined && patch.spatialMode !== cur.spatialMode) {
+    if (patch.spatialMode === "latlon" && (patch.latColumn === undefined || patch.lonColumn === undefined)) push("latColumn and lonColumn are required for spatialMode latlon");
+    if (patch.spatialMode === "wkt" && patch.wktColumn === undefined) push("wktColumn is required for spatialMode wkt");
+    if (patch.spatialMode === "wkb" && patch.wkbColumn === undefined) push("wkbColumn is required for spatialMode wkb");
+  }
+  if (cbPatch && typeof cbPatch === "object" && (cbPatch.method !== undefined || cbPatch.count !== undefined) && !cbPatch.column) {
+    push("classBreaks.column is required with method or count");
   }
   return reasons.length > 0 ? { valid: false, reasons } : { valid: true };
 }

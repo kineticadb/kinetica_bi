@@ -4,7 +4,9 @@ import { z } from "zod";
 import { TARGET_KINDS } from "./widgetAction";
 import { AiIdentifierSchema } from "./actionAllowList";
 import { AiFilterSourceSchema, AiFilterItemSchema, checkAiFilterItem } from "./aiFilter";
-import { AI_CHART_SWAP_TYPES, AiHeatmapStyleSchema } from "./aiCatalog";
+import {
+  AI_CHART_SWAP_TYPES, AI_LAYER_RENDER_MODES, AI_LAYER_SPATIAL_MODES, AiClassBreaksSchema, AiLayerStyleSchema, AiTrackSchema, aiLayerKeyProblems,
+} from "./aiCatalog";
 import { AiDvSpecSchema, AiDvOutputColumnSchema, checkAiDvSpec, AI_DV_NAME_MAX } from "./aiDynamicView";
 
 export const AI_OP_KINDS = [
@@ -68,14 +70,16 @@ export const AiOpSchema = z.discriminatedUnion("op", [
       tempId: AiTempIdSchema,
       widgetId: AiRefIdSchema,
       tableId: z.number().int().positive(),
-      renderMode: z.literal("heatmap"),
-      spatialMode: z.enum(["latlon", "wkt", "wkb"]),
+      renderMode: z.enum(AI_LAYER_RENDER_MODES),
+      spatialMode: z.enum(AI_LAYER_SPATIAL_MODES),
       latColumn: AiIdentifierSchema.optional(),
       lonColumn: AiIdentifierSchema.optional(),
       wktColumn: AiIdentifierSchema.optional(),
       wkbColumn: AiIdentifierSchema.optional(),
       name: z.string().trim().min(1).max(100).optional(),
-      style: AiHeatmapStyleSchema.optional(),
+      style: AiLayerStyleSchema.optional(),
+      classBreaks: AiClassBreaksSchema.optional(),
+      track: AiTrackSchema.optional(),
       dynamicViewId: AiRefIdSchema.optional(), // D-24: bind the layer to an AI or saved view
     })
     .strict(),
@@ -127,8 +131,17 @@ export function parseAiOp(raw: unknown): { ok: true; op: AiOp } | { ok: false; e
       const need =
         op.spatialMode === "latlon" ? (["latColumn", "lonColumn"] as const)
         : op.spatialMode === "wkt" ? (["wktColumn"] as const)
-        : (["wkbColumn"] as const);
-      const errors = need.filter((c) => op[c] === undefined).map((c) => `${c} is required for spatialMode ${op.spatialMode}`);
+        : op.spatialMode === "wkb" ? (["wkbColumn"] as const)
+        : ([] as const);
+      const errors: string[] = need.filter((c) => op[c] === undefined).map((c) => `${c} is required for spatialMode ${op.spatialMode}`);
+      if (op.renderMode === "classbreak" && !op.classBreaks?.column) errors.push("classBreaks.column is required for renderMode classbreak");
+      errors.push(
+        ...aiLayerKeyProblems(
+          [...Object.keys(op.style ?? {}), ...(op.classBreaks ? ["classBreaks"] : []), ...(op.track ? ["track"] : [])],
+          op.renderMode,
+          op.spatialMode,
+        ),
+      );
       if (errors.length > 0) return { ok: false, errors };
     }
     if (op.op === "add_dynamic_view") {
