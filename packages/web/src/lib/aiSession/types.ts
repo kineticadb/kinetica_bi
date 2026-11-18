@@ -41,6 +41,8 @@ export type TurnEntry = {
   filterDeltas?: FilterDelta[];
   /** 151: undone by the user (per-step undo); the fold and the evaluator skip it. On the entry so revert/forward and the 50-turn squash carry it. */
   undone?: true;
+  /** 153: theme accent (AARRGGBB) captured when this entry was applied; AI track colours use it so re-folds are stable. */
+  accentArgb?: string;
 };
 /** 151: identifies one entry of a live turn (or of the squashed baseEntries, turnId BASE_TURN_ID). */
 export type EntryRef = { turnId: string; entryIndex: number };
@@ -95,7 +97,7 @@ export type SessionBaseline = {
   /** 139: saved dv output columns (for SQL derivation of widgets bound to them). */
   dynamicViewColumns?: Readonly<Record<number, readonly { name: string; type: string }[]>>;
 };
-export type EvaluateOptions = { removalApproved?: boolean; currentFilters?: CurrentFilterColumns };
+export type EvaluateOptions = { removalApproved?: boolean; currentFilters?: CurrentFilterColumns; /** 153 */ accentArgb?: string };
 export type SessionWidgetMeta = { type?: string; title?: string; config?: Record<string, unknown> };
 export type SessionContribution = {
   widget: Record<number, Record<string, unknown>>;

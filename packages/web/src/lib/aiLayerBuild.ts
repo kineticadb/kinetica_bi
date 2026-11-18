@@ -171,6 +171,13 @@ export function aiLayerPatchOverlay(
     out.pointColor = palette;
   }
   if (wasTrack && patch.spatialMode && patch.spatialMode !== "track") out.track_config = null;
+  // 153-08: the designer's spatial-mode switch clears every column the new mode doesn't use; stale wkt/wkb must not survive into Keep
+  if (patch.spatialMode !== undefined && patch.spatialMode !== cfg.spatialMode) {
+    const used: Record<string, string[]> = { latlon: ["latColumn", "lonColumn"], wkt: ["wktColumn"], wkb: ["wkbColumn"], track: [] };
+    for (const col of ["latColumn", "lonColumn", "wktColumn", "wkbColumn"]) {
+      if (!(used[patch.spatialMode as string] ?? []).includes(col)) out[col] = "";
+    }
+  }
 
   const size = (patch.pointSize ?? cfg.pointSize) as number | undefined;
   const shape = (patch.pointShape ?? cfg.pointShape) as string | undefined;

@@ -257,7 +257,7 @@ describe("Phase 136 fold", () => {
     const d = foldSession(baseline6, es);
     expect(d.aiEditedLayerIds.has(7)).toBe(true);
     const t1 = t6([{ ...addLayerOp(-4, 42), tableId: 5 }]);
-    const t2 = t6([patch("layer", -4, { opacity: 0.25 }), patch("layer", -4, { latColumn: "x" })], t1);
+    const t2 = t6([patch("layer", -4, { opacity: 0.25 }), patch("layer", -4, { table_id: 3 })], t1); // 153: latColumn is now a valid layer edit; a non-vocabulary key is still rejected
     expect(reason(t2[1])).toBe("patch_rejected");
     expect(foldSession(baseline6, [...t1, ...t2]).addedLayers[0].config.POINTOPACITY).toBe(25);
   });
