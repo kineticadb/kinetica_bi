@@ -5,6 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { LayersLegendPanel, type ResolvedLegendLayer } from "./LayersLegendPanel";
 import type { DashboardLayerDto } from "../api/client";
+import { aiCbConfigJson } from "../lib/aiLayerBuild";
 import { useColumnDisplayConfigStore } from "../store/columnDisplayConfigStore";
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
@@ -161,6 +162,24 @@ describe("LayersLegendPanel", () => {
     render(<LayersLegendPanel {...defaultProps()} layers={[layer]} />);
     expect(screen.getByText("<other>")).toBeTruthy();
     expect(screen.queryByText("0 – 0")).toBeNull();
+  });
+
+  it("LEG153-1: an AI-built class-break layer lists its ranges and <other>", () => {
+    const cb = aiCbConfigJson({
+      column: "fare",
+      valsType: "numeric",
+      breaks: [
+        { min: 0, max: 10 },
+        { min: 10, max: 20 },
+        { min: 20, max: 30 },
+      ],
+    });
+    const layer = makeResolvedLayer({ id: -7, config: { renderMode: "classbreak" }, cb_config: cb });
+    const { container } = render(<LayersLegendPanel {...defaultProps()} layers={[layer]} />);
+    const rows = container.querySelectorAll(".layers-legend-panel-break-row");
+    expect(rows).toHaveLength(4);
+    expect(rows[0].textContent).toContain("0 – 10");
+    expect(rows[3].textContent).toContain("<other>");
   });
 
   it("Test 7 (color swatch present): each break row has a swatch with backgroundColor", () => {

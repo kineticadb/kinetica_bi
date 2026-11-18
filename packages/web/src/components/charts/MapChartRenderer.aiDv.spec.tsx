@@ -742,6 +742,7 @@ import FullScreen from "ol/control/FullScreen";
 import OlView from "ol/View";
 import { useSpatialFilterStore } from "../../store/spatialFilterStore";
 import { useThemeStore } from "../../store/theme";
+import { aiSessionLayerConfig, aiAddLayerTopLevel } from "../../lib/aiLayerBuild";
 import { DashboardContextProvider } from "../DashboardContext";
 
 /* ------------------------------------------------------------------ */
@@ -921,5 +922,140 @@ describe("Phase 139 AI dynamic view bound map layers (negative dynamic_view_id)"
     expect(allImageWmsInstances.length).toBe(0);
     expect((await ctorParams()).length).toBe(0);
     expect(screen.getByText("Some layers over threshold")).toBeInTheDocument();
+  });
+});
+
+describe("Phase 153 AI layer kinds at both WMS sites", () => {
+  beforeEach(() => {
+    _comboVizToHash = {};
+    _comboRegistry = {};
+    _filterState.filters = {};
+    _filterState.filterVersion = 0;
+    _layersState.layers = [];
+    _filterViewState.views = {};
+    _filterViewState.dvViews = {};
+    _dynamicViewState.views = {};
+    _dynamicViewState.dynamicViewVersion = 0;
+    lastMapInstance = null;
+    lastBasemapLayerInstance = null;
+    tileLoadListeners = {};
+    allImageLayerInstances.length = 0;
+    allImageWmsInstances.length = 0;
+    vi.clearAllMocks();
+    vi.stubGlobal("ResizeObserver", MockResizeObserver);
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  const ctorParams = async () => {
+    const Ctor = (await import("ol/source/ImageWMS")).default as any;
+    return Ctor.mock.calls.map((c: any[]) => c[0].params);
+  };
+  const base = { op: "add_layer", tempId: -7, widgetId: 10, tableId: 10 } as const;
+  const cbOp = (theme: string) =>
+    ({
+      ...base,
+      renderMode: "classbreak",
+      spatialMode: "latlon",
+      latColumn: "lat",
+      lonColumn: "lon",
+      classBreaks: {
+        column: "fare",
+        valsType: "numeric",
+        theme,
+        breaks: [
+          { min: 0, max: 10 },
+          { min: 10, max: 20 },
+          { min: 20, max: 30 },
+        ],
+      },
+    }) as any;
+  const trackOp = (lineWidth?: number) =>
+    ({
+      ...base,
+      renderMode: "raster",
+      spatialMode: "track",
+      track: { xColumn: "lon", yColumn: "lat", idColumn: "TRACKID", orderColumn: "TIMESTAMP", ...(lineWidth ? { lineWidth } : {}) },
+    }) as any;
+  const sessionLayer = (op: any) =>
+    makeLayer({
+      id: -7,
+      table_id: 10,
+      config: aiSessionLayerConfig(op),
+      ...aiAddLayerTopLevel(op, { accentArgb: "FF112233" }),
+    });
+
+  it("MAPAI153-1: site 1 (construction): class-break session layer -> CB_ATTR / CB_VALS / POINTCOLORS", async () => {
+    _layersState.layers = [sessionLayer(cbOp("YlOrRd"))];
+    await act(async () => {
+      render(<MapChartRenderer widget={makeWidget()} tables={defaultTables} />);
+    });
+    const all = await ctorParams();
+    expect(all.length).toBe(1);
+    expect(all[0].CB_ATTR).toBe("fare");
+    expect(all[0].CB_VALS).toMatch(/,<other>$/);
+    expect(all[0].POINTCOLORS.split(",").length).toBe(4);
+  });
+
+  it("MAPAI153-2: site 2 (updateParams): recoloured cb_config -> updateParams carries the new POINTCOLORS", async () => {
+    _layersState.layers = [sessionLayer(cbOp("YlOrRd"))];
+    const { rerender } = render(<MapChartRenderer widget={makeWidget()} tables={defaultTables} />);
+    await act(async () => {});
+    expect(allImageWmsInstances.length).toBe(1);
+    const src = allImageWmsInstances[0];
+    const before = (await ctorParams())[0].POINTCOLORS;
+    src.updateParams.mockClear();
+    _layersState.layers = [sessionLayer(cbOp("Blues"))];
+    await act(async () => {
+      rerender(<MapChartRenderer widget={makeWidget()} tables={defaultTables} />);
+    });
+    expect(src.updateParams).toHaveBeenCalled();
+    const arg = src.updateParams.mock.calls[src.updateParams.mock.calls.length - 1][0];
+    expect(arg.POINTCOLORS).toBeTruthy();
+    expect(arg.POINTCOLORS).not.toBe(before);
+  });
+
+  it("MAPAI153-3: site 1 (construction): track session layer -> DOTRACKS / TRACK_* params in the accent colour", async () => {
+    _layersState.layers = [sessionLayer(trackOp())];
+    await act(async () => {
+      render(<MapChartRenderer widget={makeWidget()} tables={defaultTables} />);
+    });
+    const all = await ctorParams();
+    expect(all.length).toBe(1);
+    expect(all[0].DOTRACKS).toBe("TRUE");
+    expect(all[0].TRACK_ID_ATTR).toBe("TRACKID");
+    expect(all[0].TRACK_ORDER_ATTR).toBe("TIMESTAMP");
+    expect(all[0].TRACKHEADCOLORS).toContain("FF112233");
+    expect(all[0].TRACKLINECOLORS).toContain("FF112233");
+  });
+
+  it("MAPAI153-4: site 2 (updateParams): track_config trailSize change -> updateParams carries the new width", async () => {
+    _layersState.layers = [sessionLayer(trackOp(2))];
+    const { rerender } = render(<MapChartRenderer widget={makeWidget()} tables={defaultTables} />);
+    await act(async () => {});
+    expect(allImageWmsInstances.length).toBe(1);
+    const src = allImageWmsInstances[0];
+    src.updateParams.mockClear();
+    _layersState.layers = [sessionLayer(trackOp(9))];
+    await act(async () => {
+      rerender(<MapChartRenderer widget={makeWidget()} tables={defaultTables} />);
+    });
+    expect(src.updateParams).toHaveBeenCalled();
+    const arg = src.updateParams.mock.calls[src.updateParams.mock.calls.length - 1][0];
+    expect(arg.TRACKLINEWIDTHS).toBe("9");
+  });
+
+  it("MAPAI153-5: point session layer -> palette colour in POINTCOLORS, no CB_ATTR / DOTRACKS", async () => {
+    const op = { ...base, renderMode: "raster", spatialMode: "latlon", latColumn: "lat", lonColumn: "lon" } as any;
+    _layersState.layers = [sessionLayer(op)];
+    await act(async () => {
+      render(<MapChartRenderer widget={makeWidget()} tables={defaultTables} />);
+    });
+    const all = await ctorParams();
+    expect(all.length).toBe(1);
+    expect(all[0].POINTCOLORS).toMatch(/^[0-9A-Fa-f]{8}$/);
+    expect(all[0].CB_ATTR).toBeUndefined();
+    expect(all[0].DOTRACKS).toBeUndefined();
   });
 });

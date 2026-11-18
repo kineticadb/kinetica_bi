@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { friendlyProgressLabel, formatElapsed, describeSkipped } from "./chatText";
+import { friendlyProgressLabel, formatElapsed, describeSkipped, TOOL_PROGRESS, TOOL_NOUN } from "./chatText";
 
 describe("chatText", () => {
   it("CT-1: friendly progress labels", () => {
@@ -25,5 +25,31 @@ describe("chatText", () => {
     expect(friendlyProgressLabel({ event: "step", data: { n: 1, tool: "apply_filter", label: "x" } })).toBe("Applying a filter…");
     expect(friendlyProgressLabel({ event: "step", data: { n: 1, tool: "clear_filter", label: "x" } })).toBe("Clearing filters…");
     expect(describeSkipped({ label: "apply_filter", stage: "cap", reasons: ["too many"] })).toContain("apply a filter");
+  });
+
+  it("TXT153-1: layer tools have progress words", () => {
+    expect(TOOL_PROGRESS.add_point_layer).toBe("Adding a point layer…");
+    expect(TOOL_PROGRESS.add_class_break_layer).toBe("Adding a class-break layer…");
+    expect(TOOL_PROGRESS.add_track_layer).toBe("Adding a track layer…");
+    expect(TOOL_PROGRESS.edit_point_layer).toBe("Updating a point layer…");
+    expect(TOOL_PROGRESS.edit_class_break_layer).toBe("Updating a class-break layer…");
+    expect(TOOL_PROGRESS.edit_track_layer).toBe("Updating a track layer…");
+    expect(TOOL_PROGRESS.make_heatmap_layer).toBe("Making a heatmap layer…");
+  });
+  it("TXT153-2: layer tool refusals read in words", () => {
+    expect(TOOL_NOUN.add_point_layer).toBe("add a point layer");
+    expect(TOOL_NOUN.add_class_break_layer).toBe("add a class-break layer");
+    expect(TOOL_NOUN.add_track_layer).toBe("add a track layer");
+    expect(TOOL_NOUN.edit_point_layer).toBe("change a point layer");
+    expect(TOOL_NOUN.edit_class_break_layer).toBe("change a class-break layer");
+    expect(TOOL_NOUN.edit_track_layer).toBe("change a track layer");
+    expect(TOOL_NOUN.make_heatmap_layer).toBe("make a heatmap layer");
+    const t = describeSkipped({
+      label: "add_track_layer",
+      stage: "live_schema",
+      reasons: ["No track id column given and the table has no 'TRACKID' column; needs a track id column (text or number). Candidates: vendor_id"],
+    });
+    expect(t?.startsWith("Couldn't do: add a track layer (No track id column given")).toBe(true);
+    expect(describeSkipped({ label: 'Add class-break layer "Fares"', stage: "x", reasons: [] })).toBe('Couldn\'t do: Add class-break layer "Fares"');
   });
 });

@@ -28,6 +28,27 @@ describe("describeProposal", () => {
     ]);
   });
 
+  it("TXT153-3: layer lines name the kind", () => {
+    const base = { op: "add_layer", widgetId: 3, tableId: 7 };
+    const lines = describeProposal(
+      [
+        { ...base, tempId: -2, renderMode: "raster", spatialMode: "latlon", name: "Pickups" },
+        { ...base, tempId: -3, renderMode: "classbreak", spatialMode: "latlon" },
+        { ...base, tempId: -4, renderMode: "raster", spatialMode: "track", name: "Vehicles" },
+        { ...base, tempId: -5, renderMode: "classbreak", spatialMode: "track" },
+        { op: "remove_layer", id: -3 },
+      ],
+      names,
+    );
+    expect(lines).toEqual([
+      'Will add point layer "Pickups"',
+      'Will add a class-break layer to "City map"',
+      'Will add track layer "Vehicles"',
+      'Will add a track class-break layer to "City map"',
+      'Will remove layer "class-break layer"',
+    ]);
+  });
+
   it("APPRTEXT-2: filter lines", () => {
     const f = (column: string, value: string) => ({ column, operator: "eq", value, dataType: "string" });
     const lines = describeProposal(
