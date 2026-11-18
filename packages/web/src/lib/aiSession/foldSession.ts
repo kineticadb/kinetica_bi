@@ -153,7 +153,8 @@ export function makeSessionLayer(op: AddLayerOp, baseline: SessionBaseline, posi
     layer_type: "KineticaWms",
     position,
     config: makeAiHeatmapLayerConfig({
-      spatialMode: op.spatialMode,
+      // 153-01 transitional: plan 08 replaces makeSessionLayer per kind
+      spatialMode: op.spatialMode === "track" ? "latlon" : op.spatialMode,
       latColumn: op.latColumn,
       lonColumn: op.lonColumn,
       wktColumn: op.wktColumn,
