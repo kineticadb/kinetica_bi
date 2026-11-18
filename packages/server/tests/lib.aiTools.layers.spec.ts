@@ -19,13 +19,13 @@ describe("per-kind layer tools (153)", () => {
   it("TOOL153-1 add_point_layer", () => {
     const op = byName("add_point_layer").toOp({ tempId: -2, tableId: 5, spatialMode: "latlon", latColumn: "a", lonColumn: "b", colour: "amber", pointSize: 6 });
     expect(op).toEqual({ op: "add_layer", tempId: -2, tableId: 5, renderMode: "raster", spatialMode: "latlon", latColumn: "a", lonColumn: "b", style: { colour: "amber", pointSize: 6 } });
-    expect(parseAiOp(op).ok).toBe(true);
+    expect(parseAiOp({ ...(op as object), widgetId: 10 }).ok).toBe(true); // widgetId is resolved by the gateway when omitted
   });
   it("TOOL153-2 add_class_break_layer", () => {
     const t = byName("add_class_break_layer");
     const base = { tempId: -3, tableId: 5, spatialMode: "latlon", latColumn: "a", lonColumn: "b", column: "fare_amount" };
     expect(t.toOp({ ...base, classes: 7, theme: "Set2" })).toMatchObject({ op: "add_layer", renderMode: "classbreak", classBreaks: { column: "fare_amount", count: 7, theme: "Set2" } });
-    expect(parseAiOp(t.toOp({ ...base, classes: 7, theme: "Set2" })).ok).toBe(true);
+    expect(parseAiOp({ ...(t.toOp({ ...base, classes: 7, theme: "Set2" }) as object), widgetId: 10 }).ok).toBe(true);
     expect(t.args.safeParse({ ...base, classes: 11 }).success).toBe(false);
     expect(t.args.safeParse({ ...base, theme: "#ff0000" }).success).toBe(false);
     expect(t.args.safeParse({ ...base, breaks: [1, 2] }).success).toBe(false);
