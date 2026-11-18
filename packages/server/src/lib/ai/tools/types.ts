@@ -1,6 +1,6 @@
 // Phase 135: tool + gateway contracts. Tool results reach the model only as classified OutboundParts.
 import type { z } from "zod/v4";
-import type { AiClarification, AiOp } from "@kinetica-bi/shared";
+import type { AiClarification, AiCbMethod, AiOp } from "@kinetica-bi/shared";
 import type { AiDataAccess } from "../../aiConfig";
 import type { OutboundPart } from "../outbound";
 import type { QueryPort } from "../queryRunner";
@@ -8,10 +8,21 @@ import type { QueryPort } from "../queryRunner";
 export type GatewayStage = "shape" | "allow_list" | "permission" | "reference" | "live_schema" | "layout" | "clarification" | "cap";
 /** Failure extras (ids/names only, never values): `refKey` = the bad reference (`col:<tableId>:<name>`, `table:<id>`,
  *  `ref:<kind>:<id>`); `slot` = what the op targets (`new:<tempId>`, `widget:<id>`, `layer:<id>`, `layout`);
- *  `label` = describeIntent of a parsed op (for the skipped change log); `clarification` = a question instead of an op. */
+ *  `label` = describeIntent of a parsed op (for the skipped change log); `clarification` = a question instead of an op;
+ *  `repairKey` = an add the model may retry under a new tempId (add_layer:<tableId>:<renderMode>:<spatialMode>); an accepted op
+ *  with the same key clears the earlier failure (agentLoop). */
 export type GatewayResult =
   | { ok: true; op: AiOp; label: string }
-  | { ok: false; stage: GatewayStage; reasons: string[]; refKey?: string; slot?: string; label?: string; clarification?: AiClarification };
+  | { ok: false; stage: GatewayStage; reasons: string[]; refKey?: string; slot?: string; label?: string; clarification?: AiClarification; repairKey?: string };
+
+/** 153: server-computed class breaks. `reason` on failure MUST be fixed value-free text (AI_CB_UNAVAILABLE_REASON / aiCbTooFewReason). */
+export type ClassBreakRequest = { tableId: number; column: string; method: AiCbMethod; count: number };
+export type ClassBreakResult =
+  | { ok: true; valsType: "numeric" | "categorical"; breaks: ({ min: number; max: number } | { value: string })[] }
+  | { ok: false; reason: string };
+export interface ClassBreakPort {
+  compute(req: ClassBreakRequest): Promise<ClassBreakResult>;
+}
 
 export type LiveColumn = { name: string; type?: string };
 export type LiveTableInfo = { id: number; schema: string; name: string; description?: string; columns: LiveColumn[] };
