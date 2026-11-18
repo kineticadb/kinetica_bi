@@ -77,7 +77,7 @@ describe("approve-first class-break layer", () => {
     expect(ap.status).toBe(200);
     const body = (await ap.json()) as any;
     expect(body.outcome).toBe("applied");
-    expect(body.ops[0].action.configPatch.classBreaks.breaks).toEqual(held.breaks);
+    expect(body.accepted[0].action.configPatch.classBreaks.breaks).toEqual(held.breaks);
     expect(statements.filter(isBreakSql)).toEqual([]);
   });
 });

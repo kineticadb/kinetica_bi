@@ -14,6 +14,7 @@ import { buildGenerateRecipe, countDataWidgetAdds, applyGenerateBands, generateL
 import { buildConversationMessages, buildSystemParts, projectSnapshot } from "./context";
 import { buildGatewayDeps } from "./gatewayDeps";
 import { createLiveSchema } from "./liveSchema";
+import { createClassBreakPort } from "./classBreakPort";
 import { stampMapDefaultViews } from "./mapDefaultView";
 import { buildQueryScope, type QueryScope } from "./queryScope";
 import { createQueryPort, type QueryPort } from "./queryRunner";
@@ -145,7 +146,9 @@ export async function runAnswer(input: RunAnswerInput): Promise<FinalizeInput> {
           liveSchema,
           ...(queryPort ? { query: queryPort } : {}),
         },
-        gateway: buildGatewayDeps({ username, dashboardId: input.dashboard.id, shadow, liveSchema, config, approvals: body.approvals }),
+        gateway: buildGatewayDeps({ username, dashboardId: input.dashboard.id, shadow, liveSchema, config, approvals: body.approvals,
+          // 153: breaks computed in BOTH data-access modes; values never reach the provider (Option A).
+          classBreaks: createClassBreakPort({ requestId: input.requestId, principal, liveSchema, signal: input.signal }) }),
         dataAccess: config.dataAccess,
         maxToolSteps: limits.maxToolSteps,
         timeoutMs: config.timeoutMs,

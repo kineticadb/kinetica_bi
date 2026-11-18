@@ -7,7 +7,7 @@ import type { AiConfig } from "../aiConfig";
 import type { GatewayDeps } from "./gateway";
 import { gatewayDvLimits } from "./dvDeps";
 import type { ShadowState } from "./shadow";
-import type { LiveSchemaPort } from "./tools/types";
+import type { ClassBreakPort, LiveSchemaPort } from "./tools/types";
 
 export function buildGatewayDeps(input: {
   username: string;
@@ -16,6 +16,7 @@ export function buildGatewayDeps(input: {
   liveSchema: LiveSchemaPort;
   config: AiConfig;
   approvals?: { removeSaved?: boolean };
+  classBreaks?: ClassBreakPort;
 }): GatewayDeps {
   const { username, dashboardId, shadow, liveSchema, config } = input;
   return {
@@ -29,6 +30,7 @@ export function buildGatewayDeps(input: {
     // 152: per op, like getPermissions; both runAnswer and the Apply re-check get it.
     viewerRestriction: () => { const v = resolveViewerAi(username, dashboardId); return v.restricted ? v.mode : null; },
     approvals: input.approvals,
+    ...(input.classBreaks ? { classBreaks: input.classBreaks } : {}),
     aiDv: gatewayDvLimits(config),
     dynamicViewInfo: (id) => {
       const r = getDashboardDynamicView(id);
