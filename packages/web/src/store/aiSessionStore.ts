@@ -26,6 +26,7 @@
  * Cap (D-06): the oldest turn is squashed into baseEntries (never shift()-ed away) because
  * later turns may depend on its ops.
  */
+import { readAccentArgb } from "../lib/accentArgb";
 import { create } from "zustand";
 import type {
   Turn, TurnEntry, TurnInput, SessionBaseline, SessionDerived, SessionRect, FilterDelta, FilterSourceRef, SavedChatItem, TurnChat, TurnProposal, ProposalGhosts, EntryRef,
@@ -251,7 +252,8 @@ export const useAiSessionStore = create<AiSessionState>((set, get) => ({
     const replacing = input.replaceTurnId !== undefined && last?.id === input.replaceTurnId ? last : null;
     const priorTurns = replacing ? kept.slice(0, -1) : kept;
     const prior = [...s.baseEntries, ...priorTurns.flatMap((t) => t.entries)];
-    const entries = evaluateTurn(baseline, prior, input.ops, { removalApproved: s.removalApproved, currentFilters: input.currentFilters });
+    // 153: AI track colours use the accent the user sees when the answer is applied
+    const entries = evaluateTurn(baseline, prior, input.ops, { removalApproved: s.removalApproved, currentFilters: input.currentFilters, accentArgb: readAccentArgb() });
     const turn: Turn = {
       id: replacing ? replacing.id : `turn-${++turnSeq}`,
       prompt: input.prompt,
