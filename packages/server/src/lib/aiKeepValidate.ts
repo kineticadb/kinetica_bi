@@ -205,12 +205,12 @@ export async function prepareKeep(c: AiKeepRequest, deps: KeepPrepareDeps): Prom
     checks.push({ refs, ...bound(e.configSet, stored, e.configUnset) });
   }
   for (const a of c.layers.add) {
-    const refs = aiLayerColumnRefs(a.config);
+    const refs = aiLayerColumnRefs(a.config, { cb_config: a.cb_config, track_config: a.track_config });
     if (refs.length > 0) checks.push({ refs, dvId: a.dynamicViewId ?? undefined, tableId: a.tableId });
   }
   for (const e of c.layers.edit) {
-    if (!e.configSet) continue;
-    const refs = aiLayerColumnRefs(e.configSet);
+    if (!e.configSet && !e.cb_config && !e.track_config) continue;
+    const refs = aiLayerColumnRefs(e.configSet ?? {}, { cb_config: e.cb_config, track_config: e.track_config });
     if (refs.length === 0) continue;
     const stored = getDashboardLayer(e.id);
     const dvId = e.dynamicViewId !== undefined ? (e.dynamicViewId ?? undefined) : (stored?.dynamic_view_id ?? undefined);
