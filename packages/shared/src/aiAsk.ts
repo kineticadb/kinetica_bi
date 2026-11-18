@@ -60,7 +60,8 @@ const SnapLayer = z
     renderMode: z.string().max(50).optional(),
     visible: z.boolean().optional(),
     dynamicViewId: SnapId.optional(),
-    columns: z.array(Name).max(5).optional(), // spatial + value column names
+    spatialMode: z.string().max(50).optional(),
+    columns: z.array(Name).max(8).optional(), // spatial, value, track and class-break column names
   })
   .strict();
 

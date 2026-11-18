@@ -9,7 +9,7 @@ import type { AskRequest } from "./aiAsk";
 /** Structural: the web WidgetDto and the server's widget rows both fit. */
 export type SnapshotWidgetLike = { id: number; type: string; title?: string | null; config?: Record<string, unknown> };
 /** Structural: the web DashboardLayerDto and the server's layer rows both fit. */
-export type SnapshotLayerLike = { id: number; table_id?: number | null; config?: Record<string, unknown>; dynamic_view_id?: number | null };
+export type SnapshotLayerLike = { id: number; table_id?: number | null; config?: Record<string, unknown>; dynamic_view_id?: number | null; cb_config?: unknown; track_config?: unknown };
 
 export type AskRect = { x: number; y: number; w: number; h: number };
 
@@ -120,8 +120,10 @@ export function buildAskSnapshot(input: {
     if (typeof cfg.visible === "boolean") out.visible = cfg.visible;
     const dvId = (l as { dynamic_view_id?: unknown }).dynamic_view_id;
     if (isInt(dvId) && dvId !== 0) out.dynamicViewId = dvId;
-    const refs = aiLayerColumnRefs(cfg);
-    if (refs.length) out.columns = refs.slice(0, 5);
+    const sm = str(cfg.spatialMode, 50);
+    if (sm !== undefined) out.spatialMode = sm;
+    const refs = aiLayerColumnRefs(cfg, { cb_config: l.cb_config, track_config: l.track_config });
+    if (refs.length) out.columns = refs.slice(0, 8);
     layers.push(out);
     if (layers.length >= 50) break;
   }
