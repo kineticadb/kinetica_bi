@@ -245,3 +245,34 @@ describe("Phase 150 op dependencies", () => {
     expect(isClosedSelection([7], deps())).toBe(false);
   });
 });
+
+describe("Phase 153 add_layer kinds", () => {
+  const base = { op: "add_layer", tempId: -2, widgetId: -1, tableId: 5 };
+  const ll = { latColumn: "pickup_latitude", lonColumn: "pickup_longitude" };
+  const errs = (raw: unknown) => { const r = parseAiOp(raw); return r.ok ? [] : r.errors; };
+  it("LAYER-OP-1: raster latlon and unchanged heatmap", () => {
+    expect(parseAiOp({ ...base, renderMode: "raster", spatialMode: "latlon", ...ll, style: { colour: "amber", pointSize: 6 } }).ok).toBe(true);
+    expect(parseAiOp(heat()).ok).toBe(true);
+  });
+  it("LAYER-OP-2: classbreak", () => {
+    const cb = { ...base, renderMode: "classbreak", spatialMode: "latlon", ...ll };
+    expect(parseAiOp({ ...cb, classBreaks: { column: "fare_amount", method: "quantile", count: 5, theme: "YlOrRd" } }).ok).toBe(true);
+    expect(errs(cb)).toContain("classBreaks.column is required for renderMode classbreak");
+    expect(errs({ ...base, renderMode: "raster", spatialMode: "latlon", ...ll, classBreaks: { column: "x" } })).toContain("classBreaks doesn't apply to a point layer");
+  });
+  it("LAYER-OP-3: track", () => {
+    expect(parseAiOp({ ...base, renderMode: "raster", spatialMode: "track" }).ok).toBe(true);
+    expect(errs({ ...base, renderMode: "heatmap", spatialMode: "track" })).toContain("a track layer can't be a heatmap; send spatialMode latlon, wkt or wkb with its columns");
+    expect(errs({ ...base, renderMode: "raster", spatialMode: "latlon", ...ll, track: { lineWidth: 3 } })).toContain("track doesn't apply to a point layer");
+    expect(parseAiOp({ ...base, renderMode: "classbreak", spatialMode: "track", classBreaks: { column: "TRACKID" } }).ok).toBe(true);
+  });
+  it("LAYER-OP-4: refusals", () => {
+    expect(parseAiOp({ ...base, renderMode: "contour", spatialMode: "latlon", ...ll }).ok).toBe(false);
+    expect(errs({ ...base, renderMode: "raster", spatialMode: "latlon", latColumn: "a" })).toContain("lonColumn is required for spatialMode latlon");
+    expect(errs({ ...base, renderMode: "raster", spatialMode: "latlon", ...ll, style: { colormap: "viridis" } })).toContain("colormap doesn't apply to a point layer");
+  });
+  it("LAYER-OP-5: stamped classbreak parses", () => {
+    expect(parseAiOp({ ...base, renderMode: "classbreak", spatialMode: "latlon", ...ll,
+      classBreaks: { column: "fare_amount", valsType: "numeric", breaks: [{ min: 0, max: 5 }, { min: 5, max: 9 }] } }).ok).toBe(true);
+  });
+});
