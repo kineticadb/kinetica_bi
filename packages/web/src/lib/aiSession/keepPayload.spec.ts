@@ -264,3 +264,35 @@ describe("MAPVIEW-K (142 UAT)", () => {
     expect(p.widgets.add[0].config.defaultView).toEqual(view);
   });
 });
+
+describe("AI layer kinds (153-08)", () => {
+  const CB = {
+    column: "fare_amount", method: "quantile", count: 3, theme: "YlOrRd", valsType: "numeric",
+    breaks: [{ min: 0, max: 10 }, { min: 10, max: 20 }, { min: 20, max: 30 }],
+  };
+  const layerAdd = (extra: Record<string, unknown>) => ({
+    op: "add_layer", tempId: -2, widgetId: 42, tableId: 5, spatialMode: "latlon", latColumn: "lat", lonColumn: "lon", ...extra,
+  });
+
+  it("FOLD153-8: class-break and track adds carry cb_config / track_config; the legend stamp becomes a widget edit", () => {
+    const b = baseline();
+    const d = fold(b, [[layerAdd({ renderMode: "classbreak", classBreaks: CB })]]);
+    const p = build(b, d);
+    expect(parse(p).success).toBe(true);
+    expect(typeof p.layers.add[0].cb_config).toBe("string");
+    expect(p.layers.add[0].cb_config).toBe(d.addedLayers[0].cb_config);
+    expect("track_config" in p.layers.add[0]).toBe(false);
+    expect(p.widgets.edit).toContainEqual({ id: 42, configSet: { legendPanelEnabled: true } });
+
+    const t = fold(b, [[layerAdd({ renderMode: "raster", spatialMode: "track", latColumn: undefined, lonColumn: undefined, track: { xColumn: "lon", yColumn: "lat", idColumn: "vendor_id", orderColumn: "fare_amount" } })]]);
+    const tp = build(b, t);
+    expect(parse(tp).success).toBe(true);
+    expect(typeof tp.layers.add[0].track_config).toBe("string");
+  });
+
+  it("FOLD153-9: a heatmap add payload has no cb_config / track_config keys", () => {
+    const b = baseline();
+    const p = build(b, fold(b, [[addLayerOp(-2, 42)]]));
+    expect(Object.keys(p.layers.add[0]).sort()).toEqual(["config", "dynamicViewId", "tableId", "tempId"]);
+  });
+});
