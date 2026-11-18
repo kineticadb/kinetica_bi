@@ -9,7 +9,7 @@ describe("aiClassBreaks", () => {
     const base = { method: "quantile" as const, count: 5, stats: { min: 0, max: 100, mean: 50, stddev: 20 }, quantileBoundaries: [20, 40, 60, 80] };
     expect(aiCbNumericRanges({ ...base, integer: true })).toEqual([
       { min: 0, max: 20 }, { min: 20, max: 40 }, { min: 40, max: 60 }, { min: 60, max: 80 }, { min: 80, max: 101 }]);
-    expect(aiCbNumericRanges({ ...base, integer: false }).at(-1)).toEqual({ min: 80, max: 100.01 });
+    expect(aiCbNumericRanges({ ...base, integer: false }).slice(-1)[0]).toEqual({ min: 80, max: 100.01 });
   });
   it("CBK-2: equal interval", () => {
     expect(aiCbNumericRanges({ method: "equal", count: 5, stats: { min: 0, max: 10, mean: 5, stddev: 3 }, integer: false })).toEqual([
@@ -22,7 +22,7 @@ describe("aiClassBreaks", () => {
   it("CBK-4: sanitises skewed boundaries", () => {
     expect(aiCbNumericRanges({ method: "quantile", count: 5, stats: { min: 0, max: 5, mean: 1, stddev: 2 }, quantileBoundaries: [0, 0, 0, 5], integer: true }))
       .toEqual([{ min: 0, max: 5 }, { min: 5, max: 6 }]);
-    expect(aiCbNumericRanges({ method: "stddev", count: 4, stats: { min: 0, max: 100, mean: 50, stddev: 1e6 }, integer: true })).toHaveLength(1);
+    expect(aiCbNumericRanges({ method: "stddev", count: 5, stats: { min: 0, max: 100, mean: 50, stddev: 1e6 }, integer: true })).toHaveLength(1);
   });
   it("CBK-5: degenerate input", () => {
     const r = aiCbNumericRanges({ method: "equal", count: 5, stats: { min: 7, max: 7, mean: 7, stddev: 0 }, integer: true });
