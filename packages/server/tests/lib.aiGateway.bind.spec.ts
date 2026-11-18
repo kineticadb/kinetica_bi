@@ -85,7 +85,7 @@ describe("gateway: bind widgets and layers to dynamic views (139-10)", () => {
   it("BINDDV-5: heatmap layer on a view", async () => {
     const a = await run(mk(), addL({ dynamicViewId: -3, latColumn: "lat", lonColumn: "lon" }));
     expect(a).toMatchObject({ ok: false, stage: "live_schema" });
-    expect(reasons(a)).toContain("column `lat` not found on dynamic view Trips by hour");
+    expect(reasons(a)).toContain("Column 'lat' not found; needs a numeric latitude column.");
     const d = mk();
     const b = await run(d, addL({ dynamicViewId: -5, latColumn: "lat", lonColumn: "lon" }));
     expect(b.ok).toBe(true);

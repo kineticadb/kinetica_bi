@@ -193,3 +193,45 @@ describe("shadow state (phase 139 dynamic views)", () => {
     expect(describeIntent(op, s)).not.toContain("SECRETVAL_139");
   });
 });
+
+describe("shadow state (phase 153 layer kinds)", () => {
+  const snap153 = {
+    widgets: [{ id: 42, type: "map", title: "Trips map" }],
+    layers: [
+      { id: 71, widgetId: 42, tableId: 7, renderMode: "raster", spatialMode: "track" },
+      { id: 70, widgetId: 42, tableId: 7, renderMode: "heatmap" },
+    ],
+    dynamicViews: [],
+    filters: [],
+  };
+  it("SHD153-1: spatialMode is kept; add_layer records its kind and every column name", () => {
+    const s = createShadow(snap153);
+    expect(s.layers.get(71)?.spatialMode).toBe("track");
+    applyOpToShadow(s, {
+      op: "add_layer", tempId: -2, widgetId: 42, tableId: 7, renderMode: "classbreak", spatialMode: "track",
+      track: { xColumn: "X", yColumn: "Y", idColumn: "TRACKID", orderColumn: "TIMESTAMP" }, classBreaks: { column: "vehicle_type" },
+    });
+    const l = s.layers.get(-2);
+    expect(l).toMatchObject({ renderMode: "classbreak", spatialMode: "track" });
+    expect(l?.refCols).toEqual(expect.arrayContaining(["X", "Y", "TRACKID", "TIMESTAMP", "vehicle_type"]));
+  });
+  it("SHD153-2: a layer patch updates kind, title and columns", () => {
+    const s = createShadow(snap153);
+    applyOpToShadow(s, { op: "patch", action: { target: { kind: "layer", id: 70 }, configPatch: { renderMode: "classbreak", classBreaks: { column: "fare" }, name: "Fares" } } });
+    expect(s.layers.get(70)).toMatchObject({ renderMode: "classbreak", title: "Fares" });
+    expect(s.layers.get(70)?.refCols).toContain("fare");
+    applyOpToShadow(s, { op: "patch", action: { target: { kind: "layer", id: 70 }, configPatch: { spatialMode: "wkt", wktColumn: "g" } } });
+    expect(s.layers.get(70)?.spatialMode).toBe("wkt");
+  });
+  it("SHD153-3: describeIntent names the layer kind", () => {
+    const s = createShadow(snap153);
+    const add = (renderMode: "raster" | "classbreak" | "heatmap", spatialMode: "latlon" | "track", name: string): AiOp => ({
+      op: "add_layer", tempId: -9, widgetId: 42, tableId: 7, renderMode, spatialMode, name,
+    });
+    expect(describeIntent(add("raster", "latlon", "P"), s)).toBe('Add point layer "P"');
+    expect(describeIntent(add("classbreak", "latlon", "C"), s)).toBe('Add class-break layer "C"');
+    expect(describeIntent(add("raster", "track", "T"), s)).toBe('Add track layer "T"');
+    expect(describeIntent(add("classbreak", "track", "TC"), s)).toBe('Add track class-break layer "TC"');
+    expect(describeIntent(add("heatmap", "latlon", "Pickups"), s)).toBe('Add heatmap layer "Pickups"');
+  });
+});
