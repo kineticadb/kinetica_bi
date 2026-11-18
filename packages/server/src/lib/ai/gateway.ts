@@ -2,6 +2,18 @@
 // shape -> allow_list -> permission -> reference -> live_schema, stopping at the first failure.
 // Reasons are built from fixed text, paths, ids and column NAMES only - never rejected argument values or upstream error text.
 import {
+  AI_CB_COUNT_DEFAULT,
+  AI_CB_DEFAULT_THEME,
+  AI_CB_NEEDS_TABLE_REASON,
+  AI_CB_NO_PORT_REASON,
+  AI_CB_STAMPED_REASON,
+  aiCbMethodProblem,
+  aiColumnFitsRole,
+  aiLayerColumnCandidates,
+  aiLayerColumnProblem,
+  aiLayerKindWord,
+  aiTrackDefaults,
+  type AiLayerColumnRole,
   AI_CHART_SWAP_TYPES,
   AI_FILTER_CAP_PER_TABLE,
   aiFilterSourceKey,
@@ -27,7 +39,7 @@ import {
   type ViewerAiMode,
 } from "@kinetica-bi/shared";
 import { validateAiDvSpec, compileAiDvSpec, type AiDvTable } from "../aiDvCompile";
-import type { GatewayResult, GatewayStage, LiveSchemaPort, MutateTool } from "./tools/types";
+import type { ClassBreakPort, GatewayResult, GatewayStage, LiveSchemaPort, MutateTool } from "./tools/types";
 import { isOpAllowedForViewerMode, isToolAllowedForViewerMode, viewerAiRefusalReason } from "../viewerAi";
 import { applyOpToShadow, describeIntent, describeOp, shadowRects, type ShadowState } from "./shadow";
 
@@ -56,10 +68,16 @@ export type GatewayDeps = {
   aiDv?: { maxRecords: number; maxJoins: number; maxPerSession: number };
   /** 152: the caller's Viewer AI restriction, re-read per op; null/absent = can edit the dashboard (unrestricted). */
   viewerRestriction?: () => ViewerAiMode | null;
+  /** 153: server-computed class breaks (runAnswer); absent for MCP and the Apply re-check, whose ops already carry breaks. */
+  classBreaks?: ClassBreakPort;
 };
 
-type FailExtras = { refKey?: string; slot?: string; label?: string; clarification?: AiClarification };
+type FailExtras = { refKey?: string; slot?: string; label?: string; clarification?: AiClarification; repairKey?: string };
 const fail = (stage: GatewayStage, reasons: string[], x: FailExtras = {}): GatewayResult => ({ ok: false, stage, reasons, ...x });
+/** 153: an add the model may retry under a new tempId; an accepted op with the same key clears the earlier refusal. */
+export function opRepairKey(op: AiOp): string | undefined {
+  return op.op === "add_layer" ? `add_layer:${op.tableId}:${op.renderMode}:${op.spatialMode}` : undefined;
+}
 const isRec = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
 function lev(a: string, b: string): number {
@@ -126,21 +144,6 @@ function opColumnRefs(op: AiOp, shadow: ShadowState): { tableId: number | undefi
     const refs = fromRec(op.action.configPatch);
     return { tableId: shadow.widgets.get(op.action.target.id)?.tableId, refs, probe: refs.length > 0 };
   }
-  if (op.op === "patch" && op.action.target.kind === "layer") {
-    // D-21: a heatmap value column is checked against the layer's own table.
-    const refs = strs(op.action.configPatch.valueColumn).map((name) => ({ name, numeric: true }));
-    return { tableId: shadow.layers.get(op.action.target.id)?.tableId, refs, probe: refs.length > 0 };
-  }
-  if (op.op === "add_layer") {
-    const refs: ColRef[] = [
-      ...strs(op.latColumn).map((name) => ({ name, numeric: true })),
-      ...strs(op.lonColumn).map((name) => ({ name, numeric: true })),
-      ...strs(op.wktColumn).map((name) => ({ name, numeric: false })),
-      ...strs(op.wkbColumn).map((name) => ({ name, numeric: false })),
-      ...strs(op.style?.valueColumn).map((name) => ({ name, numeric: true })),
-    ];
-    return { tableId: op.tableId, refs, probe: true };
-  }
   return undefined;
 }
 
@@ -190,7 +193,17 @@ export async function checkAiOp(deps: GatewayDeps, tool: MutateTool, argsRaw: st
   if (!parsed.success) {
     return fail("shape", parsed.error.issues.map((i) => `${i.path.join(".") || "(root)"}: ${i.message}`));
   }
-  return checkAiCandidate(deps, tool.toOp(parsed.data));
+  const candidate = tool.toOp(parsed.data);
+  // 153: break values are computed by the server; a model-supplied one is refused outright.
+  if (isRec(candidate)) {
+    const cbOf = (r: unknown): Record<string, unknown> | undefined => (isRec(r) && isRec(r.classBreaks) ? r.classBreaks : undefined);
+    const cb =
+      candidate.op === "add_layer" ? cbOf(candidate)
+      : candidate.op === "patch" && isRec(candidate.action) && isRec(candidate.action.target) && candidate.action.target.kind === "layer" ? cbOf(candidate.action.configPatch)
+      : undefined;
+    if (cb && (cb.breaks !== undefined || cb.valsType !== undefined)) return fail("shape", [AI_CB_STAMPED_REASON], { label: tool.name });
+  }
+  return checkAiCandidate(deps, candidate);
 }
 
 /** 150: everything after argument parsing. The Apply re-check (aiProposalRoutes) feeds stored ops through here, so there is ONE gateway. */
@@ -219,22 +232,24 @@ export async function checkAiCandidate(deps: GatewayDeps, candidate: unknown): P
   }
   // D-11/D-12: an add_layer without a map id resolves to the dashboard's (or this answer's new) map, or asks.
   if (isRec(candidate) && candidate.op === "add_layer" && candidate.widgetId === undefined && typeof candidate.tableId === "number") {
+    // 153: wording follows the layer kind the model asked for (heatmap when unspecified)
+    const hostKind = typeof candidate.renderMode === "string" ? aiLayerKindWord(candidate.renderMode, typeof candidate.spatialMode === "string" ? candidate.spatialMode : undefined) : "heatmap";
     const hostX: FailExtras = {
       ...(typeof candidate.tempId === "number" ? { slot: `new:${candidate.tempId}` } : {}),
-      label: `Add heatmap layer${typeof candidate.name === "string" && candidate.name ? ` "${candidate.name}"` : ""}`,
+      label: `Add ${hostKind} layer${typeof candidate.name === "string" && candidate.name ? ` "${candidate.name}"` : ""}`,
     };
     const maps = [...shadow.widgets.entries()].filter(([, w]) => w.type === "map").map(([id, w]) => ({ id, title: w.title }));
     const layers = [...shadow.layers.entries()].map(([id, l]) => ({ id, widgetId: l.widgetId, ...(l.tableId !== undefined ? { tableId: l.tableId } : {}) }));
     const host = resolveHeatmapHost({ maps, layers, tableId: candidate.tableId });
     if (host.kind === "use") candidate.widgetId = host.widgetId;
     else if (host.kind === "add_map") {
-      return fail("reference", ["no map on this dashboard; add a map widget first (add_widget type map), then add the heatmap layer to its tempId"], hostX);
+      return fail("reference", [`no map on this dashboard; add a map widget first (add_widget type map), then add the ${hostKind} layer to its tempId`], hostX);
     } else {
       return fail("clarification", ["more than one map; ask the user which one"], {
         ...hostX,
         clarification: {
           kind: "choose_map",
-          question: "Which map should get the heatmap?",
+          question: hostKind === "heatmap" ? "Which map should get the heatmap?" : `Which map should get the ${hostKind} layer?`,
           options: host.options.map((o) => ({ id: String(o.widgetId), label: o.title })),
         },
       });
@@ -307,7 +322,7 @@ export async function checkAiCandidate(deps: GatewayDeps, candidate: unknown): P
   const p = parseAiOp(candidate);
   if (!p.ok) return fail("shape", p.errors);
   const op: AiOp = p.op;
-  const x: FailExtras = { slot: slotOf(op), label: describeIntent(op, shadow) };
+  const x: FailExtras = { slot: slotOf(op), label: describeIntent(op, shadow), ...(opRepairKey(op) ? { repairKey: opRepairKey(op) } : {}) };
   const f = (stage: GatewayStage, reasons: string[], refKey?: string): GatewayResult => fail(stage, reasons, { ...x, ...(refKey ? { refKey } : {}) });
 
   if (op.op === "patch" && Object.keys(op.action.configPatch).length === 0) {
@@ -344,6 +359,115 @@ export async function checkAiCandidate(deps: GatewayDeps, candidate: unknown): P
     return reasons.length ? f("live_schema", reasons, refKey) : undefined;
   };
 
+  // 153: role-tagged column checks for add_layer and layer patches, track defaults, class-break stamping.
+  const checkLayerColumns = async (lop: AiOp): Promise<GatewayResult | undefined> => {
+    const add = lop.op === "add_layer" ? lop : undefined;
+    const pt = lop.op === "patch" ? lop.action.configPatch : undefined;
+    const lyr = lop.op === "patch" ? shadow.layers.get(lop.action.target.id) : undefined;
+    const get = (k: string): unknown => (add ? (add as unknown as Record<string, unknown>)[k] : pt?.[k]);
+    const tableId = add ? add.tableId : lyr?.tableId;
+    const viewId = add ? add.dynamicViewId : lyr?.dynamicViewId;
+    type Item = { role: AiLayerColumnRole; name: string } | { role: AiLayerColumnRole; missing: true };
+    const items: Item[] = [];
+    const pushRef = (role: AiLayerColumnRole, v: unknown) => {
+      if (typeof v === "string" && v) items.push({ role, name: v });
+    };
+    pushRef("lat", get("latColumn"));
+    pushRef("lon", get("lonColumn"));
+    pushRef("wkt", get("wktColumn"));
+    pushRef("wkb", get("wkbColumn"));
+    pushRef("weight", add ? add.style?.valueColumn : pt?.valueColumn);
+    const needsTrack = add ? add.spatialMode === "track" : pt?.spatialMode === "track" && lyr?.spatialMode !== "track";
+    const trackIn = (isRec(get("track")) ? { ...(get("track") as Record<string, unknown>) } : {}) as Record<string, unknown>;
+    const TRACK_ROLES: [string, AiLayerColumnRole][] = [["xColumn", "trackX"], ["yColumn", "trackY"], ["idColumn", "trackId"], ["orderColumn", "trackOrder"]];
+    const cbIn = get("classBreaks");
+    const cbo = isRec(cbIn) ? cbIn : undefined;
+    const cbCol = typeof cbo?.column === "string" && cbo.column ? cbo.column : undefined;
+    const probe = add !== undefined || items.length > 0 || needsTrack || cbCol !== undefined || TRACK_ROLES.some(([k]) => typeof trackIn[k] === "string");
+    if (!probe) return undefined;
+    if (tableId === undefined && viewId === undefined) return f("live_schema", ["table is not available"]);
+    let cols: { name: string; type?: string }[] | null;
+    let sourceId: number;
+    if (viewId !== undefined) {
+      cols = dvMeta(viewId)?.columns ?? null;
+      sourceId = viewId;
+    } else {
+      const d = await deps.liveSchema.describe(tableId as number);
+      if (!d.ok) return f("live_schema", [`table ${tableId} is not available`], `table:${tableId}`);
+      cols = d.table.columns;
+      sourceId = tableId as number;
+    }
+    const defaults = cols ? aiTrackDefaults(cols) : {};
+    const unknownTrack: AiLayerColumnRole[] = [];
+    let trackFilled = false;
+    for (const [k, role] of TRACK_ROLES) {
+      const given = trackIn[k];
+      if (typeof given === "string" && given) items.push({ role, name: given });
+      else if (needsTrack) {
+        const dflt = (defaults as Record<string, string | undefined>)[k];
+        if (dflt) {
+          trackIn[k] = dflt;
+          trackFilled = true;
+          items.push({ role, name: dflt });
+        } else if (cols) items.push({ role, missing: true });
+        else unknownTrack.push(role);
+      }
+    }
+    pushRef("cbAttr", cbCol);
+    const reasons: string[] = [];
+    let refKey: string | undefined;
+    if (unknownTrack.length > 0) reasons.push("name the track columns (xColumn, yColumn, idColumn, orderColumn) for a layer on a dynamic view");
+    let cbType: string | undefined;
+    let cbOk = false;
+    if (cols) {
+      for (const it of items) {
+        if ("missing" in it) {
+          reasons.push(aiLayerColumnProblem({ role: it.role, found: false, candidates: aiLayerColumnCandidates(it.role, cols) }));
+          refKey ??= `track:${sourceId}:${it.role}`;
+          continue;
+        }
+        const col = cols.find((c) => c.name === it.name);
+        if (!col) {
+          reasons.push(aiLayerColumnProblem({ role: it.role, name: it.name, found: false, candidates: aiLayerColumnCandidates(it.role, cols, it.name) }));
+          refKey ??= `col:${sourceId}:${it.name}`;
+        } else if (aiColumnFitsRole(it.role, col.type) === false) {
+          reasons.push(aiLayerColumnProblem({ role: it.role, name: it.name, found: true, ...(col.type !== undefined ? { actualType: col.type } : {}), candidates: aiLayerColumnCandidates(it.role, cols, it.name) }));
+          refKey ??= `col:${sourceId}:${it.name}`;
+        } else if (it.role === "cbAttr") {
+          cbType = col.type;
+          cbOk = true;
+        }
+      }
+    }
+    const cbMethod = cbo && typeof cbo.method === "string" ? cbo.method : cbCol !== undefined ? (isAiNumericColumnType(cbType) === false ? "top_values" : "quantile") : undefined;
+    if (cbCol !== undefined && cbOk && cbMethod !== undefined) {
+      const mp = aiCbMethodProblem(cbCol, cbMethod, cbType);
+      if (mp) {
+        reasons.push(mp);
+        refKey ??= `col:${sourceId}:${cbCol}`;
+      }
+    }
+    if (reasons.length > 0) return f("live_schema", reasons, refKey);
+    if (trackFilled || (needsTrack && Object.keys(trackIn).length > 0)) {
+      if (add) add.track = trackIn as typeof add.track;
+      else if (pt) pt.track = trackIn;
+    }
+    // stamping seam: server computes the breaks once; an op that already carries them (Apply re-check) never calls the port
+    if (cbo && cbCol !== undefined && cbo.breaks === undefined && cbMethod !== undefined) {
+      if (!deps.classBreaks) return f("live_schema", [AI_CB_NO_PORT_REASON]);
+      if (tableId === undefined) return f("live_schema", ["table is not available"]);
+      const count = typeof cbo.count === "number" ? cbo.count : AI_CB_COUNT_DEFAULT;
+      const r = await deps.classBreaks.compute({ tableId, column: cbCol, method: cbMethod as never, count });
+      if (!r.ok) return f("live_schema", [r.reason], `col:${tableId}:${cbCol}`);
+      cbo.breaks = r.breaks;
+      cbo.valsType = r.valsType;
+      cbo.method = cbMethod;
+      cbo.count ??= AI_CB_COUNT_DEFAULT;
+      cbo.theme ??= AI_CB_DEFAULT_THEME[r.valsType];
+    }
+    return undefined;
+  };
+
   // b. allow_list
   if (op.op === "patch" && op.action.target.kind === "widget" && shadow.widgets.get(op.action.target.id)?.type === "timeline") {
     return f("allow_list", [TIMELINE_NO_EDIT]);
@@ -354,6 +478,8 @@ export async function checkAiCandidate(deps: GatewayDeps, candidate: unknown): P
   } else if (op.op === "add_widget") {
     const v = validateAiWidgetConfig(op.type, op.config);
     if (!v.valid) return f("allow_list", v.reasons);
+  } else if (op.op === "add_layer") {
+    if (op.dynamicViewId !== undefined && op.classBreaks) return f("allow_list", [AI_CB_NEEDS_TABLE_REASON]);
   } else if (op.op === "patch") {
     const { kind, id } = op.action.target;
     const patchRec = op.action.configPatch;
@@ -369,7 +495,12 @@ export async function checkAiCandidate(deps: GatewayDeps, candidate: unknown): P
       }
     } else if (kind === "layer") {
       const l = shadow.layers.get(id);
-      if (l) res = validateAiLayerPatch(patchRec, l.renderMode);
+      if (l) {
+        // 153: judged against the layer's effective kind; stamped breaks are guarded in checkAiOp (the Apply re-check carries them)
+        res = validateAiLayerPatch(patchRec, { renderMode: l.renderMode, spatialMode: l.spatialMode }, { allowServerStamped: true });
+        const pcb = patchRec.classBreaks;
+        if (res.valid && l.dynamicViewId !== undefined && isRec(pcb) && pcb.column !== undefined) return f("allow_list", [AI_CB_NEEDS_TABLE_REASON]);
+      }
     } else if (kind === "dynamicView") {
       if (shadow.dynamicViews.has(id)) res = validateActionPatch("dynamicView", undefined, patchRec);
     }
@@ -654,9 +785,13 @@ export async function checkAiCandidate(deps: GatewayDeps, candidate: unknown): P
     applyOpToShadow(shadow, op);
     return { ok: true, op, label };
   }
+  // 153: layers are checked by column ROLE (the one place; the generic patch tool lands here too)
+  if (op.op === "add_layer" || (op.op === "patch" && op.action.target.kind === "layer")) {
+    const lr = await checkLayerColumns(op);
+    if (lr) return lr;
+  }
   const boundView =
     op.op === "add_widget" && typeof (op.config as Record<string, unknown>).dynamicViewId === "number" ? ((op.config as Record<string, unknown>).dynamicViewId as number)
-    : op.op === "add_layer" ? op.dynamicViewId
     : undefined;
   const cr = boundView !== undefined ? undefined : opColumnRefs(op, shadow);
   if (boundView !== undefined) {
