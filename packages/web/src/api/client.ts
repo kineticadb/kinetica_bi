@@ -411,7 +411,8 @@ export type GenerateDashboardResult =
 export const GENERATE_FAILED_MESSAGE = "Couldn't generate the dashboard. Try again.";
 
 /** 142 (D-01/D-06): never throws, never retries (a retry could create two dashboards). */
-export const generateDashboard = async (input: { name: string; description?: string; tableId: number }): Promise<GenerateDashboardResult> => {
+// 154: one table sends tableId (unchanged), several send tableIds; the server refuses 5+, duplicates and unreadable tables by name
+export const generateDashboard = async (input: { name: string; description?: string; tableId?: number; tableIds?: number[] }): Promise<GenerateDashboardResult> => {
   try {
     const r = await apiFetch(`${API_BASE}/api/dashboards/generate`, {
       method: "POST",

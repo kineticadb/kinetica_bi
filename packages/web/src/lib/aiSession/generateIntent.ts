@@ -3,10 +3,12 @@
 // Read-and-clear makes a StrictMode double effect harmless: the second take finds nothing.
 export const GENERATE_DEFAULT_QUESTION = "Create a starter dashboard for this table.";
 
+export const GENERATE_MULTI_DEFAULT_QUESTION = "Create a starter dashboard from these tables.";
+
 let intent: { dashboardId: number; question: string } | null = null;
 
-export function setGenerateIntent(dashboardId: number, question: string): void {
-  intent = { dashboardId, question: question.trim() ? question.trim() : GENERATE_DEFAULT_QUESTION };
+export function setGenerateIntent(dashboardId: number, question: string, fallback: string = GENERATE_DEFAULT_QUESTION): void {
+  intent = { dashboardId, question: question.trim() ? question.trim() : fallback };
 }
 
 export function takeGenerateIntent(dashboardId: number): { question: string } | null {
