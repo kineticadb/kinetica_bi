@@ -97,8 +97,8 @@ describe("planJoins / joinFactsBody", () => {
     const tables = [tbl(1, "trips", { zone_id: "string" }), tbl(2, "zones", { zone_id: "string", vendor_id: "string" }), tbl(3, "vendors", { vendor_id: "string" })];
     const facts = joinFactsBody(planJoins(tables, { maxJoins: 3 }), tables);
     expect(facts.joins).toEqual([
-      { tableId: 2, type: "left", on: [{ leftFrom: 0, left: "zone_id", right: "zone_id" }] },
-      { tableId: 3, type: "left", on: [{ leftFrom: 1, left: "vendor_id", right: "vendor_id" }] },
+      { tableId: 2, type: "left", on: [{ leftTable: 0, left: "zone_id", right: "zone_id" }] },
+      { tableId: 3, type: "left", on: [{ leftTable: 1, left: "vendor_id", right: "vendor_id" }] },
     ]);
   });
 

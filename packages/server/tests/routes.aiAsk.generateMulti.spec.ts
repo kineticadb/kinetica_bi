@@ -133,14 +133,14 @@ describe("multi-table generate on the ask route", () => {
     script([
       [toolCall("v", "add_dynamic_view", {
         tempId: -1, name: "Trips by borough", baseTableId: trips.id,
-        joins: [{ tableId: other.id, type: "left", on: [{ leftFrom: 0, left: "zone_id", right: "zone_id" }] }],
-        groupBy: [{ from: 1, column: "borough" }],
+        joins: [{ tableId: other.id, type: "left", on: [{ leftTable: 0, left: "zone_id", right: "zone_id" }] }],
+        groupBy: [{ table: 1, column: "borough" }],
         aggregates: [{ fn: "count", as: "trips" }, { fn: "sum", column: "fare", as: "fares" }],
       }), TOOLS_DONE],
       [
-        toolCall("w1", "add_widget", { tempId: -2, type: "bignumber", title: "Trips", tableId: trips.id, dynamicViewId: -1, metric: "trips", aggregation: "sum" }),
-        toolCall("w2", "add_widget", { tempId: -3, type: "bignumber", title: "Fares", tableId: trips.id, dynamicViewId: -1, metric: "fares", aggregation: "sum" }),
-        toolCall("w3", "add_widget", { tempId: -4, type: "bar", title: "By borough", tableId: trips.id, dynamicViewId: -1, metric: "trips", aggregation: "sum", groupBy: "borough" }),
+        toolCall("w1", "add_widget", { tempId: -2, type: "bignumber", title: "Trips", dynamicViewId: -1, metric: "trips", aggregation: "sum" }),
+        toolCall("w2", "add_widget", { tempId: -3, type: "bignumber", title: "Fares", dynamicViewId: -1, metric: "fares", aggregation: "sum" }),
+        toolCall("w3", "add_widget", { tempId: -4, type: "bar", title: "By borough", dynamicViewId: -1, metric: "trips", aggregation: "sum", groupBy: "borough" }),
         toolCall("w4", "add_widget", addWidgetArgs(other.id, { tempId: -5, type: "records", title: "Zones", metric: undefined, aggregation: undefined, groupBy: undefined })),
         TOOLS_DONE,
       ],
@@ -153,8 +153,10 @@ describe("multi-table generate on the ask route", () => {
     const r = resultOf(evs);
     const dv = r.ops.find((o: any) => o.op === "add_dynamic_view");
     expect(dv).toBeTruthy();
-    expect(JSON.stringify(dv)).toContain('"leftFrom":0');
-    expect(JSON.stringify(dv.joins ?? dv)).toContain("zone_id");
+    expect(dv.spec.joins[0]).toEqual({ tableId: other.id, type: "left", on: [{ leftFrom: 0, left: "zone_id", right: "zone_id" }] });
+    // the copy-ready joins in joinFacts use the tool's own key names (leftTable), so a verbatim copy passes the tool schema
+    expect(sysText()).toContain('"leftTable":0');
+    expect(sysText()).not.toContain("leftFrom");
     const w = r.ops.filter((o: any) => o.op === "add_widget");
     expect(w).toHaveLength(4);
     for (const o of w) expect(o.layout).toBeTruthy();
