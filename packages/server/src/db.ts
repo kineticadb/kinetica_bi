@@ -1173,7 +1173,7 @@ export const deleteTable = (id: number): boolean => {
 export const listDashboardTables = (dashboardId: number): Table[] => {
   return db
     .prepare(
-      "SELECT t.* FROM tables t JOIN dashboard_tables dt ON dt.table_id = t.id WHERE dt.dashboard_id = ? ORDER BY dt.created_at ASC"
+      "SELECT t.* FROM tables t JOIN dashboard_tables dt ON dt.table_id = t.id WHERE dt.dashboard_id = ? ORDER BY dt.created_at ASC, dt.rowid ASC" // 154: same-second links keep insertion order (first pick = main table)
     )
     .all(dashboardId)
     .map(mapTable);
