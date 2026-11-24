@@ -14,6 +14,8 @@ import * as gen from "../src/lib/aiGenerate";
 let restoreEnv: (() => void) | null = null;
 let T = 0;
 let BAD = 0;
+let Z = 0;
+let V = 0;
 const MSG_PENDING = "You already have a generated dashboard that isn't kept yet. Keep or discard it first.";
 
 async function boot(ai = true): Promise<Express> {
@@ -31,7 +33,9 @@ beforeEach(() => {
   __clearLiveSchemaCacheForTest();
   T = createTable({ schema: "fleet", name: "trips", columns: {} }).id;
   BAD = createTable({ schema: "fleet", name: "locked", columns: {} }).id;
-  forbidProviderNetwork(mockKinetica({ probes: { "fleet.trips": ["zone", "fare"] }, failing: { "fleet.locked": 500 } }));
+  Z = createTable({ schema: "fleet", name: "zones", columns: {} }).id;
+  V = createTable({ schema: "fleet", name: "vendors", columns: {} }).id;
+  forbidProviderNetwork(mockKinetica({ probes: { "fleet.trips": ["zone", "fare"], "fleet.zones": ["zone_id", "borough"], "fleet.vendors": ["vendor_id", "name"] }, failing: { "fleet.locked": 500 } }));
 });
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -87,7 +91,7 @@ describe("POST /api/dashboards/generate", () => {
     expect(nf.body.error).toBe("Table not found.");
     const un = await post(app, c, { name: "x", tableId: BAD });
     expect(un.status).toBe(422);
-    expect(un.body).toMatchObject({ code: "AI_TABLE_UNREADABLE", error: "You can't read this table in Kinetica." });
+    expect(un.body).toMatchObject({ code: "AI_TABLE_UNREADABLE", error: "You can't read fleet.locked in Kinetica." });
     expect(pendingCount("dee")).toBe(0);
     expect((db.prepare("SELECT COUNT(*) AS n FROM dashboards").get() as { n: number }).n).toBe(0);
   });
@@ -177,5 +181,83 @@ describe("logout discards unkept generated dashboards", () => {
     vi.spyOn(gen, "discardPendingForUser").mockRejectedValue(new Error("boom"));
     expect((await request(app).post("/api/auth/logout").set("Cookie", s.cookie)).status).toBe(204);
     expect(db.prepare("SELECT 1 FROM sessions WHERE sid = ?").get(s.sid)).toBeUndefined();
+  });
+});
+
+describe("POST /api/dashboards/generate with several tables (GENMULTI)", () => {
+  const tablesOf = async (app: Express, c: string, id: number) => {
+    const ts = await request(app).get(`/api/dashboards/${id}/tables`).set("Cookie", c);
+    return (ts.body.data ?? ts.body).map((t: { id: number }) => t.id) as number[];
+  };
+  const dashCount = () => (db.prepare("SELECT COUNT(*) AS n FROM dashboards").get() as { n: number }).n;
+
+  it("GENMROUTE-1 2-4 tables make one pending dashboard linked to every table", async () => {
+    const app = await boot();
+    const c = dee();
+    const res = await post(app, c, { name: "Trips and zones", tableIds: [T, Z, V] });
+    expect(res.status).toBe(201);
+    expect(await tablesOf(app, c, res.body.id)).toEqual([T, Z, V]);
+    const ws = await request(app).get(`/api/dashboards/${res.body.id}/widgets`).set("Cookie", c);
+    expect(ws.body.data).toHaveLength(1);
+    expect(ws.body.data[0]).toMatchObject({ type: "ai" });
+    expect(pendingCount("dee")).toBe(1);
+  });
+
+  it("GENMROUTE-2 a fifth table refuses before any Kinetica probe", async () => {
+    const app = await boot();
+    const c = dee();
+    const extra = createTable({ schema: "fleet", name: "drivers", columns: {} }).id;
+    const inner = mockKinetica({});
+    const fetchSpy = vi.fn(inner);
+    vi.stubGlobal("fetch", fetchSpy);
+    const r = await post(app, c, { name: "x", tableIds: [T, Z, V, BAD, extra] });
+    expect(r.status).toBe(400);
+    expect(r.body).toEqual({ code: "AI_GENERATE_TOO_MANY_TABLES", error: "You can pick at most 4 tables." });
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(dashCount()).toBe(0);
+  });
+
+  it("GENMROUTE-3 a duplicate table refuses naming it", async () => {
+    const app = await boot();
+    const r = await post(app, dee(), { name: "x", tableIds: [T, Z, T] });
+    expect(r.status).toBe(400);
+    expect(r.body).toEqual({ code: "AI_GENERATE_DUPLICATE_TABLE", error: "You picked fleet.trips more than once." });
+    expect(dashCount()).toBe(0);
+  });
+
+  it("GENMROUTE-4 unreadable names the table; unknown is 404; nothing created", async () => {
+    const app = await boot();
+    const c = dee();
+    const un = await post(app, c, { name: "x", tableIds: [T, BAD] });
+    expect(un.status).toBe(422);
+    expect(un.body).toEqual({ code: "AI_TABLE_UNREADABLE", error: "You can't read fleet.locked in Kinetica." });
+    const nf = await post(app, c, { name: "x", tableIds: [T, 99999] });
+    expect(nf.status).toBe(404);
+    expect(nf.body).toEqual({ error: "Table not found." });
+    expect(dashCount()).toBe(0);
+  });
+
+  it("GENMROUTE-5 body validation: exactly one of tableId / tableIds, 1+ positive ids", async () => {
+    const app = await boot();
+    const c = dee();
+    for (const body of [{ name: "x" }, { name: "x", tableId: T, tableIds: [T] }, { name: "x", tableIds: [] }, { name: "x", tableIds: [0] }]) {
+      const r = await post(app, c, body);
+      expect(r.status).toBe(400);
+      expect(r.body.code).toBe("AI_GENERATE_BAD_REQUEST");
+    }
+    expect(dashCount()).toBe(0);
+  });
+
+  it("GENMROUTE-6 multi-table dashboard is creator-only, ordered, and logout removes it with its links", async () => {
+    const app = await boot();
+    const c = dee();
+    const id = (await post(app, c, { name: "Multi", tableIds: [T, Z, V] })).body.id as number;
+    const ann = sessionFor("ann", ["admin"]).cookie;
+    expect((await request(app).get(`/api/dashboards/${id}`).set("Cookie", ann)).status).toBe(404);
+    expect((await request(app).get(`/api/dashboards/${id}`).set("Cookie", c)).status).toBe(200);
+    expect(await tablesOf(app, c, id)).toEqual([T, Z, V]);
+    expect((await request(app).post("/api/auth/logout").set("Cookie", c)).status).toBe(204);
+    expect(exists(id)).toBe(false);
+    expect((db.prepare("SELECT COUNT(*) AS n FROM dashboard_tables WHERE dashboard_id = ?").get(id) as { n: number }).n).toBe(0);
   });
 });
