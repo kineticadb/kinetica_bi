@@ -4,6 +4,7 @@ import type { AiClarification, AiCbMethod, AiOp } from "@kinetica-bi/shared";
 import type { AiDataAccess } from "../../aiConfig";
 import type { OutboundPart } from "../outbound";
 import type { QueryPort } from "../queryRunner";
+import type { TableStorage } from "../../showTableStorage";
 
 export type GatewayStage = "shape" | "allow_list" | "permission" | "reference" | "live_schema" | "layout" | "clarification" | "cap";
 /** Failure extras (ids/names only, never values): `refKey` = the bad reference (`col:<tableId>:<name>`, `table:<id>`,
@@ -29,6 +30,8 @@ export type LiveTableInfo = { id: number; schema: string; name: string; descript
 export interface LiveSchemaPort {
   /** Probe AS THE USER. {ok:false} for unregistered, inaccessible, or any upstream failure - identical (never leak existence). Only SessionEndedError propagates. */
   describe(tableId: number): Promise<{ ok: true; table: LiveTableInfo } | { ok: false }>;
+  /** 154: shard key / replicated / row count for the join planner, AS THE USER. Optional: only the in-app generate path calls it; MCP never does. null on any failure (fail-open); only SessionEndedError propagates. */
+  storage?(tableId: number): Promise<TableStorage | null>;
 }
 
 export type DashboardView = {
