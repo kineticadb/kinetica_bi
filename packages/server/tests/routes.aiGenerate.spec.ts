@@ -253,8 +253,8 @@ describe("POST /api/dashboards/generate with several tables (GENMULTI)", () => {
     const c = dee();
     const id = (await post(app, c, { name: "Multi", tableIds: [T, Z, V] })).body.id as number;
     const ann = sessionFor("ann", ["admin"]).cookie;
-    expect((await request(app).get(`/api/dashboards/${id}`).set("Cookie", ann)).status).toBe(404);
-    expect((await request(app).get(`/api/dashboards/${id}`).set("Cookie", c)).status).toBe(200);
+    expect((await request(app).get(`/api/dashboards/${id}/widgets`).set("Cookie", ann)).status).toBe(404);
+    expect((await request(app).get(`/api/dashboards/${id}/widgets`).set("Cookie", c)).status).toBe(200);
     expect(await tablesOf(app, c, id)).toEqual([T, Z, V]);
     expect((await request(app).post("/api/auth/logout").set("Cookie", c)).status).toBe(204);
     expect(exists(id)).toBe(false);
