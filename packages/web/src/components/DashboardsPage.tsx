@@ -29,7 +29,7 @@ import {
   type ImportReportDto,  // Phase 121 (DXIM-V124-10)
 } from "../api/client";
 import { useApiQuery } from "../hooks/useApiQuery";
-import { setGenerateIntent } from "../lib/aiSession/generateIntent";  // 142 (D-01): take-once first ask
+import { setGenerateIntent, GENERATE_DEFAULT_QUESTION, GENERATE_MULTI_DEFAULT_QUESTION } from "../lib/aiSession/generateIntent";  // 142 (D-01): take-once first ask
 import { toSessionDvRows } from "../lib/aiDv/sessionDvRows";
 import { useDynamicViewMaterializeChain } from "../hooks/useDynamicViewMaterializeChain";  // Phase 35 (DV-V16-13)
 import { useViewKeepAlive } from "../hooks/useViewKeepAlive";  // Phase 78 (TTLKEEP-V115-01)
@@ -607,11 +607,34 @@ const DashboardCreate = ({
   const aiOn = useAiConfigured(canAi) === true;
   const [generate, setGenerate] = useState(false);
   const [tables, setTables] = useState<TableDto[] | null>(null);
-  const [tableId, setTableId] = useState<number | null>(null);
+  const [rows, setRows] = useState<(number | null)[]>([null]);
+  const [autoName, setAutoName] = useState("");
   const [prompt, setPrompt] = useState("");
   const [pending, setPending] = useState<{ id: number; name: string } | null>(null);
   const inFlight = useRef(false);
   const generating = generate && canAi && aiOn;
+  const multi = rows.length > 1;
+  const ids = rows.filter((x): x is number => x !== null);
+  const ready = ids.length === rows.length;
+  const nameFor = (r: (number | null)[]) => {
+    const first = tables?.find((t) => t.id === r[0]);
+    if (!first) return "";
+    const more = r.filter((x) => x !== null).length - 1;
+    return more > 0 ? `${first.name} and ${more} more overview` : `${first.name} overview`;
+  };
+  // 154: fill only while the name is empty or still the form's own suggestion
+  const applyRows = (r: (number | null)[]) => {
+    setRows(r);
+    const n = nameFor(r);
+    if (n && (!name.trim() || name === autoName)) {
+      setName(n);
+      setAutoName(n);
+    }
+  };
+  const setRow = (i: number, id: number) => applyRows(rows.map((x, j) => (j === i ? id : x)));
+  const addRow = () => applyRows([...rows, null]);
+  const removeRow = (i: number) => applyRows(rows.filter((_, j) => j !== i));
+  const available = (i: number) => (tables ?? []).filter((t) => !rows.some((x, j) => j !== i && x === t.id));
 
   useEffect(() => {
     if (!generating || tables !== null) return;
@@ -632,7 +655,7 @@ const DashboardCreate = ({
   };
 
   const handleGenerate = async () => {
-    if (inFlight.current || tableId === null) return;
+    if (inFlight.current || !ready) return;
     inFlight.current = true;
     setSaving(true);
     setSaveError(null);
@@ -642,10 +665,10 @@ const DashboardCreate = ({
       const r = await generateDashboard({
         name: name.trim(),
         ...(description.trim() ? { description: description.trim() } : {}),
-        tableId
+        ...(multi ? { tableIds: ids } : { tableId: ids[0] })
       });
       if (r.ok) {
-        setGenerateIntent(r.dashboard.id, prompt);
+        setGenerateIntent(r.dashboard.id, prompt, multi ? GENERATE_MULTI_DEFAULT_QUESTION : GENERATE_DEFAULT_QUESTION);
         onGenerated(r.dashboard);
       } else if (r.kind === "pending") {
         setPending(r.existing);
@@ -689,7 +712,7 @@ const DashboardCreate = ({
           {canAi && aiOn && (
             <div className="config-group">
               <label className="config-toggle">
-                <input type="checkbox" checked={generate} onChange={(e) => setGenerate(e.target.checked)} /> Generate from a table
+                <input type="checkbox" checked={generate} onChange={(e) => setGenerate(e.target.checked)} /> {multi ? "Generate from tables" : "Generate from a table"}
               </label>
               {generate && (
                 <>
@@ -697,25 +720,52 @@ const DashboardCreate = ({
                     <span className="ds-field-label">Table</span>
                     <select
                       className="ds-select"
-                      value={tableId ?? ""}
-                      onChange={(e) => {
-                        const id = Number(e.target.value);
-                        setTableId(id);
-                        const t = tables?.find((x) => x.id === id);
-                        if (t && !name.trim()) setName(`${t.name} overview`);
-                      }}
+                      value={rows[0] ?? ""}
+                      onChange={(e) => setRow(0, Number(e.target.value))}
                     >
                       <option value="" disabled>Choose a table</option>
-                      {tables?.map((t) => (
+                      {available(0).map((t) => (
                         <option key={t.id} value={t.id}>{t.schema ? `${t.schema}.${t.name}` : t.name}</option>
                       ))}
                     </select>
                   </label>
+                  {rows.slice(1).map((row, k) => {
+                    const i = k + 1;
+                    const n = i + 1;
+                    return (
+                      <div className="ds-field" key={i}>
+                        <span className="ds-field-label">Table {n}</span>
+                        <div className="ds-actions gen-table-row">
+                          <select
+                            className="ds-select"
+                            aria-label={`Table ${n}`}
+                            value={row ?? ""}
+                            onChange={(e) => setRow(i, Number(e.target.value))}
+                          >
+                            <option value="" disabled>Choose a table</option>
+                            {available(i).map((t) => (
+                              <option key={t.id} value={t.id}>{t.schema ? `${t.schema}.${t.name}` : t.name}</option>
+                            ))}
+                          </select>
+                          <button type="button" className="ghost-sm" aria-label={`Remove table ${n}`} onClick={() => removeRow(i)}>×</button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                  {rows.length < 4 && (
+                    <div className="ds-actions">
+                      <button type="button" className="ghost-sm" onClick={addRow}>Add table</button>
+                    </div>
+                  )}
                   <label className="ds-field">
                     <span className="ds-field-label">What do you want to see?</span>
                     <input value={prompt} onChange={(e) => setPrompt(e.target.value)} placeholder="Optional, for example: tips by payment type" />
                   </label>
-                  <span className="muted">The AI builds 4 to 8 charts from this table. Nothing is saved until you keep it.</span>
+                  <span className="muted">
+                    {multi
+                      ? "The AI builds 4 to 8 charts from these tables and joins them where it can. Nothing is saved until you keep it."
+                      : "The AI builds 4 to 8 charts from this table. Nothing is saved until you keep it."}
+                  </span>
                 </>
               )}
             </div>
@@ -732,7 +782,7 @@ const DashboardCreate = ({
             saveError && <div className="error">{saveError}</div>
           )}
           {generating ? (
-            <button className="btn-primary" onClick={handleGenerate} disabled={saving || !name.trim() || tableId === null}>
+            <button className="btn-primary" onClick={handleGenerate} disabled={saving || !name.trim() || !ready}>
               {saving ? "Generating…" : "Generate dashboard"}
             </button>
           ) : (

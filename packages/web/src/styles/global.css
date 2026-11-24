@@ -980,6 +980,12 @@ a {
   white-space: nowrap;
 }
 
+/* 154: Generate form table rows - the select fills the row, the remove button keeps its size. */
+.gen-table-row > .ds-select {
+  flex: 1;
+  min-width: 0;
+}
+
 /* Exports page (Phase 131): same grid system as .ds-header/.ds-row, different columns.
    Name | Status | Rows | Size | Started | Expires | Actions */
 .exports-table .ds-header,
