@@ -14,7 +14,7 @@ export type JoinPlan = { mainTableId: number; joins: JoinEdge[]; lone: { tableId
 export type JoinFacts = {
   mainTable: string;
   tables: { tableId: number; table: string; size: "small" | "large" | "unknown" }[];
-  joins: { tableId: number; type: "left"; on: { leftFrom: number; left: string; right: string }[] }[];
+  joins: { tableId: number; type: "left"; on: { leftTable: number; left: string; right: string }[] }[];
   keys: string[];
   choices: string[];
   leftOut: { table: string; reason: string }[];
@@ -178,7 +178,7 @@ export function joinFactsBody(plan: JoinPlan, tables: readonly JoinPlanTable[]):
     })),
     joins: plan.joins.map((e) => ({
       tableId: e.rightTableId, type: "left" as const,
-      on: [{ leftFrom: joinIndex.get(e.leftTableId) ?? 0, left: col(e.leftColumn), right: col(e.rightColumn) }],
+      on: [{ leftTable: joinIndex.get(e.leftTableId) ?? 0, left: col(e.leftColumn), right: col(e.rightColumn) }],
     })),
     keys: plan.joins.map((e) => `${nm(e.leftTableId)}.${col(e.leftColumn)} = ${nm(e.rightTableId)}.${col(e.rightColumn)} (left; ${why[e.status]})`),
     choices: plan.choices.map((c) => sanitizeSchemaText(c, 200)),

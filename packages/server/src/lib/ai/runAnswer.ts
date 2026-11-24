@@ -10,7 +10,9 @@ import { canViewDashboard } from "../dashboardAccessDb";
 import { getEffectivePermissions } from "../rbacDb";
 import { principalForSession, SessionEndedError } from "../exportRunner";
 import { AI_USER_MESSAGES, runAgentLoop, type AgentLoopResult } from "./agentLoop";
-import { buildGenerateRecipe, countDataWidgetAdds, applyGenerateBands, generateLimits, generateNudge, GEN_MIN_WIDGETS, GENERATE_TOO_FEW_MESSAGE } from "./generateMode";
+import { buildGenerateRecipe, buildMultiTableRecipe, countDataWidgetAdds, applyGenerateBands, generateLimits, generateNudge, GEN_MIN_WIDGETS, GENERATE_ASK_JOIN_NUDGE, GENERATE_TOO_FEW_MESSAGE } from "./generateMode";
+import { planJoins, joinFactsBody, type JoinPlanTable } from "./joinPlan";
+import { markUntrusted } from "./untrusted";
 import { buildConversationMessages, buildSystemParts, projectSnapshot } from "./context";
 import { buildGatewayDeps } from "./gatewayDeps";
 import { createLiveSchema } from "./liveSchema";
@@ -94,6 +96,20 @@ export async function runAnswer(input: RunAnswerInput): Promise<FinalizeInput> {
       const d = await liveSchema.describe(t.id);
       if (d.ok) dashboardTables.push(d.table);
     }
+    // 154: several tables -> storage facts (fail-open) + the planner; the model gets the facts, never row counts.
+    const multiGenerate = input.generate === true && dashboardTables.length >= 2;
+    let joinFactsPart: ReturnType<typeof part.schema> | null = null;
+    let canAskJoin = false;
+    if (multiGenerate) {
+      const planTables: JoinPlanTable[] = [];
+      for (const t of dashboardTables) {
+        const storage = liveSchema.storage ? await liveSchema.storage(t.id) : null;
+        planTables.push({ id: t.id, schema: t.schema, name: t.name, columns: t.columns, storage });
+      }
+      const plan = planJoins(planTables, { maxJoins: config.dvMaxJoins });
+      canAskJoin = plan.joins.length > 0 && body.turns.length === 0;
+      joinFactsPart = part.schema(JSON.stringify(markUntrusted({ joinFacts: joinFactsBody(plan, planTables) })));
+    }
     const view = projectSnapshot(body, input.dashboard);
     let queryRules: { maxRows: number; maxPerAnswer: number; views: QueryScope["views"] } | undefined;
     if (config.dataAccess === "query") {
@@ -118,11 +134,15 @@ export async function runAnswer(input: RunAnswerInput): Promise<FinalizeInput> {
       queryRules = { maxRows: config.queryMaxRows, maxPerAnswer: config.queryMaxPerAnswer, views: scope.views };
     }
     const propose = input.propose === true && !input.generate;
-    const limits = input.generate ? generateLimits(config) : { maxToolSteps: config.maxToolSteps, maxNewWidgets: config.maxNewWidgets };
+    const limits = input.generate ? generateLimits(config, { tables: dashboardTables.length }) : { maxToolSteps: config.maxToolSteps, maxNewWidgets: config.maxNewWidgets };
     const af = input.viewerAi === "answers_filters";
     const system = [
       ...buildSystemParts({ view, dashboardTables, maxToolSteps: limits.maxToolSteps, dataAccess: config.dataAccess, ...(queryRules ? { query: queryRules } : {}) }),
-      ...(input.generate ? [part.system(buildGenerateRecipe(config.dataAccess))] : []),
+      ...(input.generate
+        ? multiGenerate
+          ? [part.system(buildMultiTableRecipe(config.dataAccess, { maxJoins: config.dvMaxJoins, canAsk: canAskJoin })), joinFactsPart!]
+          : [part.system(buildGenerateRecipe(config.dataAccess))]
+        : []),
       ...(propose ? [part.system(PROPOSE_SYSTEM_PART)] : []),
       ...(af ? [part.system(VIEWER_AI_AF_PART)] : []),
     ];
@@ -153,7 +173,15 @@ export async function runAnswer(input: RunAnswerInput): Promise<FinalizeInput> {
         maxToolSteps: limits.maxToolSteps,
         timeoutMs: config.timeoutMs,
         maxNewWidgets: limits.maxNewWidgets,
-        ...(input.generate ? { beforeFinish: ({ addedWidgets }: { addedWidgets: number }) => (addedWidgets < GEN_MIN_WIDGETS ? generateNudge(addedWidgets) : null) } : {}),
+        ...(input.generate
+          ? {
+              beforeFinish: ({ addedWidgets, text }: { addedWidgets: number; text: string }) => {
+                // 154: the join question is the whole first answer: no widgets, but >= 2 choices.
+                if (canAskJoin && addedWidgets === 0) return parseReplyTrailer(text).choices.length >= 2 ? null : GENERATE_ASK_JOIN_NUDGE;
+                return addedWidgets < GEN_MIN_WIDGETS ? generateNudge(addedWidgets) : null;
+              },
+            }
+          : {}),
       },
       {
         provider,
@@ -173,7 +201,9 @@ export async function runAnswer(input: RunAnswerInput): Promise<FinalizeInput> {
     // 142 D-07/D-12: generate answers need >= 4 data widgets, and the server (not the model) owns the layout.
     let result = loopResult;
     let tooFew = false;
-    if (input.generate && result.outcome === "ok") {
+    // 154: a join question (no widgets, >= 2 choices) is a valid first answer, not "too few".
+    const askedJoin = canAskJoin && result.outcome === "ok" && countDataWidgetAdds(result.ops) === 0 && parseReplyTrailer(result.text).choices.length >= 2;
+    if (input.generate && result.outcome === "ok" && !askedJoin) {
       if (countDataWidgetAdds(result.ops) < GEN_MIN_WIDGETS) tooFew = true;
       else result = { ...result, ops: applyGenerateBands(result.ops) };
     }
