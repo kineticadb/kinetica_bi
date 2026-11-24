@@ -37,8 +37,8 @@ export type AgentLoopInput = {
   maxToolSteps: number;
   timeoutMs: number;
   maxNewWidgets: number; // D-09: add_widget calls applied per answer
-  /** 142 generate mode: called when the model stops calling tools. A non-null message is sent back ONCE as a user turn and the loop continues (no tool step is used). */
-  beforeFinish?: (s: { addedWidgets: number }) => string | null;
+  /** 142 generate mode: called when the model stops calling tools. A non-null message is sent back ONCE as a user turn and the loop continues (no tool step is used). 154: `text` is the model's final turn text, so a multi-table generate answer can finish on a join question. */
+  beforeFinish?: (s: { addedWidgets: number; text: string }) => string | null;
 };
 export type AgentLoopDeps = {
   provider: LlmProvider;
@@ -195,7 +195,7 @@ export async function runAgentLoop(input: AgentLoopInput, deps: AgentLoopDeps): 
 
       if (calls.length === 0) {
         deps.checkSession();
-        const nudge = !nudged && input.beforeFinish ? input.beforeFinish({ addedWidgets }) : null;
+        const nudge = !nudged && input.beforeFinish ? input.beforeFinish({ addedWidgets, text: turnText }) : null;
         if (nudge) {
           nudged = true;
           if (turnText) convo.push({ role: "assistant", parts: [part.history(turnText)] });
