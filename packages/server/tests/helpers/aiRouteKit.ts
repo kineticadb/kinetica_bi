@@ -79,8 +79,15 @@ const kbody = (result: unknown) => ({
 });
 
 /** Kinetica fetch delegate: `SELECT * FROM schema.name LIMIT 0` probes answer from `probes`; `failing` answers an HTTP status. */
-export function mockKinetica(opts: { probes?: Record<string, string[]>; failing?: Record<string, number> } = {}): typeof fetch {
+export function mockKinetica(opts: { probes?: Record<string, string[]>; failing?: Record<string, number>; showTables?: Record<string, unknown> } = {}): typeof fetch {
   return (async (_url: RequestInfo | URL, init?: RequestInit) => {
+    // 154: /show/table answers per table name (storage facts); unknown names fall through to the empty default.
+    if (String(_url).endsWith("/show/table")) {
+      const tname = String(JSON.parse(String(init?.body ?? "{}")).table_name ?? "");
+      if (opts.showTables?.[tname]) {
+        return new Response(JSON.stringify({ status: "OK", message: "", data_type: "show_table_response", data_str: JSON.stringify(opts.showTables[tname]) }), { status: 200 });
+      }
+    }
     const stmt = String(JSON.parse(String(init?.body ?? "{}")).statement ?? "");
     const m = /FROM\s+([^\s]+)\s+LIMIT 0/i.exec(stmt);
     const key = m?.[1]?.replace(/["`]/g, "");
