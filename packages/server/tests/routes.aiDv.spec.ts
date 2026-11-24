@@ -203,10 +203,17 @@ describe("AI dynamic-view routes (139)", () => {
   it("AIDV-4 more joins than AI_DV_MAX_JOINS is refused without a Kinetica call", async () => {
     const c = await setup();
     const j = { tableId: c.zones, type: "inner", on: [{ left: "vendor", right: "id" }] };
-    const r = await post(c, req(c, rowSpec(c, { joins: [j, j, j] })));
+    const r = await post(c, req(c, rowSpec(c, { joins: [j, j, j, j] })));
     expect(r.status).toBe(400);
-    expect(r.body.reasons).toContain("a view can join at most 2 tables");
+    expect(r.body.reasons).toContain("a view can join at most 3 tables");
     expect(kineticaCalls()).toBe(0);
+  });
+
+  it("JOINLIM-1 three joins are not refused by the default limit", async () => {
+    const c = await setup();
+    const j = { tableId: c.zones, type: "inner", on: [{ left: "vendor", right: "id" }] };
+    const r = await post(c, req(c, rowSpec(c, { joins: [j, j, j] })));
+    expect(JSON.stringify(r.body.reasons ?? [])).not.toContain("at most");
   });
 
   it("AIDV-5 an unknown column is refused from the live schema and nothing is created", async () => {
