@@ -251,11 +251,11 @@ describe("POST /api/dashboards/generate with several tables (GENMULTI)", () => {
   it("GENMROUTE-6 multi-table dashboard is creator-only, ordered, and logout removes it with its links", async () => {
     const app = await boot();
     const c = dee();
-    const id = (await post(app, c, { name: "Multi", tableIds: [T, Z, V] })).body.id as number;
+    const id = (await post(app, c, { name: "Multi", tableIds: [V, T, Z] })).body.id as number;
     const ann = sessionFor("ann", ["admin"]).cookie;
     expect((await request(app).get(`/api/dashboards/${id}/widgets`).set("Cookie", ann)).status).toBe(404);
     expect((await request(app).get(`/api/dashboards/${id}/widgets`).set("Cookie", c)).status).toBe(200);
-    expect(await tablesOf(app, c, id)).toEqual([T, Z, V]);
+    expect(await tablesOf(app, c, id)).toEqual([V, T, Z]);
     expect((await request(app).post("/api/auth/logout").set("Cookie", c)).status).toBe(204);
     expect(exists(id)).toBe(false);
     expect((db.prepare("SELECT COUNT(*) AS n FROM dashboard_tables WHERE dashboard_id = ?").get(id) as { n: number }).n).toBe(0);
