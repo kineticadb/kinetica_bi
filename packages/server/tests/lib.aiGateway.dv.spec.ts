@@ -85,9 +85,9 @@ describe("gateway: add_dynamic_view (139)", () => {
   });
 
   it("GWDV-5: join cap", async () => {
-    const r = await run(mk(), add({ baseTableId: 5, joins: [join(), join(), join()], columns: [{ column: "vendor" }] }));
+    const r = await run(mk(), add({ baseTableId: 5, joins: [join(), join(), join(), join()], columns: [{ column: "vendor" }] }));
     expect(r).toMatchObject({ ok: false, stage: "cap" });
-    expect(reasons(r)).toContain("a view can join at most 2 tables");
+    expect(reasons(r)).toContain("a view can join at most 3 tables");
   });
 
   it("GWDV-6: session cap counts negative views only and is shared across ops in an answer", async () => {

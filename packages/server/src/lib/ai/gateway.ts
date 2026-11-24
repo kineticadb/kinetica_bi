@@ -214,7 +214,7 @@ export async function checkAiCandidate(deps: GatewayDeps, candidate: unknown): P
     if (!isOpAllowedForViewerMode(opName, vr)) return fail("permission", [viewerAiRefusalReason(vr)]);
   }
   const shadow = deps.shadow;
-  const dvLimits = { maxRecords: deps.aiDv?.maxRecords ?? 100000, maxJoins: deps.aiDv?.maxJoins ?? 2 };
+  const dvLimits = { maxRecords: deps.aiDv?.maxRecords ?? 100000, maxJoins: deps.aiDv?.maxJoins ?? 3 };
   const dvMaxPerSession = deps.aiDv?.maxPerSession ?? 5;
   /** Name/base/columns of a view: AI (negative) from the shadow, saved from the dashboard lookup. columns null = unknown. */
   const dvMeta = (id: number): { name: string; baseTableId?: number; columns: { name: string; type?: string }[] | null } | undefined => {
