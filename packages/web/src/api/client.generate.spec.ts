@@ -58,4 +58,15 @@ describe("generateDashboard / discardGeneratedDashboard", () => {
     stub(async () => json({ error: "Already kept.", code: "DASHBOARD_ALREADY_KEPT" }, 409));
     await expect(discardGeneratedDashboard(9)).rejects.toThrow("Already kept.");
   });
+
+  it("GENAPI-5: several tables post tableIds; the server refusal text surfaces", async () => {
+    stub(async () => json({ id: 2, name: "Multi" }, 201));
+    await generateDashboard({ name: "Multi", tableIds: [7, 8] });
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(JSON.parse(init.body as string)).toEqual({ name: "Multi", tableIds: [7, 8] });
+    stub(async () => json({ code: "AI_GENERATE_TOO_MANY_TABLES", error: "You can pick at most 4 tables." }, 400));
+    expect(await generateDashboard({ name: "Multi", tableIds: [1, 2, 3, 4, 5] })).toEqual({
+      ok: false, kind: "error", message: "You can pick at most 4 tables."
+    });
+  });
 });

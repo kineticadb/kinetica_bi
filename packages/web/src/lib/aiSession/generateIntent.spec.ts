@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from "vitest";
-import { setGenerateIntent, takeGenerateIntent, GENERATE_DEFAULT_QUESTION, __resetGenerateIntentForTest } from "./generateIntent";
+import { setGenerateIntent, takeGenerateIntent, GENERATE_DEFAULT_QUESTION, GENERATE_MULTI_DEFAULT_QUESTION, __resetGenerateIntentForTest } from "./generateIntent";
 
 describe("generateIntent", () => {
   beforeEach(() => __resetGenerateIntentForTest());
@@ -27,5 +27,14 @@ describe("generateIntent", () => {
     setGenerateIntent(5, "c");
     __resetGenerateIntentForTest();
     expect(takeGenerateIntent(5)).toBeNull();
+  });
+  it("GENMINT-1: multi default question is the fallback only for a blank ask", () => {
+    expect(GENERATE_MULTI_DEFAULT_QUESTION).toBe("Create a starter dashboard from these tables.");
+    setGenerateIntent(1, "  ", GENERATE_MULTI_DEFAULT_QUESTION);
+    expect(takeGenerateIntent(1)).toEqual({ question: GENERATE_MULTI_DEFAULT_QUESTION });
+    setGenerateIntent(1, "Focus on tips", GENERATE_MULTI_DEFAULT_QUESTION);
+    expect(takeGenerateIntent(1)).toEqual({ question: "Focus on tips" });
+    setGenerateIntent(1, " ");
+    expect(takeGenerateIntent(1)).toEqual({ question: GENERATE_DEFAULT_QUESTION });
   });
 });
