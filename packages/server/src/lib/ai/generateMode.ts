@@ -8,8 +8,47 @@ export const GEN_MIN_WIDGETS = 4;
 export const GEN_MAX_WIDGETS = 8;
 export const GENERATE_TOO_FEW_MESSAGE = "Couldn't build a starter dashboard from this table. Try again, or ask for specific charts.";
 
-export function generateLimits(c: { maxToolSteps: number; maxNewWidgets: number }): { maxToolSteps: number; maxNewWidgets: number } {
-  return { maxToolSteps: Math.min(50, Math.max(c.maxToolSteps, GEN_MIN_STEPS)), maxNewWidgets: GEN_MAX_WIDGETS };
+export const GEN_MULTI_MIN_STEPS = 30;
+
+export function generateLimits(
+  c: { maxToolSteps: number; maxNewWidgets: number },
+  opts?: { tables?: number },
+): { maxToolSteps: number; maxNewWidgets: number } {
+  const floor = (opts?.tables ?? 1) >= 2 ? GEN_MULTI_MIN_STEPS : GEN_MIN_STEPS;
+  return { maxToolSteps: Math.min(50, Math.max(c.maxToolSteps, floor)), maxNewWidgets: GEN_MAX_WIDGETS };
+}
+
+export const GENERATE_ASK_JOIN_NUDGE =
+  "Ask the join question now: do not add widgets yet. End your reply with the question on its own line ending in ? and then Choices: with the choice texts from joinFacts, one per line starting with \"- \".";
+
+/** 154: recipe for a dashboard created from several tables (the single-table recipe stays pinned). */
+export function buildMultiTableRecipe(dataAccess: AiDataAccess, o: { maxJoins: number; canAsk: boolean }): string {
+  const lines = [
+    "- Generate mode: this dashboard was just created from the tables listed above and has no charts yet. The first table listed is the main table.",
+    "- The joinFacts block (computed by the app) lists the only join keys you may use, a joins array to copy into add_dynamic_view, the choice texts, each table's size class, and the tables left out with the reason.",
+  ];
+  if (o.canAsk) {
+    lines.push(
+      "- The user has not chosen a join plan yet. Do not call add_widget, add_dynamic_view or any layer tool in this answer.",
+      "- Reply in one or two sentences naming each proposed join key and the join type (left), then end with the question on its own line ending in ? and a Choices: list with exactly the choice texts from joinFacts, one per line starting with \"- \".",
+      "- The user's pick comes back as your next message; you build the dashboard then.",
+    );
+  } else {
+    lines.push(
+      "- If the user's message is one of the joinFacts choice texts, build that plan: \"Keep tables separate\" means no joined view and separate charts per table; a text with \" only (left)\" means only that first join; otherwise use every join in joinFacts.",
+      "- If joinFacts has no joins, do not ask: build separate charts per table and say in your reply why no join was made, using the reasons in joinFacts.",
+      `- For a joined view call add_dynamic_view with baseTableId = the main table and copy joins from joinFacts (type left, at most ${o.maxJoins} joins). Use groupBy and aggregates only (never a columns row view: unfiltered row views over large tables are refused); use bucket for time. Bind charts with dynamicViewId = the view's tempId. Use at most 3 joined views.`,
+      "- Add between 4 and 8 widgets with add_widget in total: most on the joined view, and 1 or 2 on each table left out of the join (tableId = that table). Use KPIs (bignumber), a time trend (timeline with timeColumn), breakdowns (bar or pie by low-cardinality text columns), and at most one map (type map, on a single table with a geometry or latitude/longitude columns, with one heatmap layer via add_layer).",
+      "- When the widgets are added, reply in two or three sentences: name each join key and the join type (left), and each table left out with its reason (for example the join limit, size, or no shared key column).",
+    );
+  }
+  lines.push(
+    "- Do not call set_layout: the server arranges the widgets. Never add or change the AI Assistant widget.",
+    dataAccess === "query"
+      ? "- You may call run_query with SELECT COUNT(*) over a JOIN of two dashboard tables on a listed key to check that keys match, and drop a join that matches almost nothing, saying why."
+      : "- Decide from the joinFacts names, types and sharding only; you cannot see row values.",
+  );
+  return lines.join("\n");
 }
 
 export function buildGenerateRecipe(dataAccess: AiDataAccess): string {
