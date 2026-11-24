@@ -124,4 +124,29 @@ describe("runAgentLoop beforeFinish", () => {
     expect(m[m.length - 1]).toEqual({ role: "user", text: generateNudge(2) });
     expect(m[m.length - 2]).toMatchObject({ role: "tool" });
   });
+
+  it("GENMNUDGE-1 hook receives the final turn text", async () => {
+    const Q = "Shall I join?\nChoices:\n- A\n- B";
+    const s = setup([final(Q)]);
+    const spy = vi.fn(() => null);
+    s.input.beforeFinish = spy;
+    const r = await run(s);
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(spy).toHaveBeenCalledWith({ addedWidgets: 0, text: Q });
+    expect(r.text).toBe(Q);
+    expect(s.provider.requests.length).toBe(1);
+  });
+
+  it("GENMNUDGE-2 hook nudges when the text has no Choices", async () => {
+    const Q = "Q?\nChoices:\n- A\n- B";
+    const s = setup([final("hmm"), final(Q)]);
+    const spy = vi.fn(({ text }: { addedWidgets: number; text: string }) => (text.includes("Choices:") ? null : "ask now"));
+    s.input.beforeFinish = spy;
+    const r = await run(s);
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(s.provider.requests.length).toBe(2);
+    const m = s.provider.requests[1].messages;
+    expect(m[m.length - 1]).toEqual({ role: "user", text: "ask now" });
+    expect(r.text).toBe(Q);
+  });
 });
