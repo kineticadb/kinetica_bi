@@ -86,7 +86,7 @@ export function AiWidgetRenderer({ widget }: { widget: WidgetDto }) {
         >
           History
         </button>
-        <AiAskBox ctx={ctx} />
+        <AiAskBox ctx={ctx} insights={false} />
       </div>
       <AiRunStatus />
       <div className="ai-tile-last muted" title={lastLine}>
