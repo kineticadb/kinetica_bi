@@ -333,3 +333,60 @@ describe("152 Viewer AI audit", () => {
     expect(await res.json()).toMatchObject({ code: "AI_NOT_RATEABLE" });
   });
 });
+
+describe("Insights kind and Kind filter (155)", () => {
+  const insRow = () =>
+    ins("ins1", {
+      kind: "insights",
+      q: "Find insights",
+      ts: NOW - 200,
+      changes: JSON.stringify({
+        applied: ["Added bar"],
+        rejected: [],
+        findings: [{ headline: "Card trips tip 3x more", chart: "Bar: avg tip" }, { headline: "Night trips are longer", chart: "Line: distance by hour" }],
+        added: ["Card trips tip 3x more"],
+      }),
+    });
+  it("AUDINS-1: the list row carries kind insights and the focus text", async () => {
+    const id = insRow();
+    const row = (await json("/api/ai/audit")).rows.find((r: any) => r.id === id);
+    expect(row.kind).toBe("insights");
+    expect(row.question).toBe("Find insights");
+  });
+  it("AUDINS-2: ?kind narrows on the server, legacy NULL rows derived like the Kind column", async () => {
+    const id = insRow();
+    const ins1 = await json("/api/ai/audit?kind=insights");
+    expect(ins1.total).toBe(1);
+    expect(ins1.rows.map((r: any) => r.id)).toEqual([id]);
+    const ask = await json("/api/ai/audit?kind=ask");
+    const askIds = ask.rows.map((r: any) => r.id);
+    expect(askIds).toContain(ids.ask);
+    expect(askIds).toContain(ids.legacyask);
+    expect(askIds).not.toContain(id);
+    expect(askIds).not.toContain(ids.gen);
+    expect(askIds).not.toContain(ids.legacykeep);
+    const keep = await json("/api/ai/audit?kind=keep");
+    expect(keep.total).toBe(6);
+    expect(keep.rows.map((r: any) => r.id)).toContain(ids.legacykeep);
+    expect((await json("/api/ai/audit?kind=generate")).rows.map((r: any) => r.id)).toEqual([ids.gen]);
+  });
+  it("AUDINS-3: an unknown kind is a 400", async () => {
+    const res = await get("/api/ai/audit?kind=nope");
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ code: "AI_AUDIT_BAD_REQUEST" });
+  });
+  it("AUDINS-4: Not rated includes finished insight runs until rated", async () => {
+    const id = insRow();
+    const none = async () => [...(await json("/api/ai/audit?rating=none")).rows, ...(await json("/api/ai/audit?rating=none&page=2")).rows].map((r: any) => r.id);
+    expect(await none()).toContain(id);
+    db.prepare("UPDATE ai_audit SET rating='up' WHERE id=?").run(id);
+    expect(await none()).not.toContain(id);
+    expect((await json("/api/ai/audit?rating=up")).rows.map((r: any) => r.id)).toContain(id);
+  });
+  it("AUDINS-5: the detail returns findings and added from changes", async () => {
+    const id = insRow();
+    const d = await json(`/api/ai/audit/${id}`);
+    expect(d.changes.findings).toEqual([{ headline: "Card trips tip 3x more", chart: "Bar: avg tip" }, { headline: "Night trips are longer", chart: "Line: distance by hour" }]);
+    expect(d.changes.added).toEqual(["Card trips tip 3x more"]);
+  });
+});
