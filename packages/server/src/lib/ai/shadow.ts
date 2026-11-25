@@ -110,6 +110,11 @@ function trackSuffix(t: { xColumn?: string; yColumn?: string; idColumn?: string;
   if (!t || !t.xColumn || !t.yColumn || !t.idColumn || !t.orderColumn) return "";
   return ` (x ${t.xColumn}, y ${t.yColumn}, tracks by ${t.idColumn}, ordered by ${t.orderColumn})`;
 }
+/** 156: a layer by its quoted name when known, else its id. */
+function layerRef(id: number, l: ShadowLayer | undefined): string {
+  return l?.title ? `"${l.title}"` : `${id}`;
+}
+
 function cbSuffix(c: { column?: string; method?: string; count?: number; theme?: string } | undefined): string {
   if (!c?.column) return "";
   const method = c.method ?? "quantile";
@@ -278,12 +283,17 @@ export function describeOp(op: AiOp, s: ShadowState): string {
       }
       if (kind === "layer") {
         const cp = op.action.configPatch;
-        if (typeof cp.renderMode !== "string" && typeof cp.spatialMode !== "string") return `Changed layer ${id}`;
         const l = s.layers.get(id);
+        const ref = layerRef(id, l); // 156 UAT: the layer's name, never a session temp id like -1
+        if (typeof cp.renderMode !== "string" && typeof cp.spatialMode !== "string") return `Changed layer ${ref}`;
         const rm = (typeof cp.renderMode === "string" ? cp.renderMode : l?.renderMode);
         const sm = (typeof cp.spatialMode === "string" ? cp.spatialMode : l?.spatialMode);
         const tr = cp.track as { xColumn?: string; yColumn?: string; idColumn?: string; orderColumn?: string } | undefined;
-        return `Changed layer ${id} to a ${aiLayerKindWord(rm, sm)} layer${sm === "track" ? trackSuffix(tr) : ""}${cbSuffix(cp.classBreaks as never)}`;
+        const kindWord = aiLayerKindWord(rm, sm);
+        const suffix = `${sm === "track" ? trackSuffix(tr) : ""}${cbSuffix(cp.classBreaks as never)}`;
+        // Same kind as before: a restyle, not a type change.
+        if (l?.renderMode !== undefined && aiLayerKindWord(l.renderMode, l.spatialMode) === kindWord) return `Changed ${kindWord} layer ${ref}${suffix}`;
+        return `Changed layer ${ref} to a ${kindWord} layer${suffix}`;
       }
       return `Changed ${kind} ${id}`;
     }
@@ -297,7 +307,7 @@ export function describeOp(op: AiOp, s: ShadowState): string {
       return `Added ${kind} layer${op.name ? ` "${op.name}"` : ""} to ${m ? `map "${m.title}"` : `widget ${op.widgetId}`}${op.spatialMode === "track" ? trackSuffix(op.track) : ""}${cbSuffix(op.classBreaks)}`;
     }
     case "remove_layer":
-      return `Removed layer ${op.id}`;
+      return `Removed layer ${layerRef(op.id, s.layers.get(op.id))}`;
     case "add_dynamic_view":
       return `Added dynamic view "${op.name}"`;
     case "remove_dynamic_view": {
@@ -350,6 +360,7 @@ export function describeIntent(op: AiOp, s: ShadowState): string {
       return `Add ${op.type} "${op.title}"`;
     case "patch": {
       const { kind, id } = op.action.target;
+      if (kind === "layer") return `Change layer ${layerRef(id, s.layers.get(id))}`;
       return kind === "widget" ? `Change widget ${wt(id)}` : `Change ${kind} ${id}`;
     }
     case "remove_widget":
