@@ -52,6 +52,10 @@ export type DashboardView = {
   filters: { source: { kind: string; id: number }; column: string; op: string }[];
 };
 
+/** 155: one finding as the model reports it (report_findings). widgetTempId links it to an add_widget of the same answer. */
+export type InsightFindingInput = { headline: string; explanation: string; chart: string; widgetTempId?: number };
+export type InsightReport = { findings: InsightFindingInput[]; reason?: string };
+
 export type ToolContext = {
   username: string;
   dashboardId: number;
@@ -62,6 +66,7 @@ export type ToolContext = {
   liveSchema: LiveSchemaPort;
   query?: QueryPort; // 140: present only in query data-access mode
   signal?: AbortSignal; // 140: the loop's combined abort (route cancel + answer deadline)
+  findings?: { set(report: InsightReport): void }; // 155: present only on insight runs
 };
 
 export type ReadTool = {
