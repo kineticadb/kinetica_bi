@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { render, screen, act } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 vi.mock("../../lib/aiSession/askRunner", async () => {
@@ -88,10 +88,10 @@ describe("AiAskBox Find insights button", () => {
 
   it("INSUI-4: disabled while a run is going or a proposal is pending", () => {
     const { unmount } = render(<AiAskBox ctx={ctx} />);
-    st().startRun("q");
+    act(() => st().startRun("q"));
     expect((screen.getByRole("button", { name: "Find insights" }) as HTMLButtonElement).disabled).toBe(true);
     expect(screen.getByRole("button", { name: "Cancel" })).toBeTruthy();
-    st().endRun();
+    act(() => st().endRun());
     unmount();
     st().applyTurn(
       { prompt: "p", answer: "a", ops: [], chat: { status: "ok", answerId: 3, proposal: { ops: [addWidgetOp(-1)], ticked: [0], status: "pending" } } } as never,

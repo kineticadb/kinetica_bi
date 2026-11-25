@@ -13,7 +13,7 @@ vi.mock("../../lib/aiSession/askRunner", async () => {
   const actual = await vi.importActual<typeof import("../../lib/aiSession/askRunner")>("../../lib/aiSession/askRunner");
   return { ...actual, runAsk: vi.fn(async () => {}), cancelAsk: vi.fn() };
 });
-vi.mock("../../lib/aiSession/aiAvailability", () => ({ useAiConfigured: vi.fn(() => true) }));
+vi.mock("../../lib/aiSession/aiAvailability", () => ({ useAiConfigured: vi.fn(() => true), useAiDataAccess: vi.fn(() => "query") }));
 
 import { useAiConfigured } from "../../lib/aiSession/aiAvailability";
 import type { AskContext } from "../../lib/aiSession/askRunner";

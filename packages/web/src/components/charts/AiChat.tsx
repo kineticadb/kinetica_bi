@@ -2,9 +2,9 @@
 // Reads the shared aiSessionStore; asks start ONLY from user handlers (never effects: StrictMode).
 // All text renders as plain text (no HTML injection).
 import { useEffect, useRef, useState } from "react";
-import { useAiSessionStore, selectPendingProposal } from "../../store/aiSessionStore";
+import { useAiSessionStore, selectPendingProposal, hasPendingProposal } from "../../store/aiSessionStore";
 import { runAsk, cancelAsk, choiceQuestion, type AskContext } from "../../lib/aiSession/askRunner";
-import { AI_CHAT_COPY, turnChanges, formatElapsed, describeSkipped, formatQueriesToggle, describeQueryEntry } from "../../lib/aiSession/chatText";
+import { AI_CHAT_COPY, INSIGHT_COPY, insightQuestion, turnChanges, formatElapsed, describeSkipped, formatQueriesToggle, describeQueryEntry } from "../../lib/aiSession/chatText";
 import { useViewerAiStore, selectEffectiveViewerAi } from "../../store/viewerAiStore";
 import { buildStarterQuestions, buildTemplateFollowUps } from "../../lib/aiSession/starterQuestions";
 import { useFilterStore } from "../../store/filterStore";
@@ -13,6 +13,7 @@ import { AI_FILTER_COPY } from "../../lib/aiOps/aiFilterCopy";
 import { useAiPrefsStore, loadAiPrefs, setShowRatingButtons, setApproveFirst } from "../../lib/aiSession/aiPrefs";
 import { PROPOSAL_COPY, describeProposal, proposalNamesFrom } from "../../lib/aiSession/proposalText";
 import { toggleProposalTick, applyPendingProposal, rejectPendingProposal } from "../../lib/aiSession/proposalRunner";
+import { useAiDataAccess } from "../../lib/aiSession/aiAvailability";
 import { AiChangeList } from "./AiChangeList";
 import { AiRatingButtons, AiRatingReason, AI_RATING_COPY } from "./AiRatingRow";
 import "./AiWidget.css";
@@ -49,13 +50,14 @@ export function AiRunStatus() {
 }
 
 /** Ask box: Enter sends, Shift+Enter newline; Send becomes Cancel while running. Draft is shared. */
-export function AiAskBox({ ctx }: { ctx: AskContext }) {
+export function AiAskBox({ ctx, insights = true }: { ctx: AskContext; insights?: boolean }) {
   const draft = useAiSessionStore((s) => s.draft);
   const setDraft = useAiSessionStore((s) => s.setDraft);
   const running = useAiSessionStore((s) => s.run.status === "running");
   // 150: a pending proposal must be applied or rejected before another ask.
   const pending = useAiSessionStore((s) => selectPendingProposal(s) !== null);
   const viewerAi = useViewerAiStore(selectEffectiveViewerAi); // 152
+  const dataAccess = useAiDataAccess(); // 155: Find insights needs query access
   const taRef = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
@@ -76,6 +78,11 @@ export function AiAskBox({ ctx }: { ctx: AskContext }) {
     if (useAiSessionStore.getState().turns.some((t) => t.chat?.proposal?.status === "pending")) return;
     if (!draft.trim()) return;
     void runAsk(ctx, draft);
+  }
+
+  function findInsights() {
+    if (useAiSessionStore.getState().run.status === "running" || hasPendingProposal()) return;
+    void runAsk(ctx, insightQuestion(draft), { mode: "insights" });
   }
 
   return (
@@ -118,6 +125,18 @@ export function AiAskBox({ ctx }: { ctx: AskContext }) {
           Send
         </button>
       )}
+      {insights && (
+        <button
+          key="insights"
+          type="button"
+          className="ghost-sm"
+          disabled={running || pending || dataAccess !== "query"}
+          title={dataAccess === "schema" ? INSIGHT_COPY.needsQuery : undefined}
+          onClick={findInsights}
+        >
+          {INSIGHT_COPY.button}
+        </button>
+      )}
     </form>
   );
 }
@@ -158,6 +177,7 @@ export function AiChat({ ctx, variant }: { ctx: AskContext; variant: "inline" | 
   // 152: local starters/templates invite chart changes that Answers and filters refuses
   const viewerAi = useViewerAiStore(selectEffectiveViewerAi);
   const starters = viewerAi === "answers_filters" ? [] : buildStarterQuestions(ctx.tables);
+  const dataAccess = useAiDataAccess(); // 155
 
   return (
     <div className={`ai-chat ai-chat--${variant}`}>
@@ -435,6 +455,7 @@ export function AiChat({ ctx, variant }: { ctx: AskContext; variant: "inline" | 
           {PROPOSAL_COPY.switchLabel}
         </label>
       </div>
+      {dataAccess === "schema" && <div className="ai-chat-note muted">{INSIGHT_COPY.needsQuery}</div>}
       <AiAskBox ctx={ctx} />
     </div>
   );
