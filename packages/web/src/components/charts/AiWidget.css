@@ -152,6 +152,9 @@
   border-top: 1px solid var(--border);
 }
 
+/* 155 UAT: a disabled Find insights (schema mode, running) must look disabled; mirrors .ai-chat-choices. */
+.ai-chat-input .ghost-sm:disabled { opacity: 0.5; cursor: default; }
+
 .ai-chat-textarea {
   flex: 1;
   min-width: 0; /* 137-12 UAT: let it shrink so Send stays inside a narrow tile */
