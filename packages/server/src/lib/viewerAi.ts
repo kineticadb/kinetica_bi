@@ -22,6 +22,8 @@ export const VIEWER_AI_TOOL_CLASS: Readonly<Record<string, ViewerAiToolClass>> =
   add_heatmap_layer: "change", edit_heatmap_layer: "change", set_layer_visibility: "change", patch: "change",
   // 153: classified at birth
   add_point_layer: "change", add_class_break_layer: "change", add_track_layer: "change", edit_point_layer: "change", edit_class_break_layer: "change", edit_track_layer: "change", make_heatmap_layer: "change",
+  // 155: classified at birth (records findings; changes nothing)
+  report_findings: "read",
   add_dynamic_view: "change", remove_widget: "change", remove_layer: "change", remove_dynamic_view: "change",
 };
 export const VIEWER_AF_ALLOWED_OPS: ReadonlySet<string> = new Set(["apply_filter", "clear_filter"]);
