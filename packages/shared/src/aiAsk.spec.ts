@@ -1,6 +1,16 @@
 import { describe, it, expect } from "vitest";
 import { buildAskSnapshot } from "./aiSnapshot";
-import { AskRequestSchema, AI_WIDGET_TYPES, AiClarificationSchema, AskResultEventSchema } from "./aiAsk";
+import {
+  AskRequestSchema,
+  AI_WIDGET_TYPES,
+  AiClarificationSchema,
+  AskResultEventSchema,
+  AiFindingSchema,
+  AI_FINDINGS_MAX,
+  AI_INSIGHTS_NEEDS_QUERY_CODE,
+  AI_INSIGHTS_NEEDS_QUERY_MESSAGE,
+  AI_INSIGHTS_AF_NOTE,
+} from "./aiAsk";
 
 const base = () => ({
   dashboardId: 3,
@@ -188,5 +198,42 @@ describe("Phase 153 snapshot layer names", () => {
     const layer = (n: number) => ({ id: 2, widgetId: 1, columns: Array.from({ length: n }, (_, i) => `c${i}`) });
     expect(ok({ ...base(), snapshot: { ...base().snapshot, layers: [layer(8)] } })).toBe(true);
     expect(ok({ ...base(), snapshot: { ...base().snapshot, layers: [layer(9)] } })).toBe(false);
+  });
+});
+
+describe("Find insights contract (155)", () => {
+  const res = () => ({ answerId: 1, text: "x", ops: [], skipped: [], clarifications: [], followUps: [], applied: [] });
+  const f = (i: number) => ({
+    index: i,
+    headline: "Card trips tip 3x more than cash",
+    explanation: "Average tip is $2.70 on card and $0.90 on cash.",
+    chart: "Bar: average tip by payment type",
+    addable: true,
+  });
+  const rok = (b: unknown) => AskResultEventSchema.safeParse(b).success;
+  it("ASKC-INS-1: request mode is strictly 'insights'", () => {
+    expect(ok({ ...base(), mode: "insights" })).toBe(true);
+    expect(ok({ ...base(), mode: "insight" })).toBe(false);
+    expect(ok({ ...base(), mode: "ask" })).toBe(false);
+    expect(ok({ ...base(), mode: true })).toBe(false);
+    expect(ok(base())).toBe(true);
+  });
+  it("ASKC-INS-2: result findings list", () => {
+    expect(rok({ ...res(), findings: [] })).toBe(true);
+    expect(rok({ ...res(), findings: [f(0), f(1), f(2)] })).toBe(true);
+    expect(rok({ ...res(), findings: [f(0), f(1), f(2), f(0)] })).toBe(false);
+    expect(rok({ ...res(), findings: [{ ...f(0), ops: [] }] })).toBe(false);
+    expect(rok({ ...res(), findings: [f(3)] })).toBe(false);
+    expect(rok({ ...res(), findings: [{ ...f(0), headline: "x".repeat(121) }] })).toBe(false);
+    expect(rok({ ...res(), findings: [{ ...f(0), explanation: "x".repeat(401) }] })).toBe(false);
+    expect(rok({ ...res(), findings: [{ ...f(0), chart: "x".repeat(121) }] })).toBe(false);
+    expect(rok({ ...res(), findings: [{ ...f(0), addable: "yes" }] })).toBe(false);
+  });
+  it("ASKC-INS-3: exported schema and copy constants", () => {
+    expect(AiFindingSchema.safeParse(f(0)).success).toBe(true);
+    expect(AI_FINDINGS_MAX).toBe(3);
+    expect(AI_INSIGHTS_NEEDS_QUERY_CODE).toBe("AI_INSIGHTS_NEEDS_QUERY");
+    expect(AI_INSIGHTS_NEEDS_QUERY_MESSAGE).toBe("Find insights needs data access. The AI is set to schema only.");
+    expect(AI_INSIGHTS_AF_NOTE).toBe("This dashboard lets the AI answer questions and apply filters, not add charts.");
   });
 });
