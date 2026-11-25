@@ -332,3 +332,83 @@ describe("askRunner Viewer AI refusals", () => {
     expect(eff()).toBe("session_only");
   });
 });
+
+describe("askRunner Find insights (155)", () => {
+  const fnd = (i: number, addable: boolean) => ({ index: i, headline: `H${i}`, explanation: `E${i}`, chart: addable ? "Bar: x" : "", addable });
+  const sentBody = (spy: ReturnType<typeof vi.spyOn>, n = 0) => JSON.parse((spy.mock.calls[n][1] as RequestInit).body as string);
+
+  it("INSWEB-5: mode is sent only for insights runs", async () => {
+    const spy = vi.spyOn(globalThis, "fetch").mockImplementation(async () => sseResponse([result()]));
+    await runAsk(mkCtx(), "Find insights", { mode: "insights" });
+    await runAsk(mkCtx(), "q");
+    expect(sentBody(spy, 0).mode).toBe("insights");
+    expect("mode" in sentBody(spy, 1)).toBe(false);
+  });
+
+  it("INSWEB-6: findings are stored idle and the dashboard is unchanged", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(sseResponse([result({ answerId: 9, ops: [], applied: [], findings: [fnd(0, true), fnd(1, false)] })]));
+    await runAsk(mkCtx(), "Find insights", { mode: "insights" });
+    const t = st().turns[st().turns.length - 1];
+    expect(t.chat?.mode).toBe("insights");
+    expect(t.chat?.answerId).toBe(9);
+    expect(t.chat?.insights?.findings).toEqual([
+      { ...fnd(0, true), status: "idle" },
+      { ...fnd(1, false), status: "idle" },
+    ]);
+    expect(t.entries).toEqual([]);
+    expect(st().derived.addedWidgets).toHaveLength(0);
+  });
+
+  it("INSWEB-7: filtered columns are unique and sorted", async () => {
+    const withFilters = (cols: string[]): AskContext => ({
+      ...mkCtx(),
+      getSnapshot: () =>
+        ({ widgets: [], layers: [], dynamicViews: [], filters: cols.map((column, i) => ({ source: { kind: "table", id: i }, column, op: "eq", value: "v" })) }) as never,
+    });
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () => sseResponse([result({ findings: [fnd(0, true)] })]));
+    await runAsk(withFilters(["zone", "fare", "zone"]), "Find insights", { mode: "insights" });
+    expect(st().turns[0].chat?.insights?.filteredColumns).toEqual(["fare", "zone"]);
+    st().reset();
+    await runAsk(mkCtx(), "Find insights", { mode: "insights" });
+    expect(st().turns[0].chat?.insights?.filteredColumns).toEqual([]);
+  });
+
+  it("INSWEB-8: an insights error turn remembers its mode", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () => sseResponse([frame("error", { code: "AI_PROVIDER_ERROR", message: "boom" })]));
+    await runAsk(mkCtx(), "Find insights", { mode: "insights" });
+    expect(st().turns[0].chat).toMatchObject({ status: "error", mode: "insights" });
+    await runAsk(mkCtx(), "plain");
+    expect(st().turns[1].chat?.status).toBe("error");
+    expect(st().turns[1].chat && "mode" in st().turns[1].chat!).toBe(false);
+  });
+
+  it("INSWEB-9: add_widget progress reads Preparing a chart only in insights runs", async () => {
+    const lines: string[] = [];
+    const unsub = useAiSessionStore.subscribe((s) => lines.push(s.run.line));
+    const step = frame("step", { n: 1, tool: "add_widget", label: "x" });
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () => sseResponse([step, result()]));
+    await runAsk(mkCtx(), "Find insights", { mode: "insights" });
+    expect(lines).toContain("Preparing a chart…");
+    expect(lines).not.toContain("Adding a chart…");
+    lines.length = 0;
+    await runAsk(mkCtx(), "plain");
+    unsub();
+    expect(lines).toContain("Adding a chart…");
+    expect(lines).not.toContain("Preparing a chart…");
+  });
+
+  it("INSWEB-10: insights runs obey the running and pending-proposal guard", async () => {
+    const spy = vi.spyOn(globalThis, "fetch").mockImplementation(async () => sseResponse([result()]));
+    const p1 = runAsk(mkCtx(), "one");
+    await runAsk(mkCtx(), "Find insights", { mode: "insights" });
+    await p1;
+    expect(spy).toHaveBeenCalledTimes(1);
+
+    spy.mockReset();
+    spy.mockImplementationOnce(async () => sseResponse([result({ answerId: 7, ops: [addWidgetOp(-1, "records", "Bar A")], applied: [], proposed: true })]));
+    await runAsk(mkCtx(), "make it");
+    expect(hasPendingProposal()).toBe(true);
+    await runAsk(mkCtx(), "Find insights", { mode: "insights" });
+    expect(spy).toHaveBeenCalledTimes(1);
+  });
+});
