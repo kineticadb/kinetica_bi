@@ -104,6 +104,15 @@ export const AskTurnSchema = z
   })
   .strict();
 
+// 155: Find insights. The run is user-chosen, so the client sends the mode; the server gates it on query access.
+export const AI_INSIGHTS_NEEDS_QUERY_CODE = "AI_INSIGHTS_NEEDS_QUERY";
+export const AI_INSIGHTS_NEEDS_QUERY_MESSAGE = "Find insights needs data access. The AI is set to schema only.";
+export const AI_INSIGHTS_AF_NOTE = "This dashboard lets the AI answer questions and apply filters, not add charts.";
+export const AI_FINDINGS_MAX = 3;
+export const AI_FINDING_HEADLINE_MAX = 120;
+export const AI_FINDING_EXPLANATION_MAX = 400;
+export const AI_FINDING_CHART_MAX = 120;
+
 export const AskRequestSchema = z
   .object({
     dashboardId: z.number().int().positive(),
@@ -120,6 +129,7 @@ export const AskRequestSchema = z
     turns: z.array(AskTurnSchema).max(50),
     // D-06: UX approval for removing saved entities; not a security boundary (edit rights enforced at Keep, 141).
     approvals: z.object({ removeSaved: z.boolean() }).strict().optional(),
+    mode: z.literal("insights").optional(),
   })
   .strict();
 
@@ -152,6 +162,17 @@ export const AskQueryEntrySchema = z
   })
   .strict();
 export type AskQueryEntry = z.infer<typeof AskQueryEntrySchema>;
+/** 155: one finding as the browser sees it. The chart's ops stay on the server (held per run); `addable` = a valid chart exists. */
+export const AiFindingSchema = z
+  .object({
+    index: z.number().int().min(0).max(AI_FINDINGS_MAX - 1),
+    headline: z.string().min(1).max(AI_FINDING_HEADLINE_MAX),
+    explanation: z.string().max(AI_FINDING_EXPLANATION_MAX),
+    chart: z.string().max(AI_FINDING_CHART_MAX),
+    addable: z.boolean(),
+  })
+  .strict();
+export type AiFinding = z.infer<typeof AiFindingSchema>;
 export const AskResultEventSchema = z
   .object({
     answerId: z.number().int(),
@@ -164,6 +185,7 @@ export const AskResultEventSchema = z
     queries: z.array(AskQueryEntrySchema).max(AI_QUERY_LIST_MAX).optional(),
     // 150: set only when the user's "Approve changes first" is on and the answer has changes; the client must not apply ops
     proposed: z.literal(true).optional(),
+    findings: z.array(AiFindingSchema).max(AI_FINDINGS_MAX).optional(), // 155: present only on an insights run (possibly empty)
   })
   .strict();
 export type AskResultEvent= z.infer<typeof AskResultEventSchema>;
