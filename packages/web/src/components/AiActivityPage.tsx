@@ -15,6 +15,7 @@ import type {
   AiAuditDetailDto,
   AiAuditDashboardsDto,
   AiAuditDashboardState,
+  AiAuditKind,
 } from "../api/client";
 import type { AiAnswerRating, AiRatingReason } from "../api/client";
 import { isViewerAiMode, VIEWER_AI_LABEL } from "@kinetica-bi/shared";
@@ -22,7 +23,7 @@ import { ThumbUpIcon, ThumbDownIcon } from "./charts/AiRatingIcons";
 import { AI_RATING_REASON_LABEL } from "./charts/AiRatingRow";
 import "./AiActivityPage.css";
 
-const KIND_LABEL = { ask: "Ask", generate: "Generate", keep: "Keep", mcp: "Claude Desktop" } as const;
+const KIND_LABEL = { ask: "Ask", generate: "Generate", keep: "Keep", mcp: "Claude Desktop", insights: "Insights" } as const;
 const OUTCOME_LABEL: Record<string, string> = {
   ok: "Answered",
   cancelled: "Cancelled",
@@ -48,6 +49,15 @@ export const AI_ACTIVITY_COPY = {
   noTools: "No tools recorded.",
   timeoutTools: "The tools list can be incomplete for answers that timed out.",
 } as const;
+
+const KIND_FILTERS: [AiAuditKind | "", string][] = [
+  ["", "All kinds"],
+  ["ask", "Ask"],
+  ["generate", "Generate"],
+  ["insights", "Insights"],
+  ["keep", "Keep"],
+  ["mcp", "Claude Desktop"],
+];
 
 const RATING_FILTERS = [
   ["", "All ratings"],
@@ -134,12 +144,17 @@ function Detail({ d, onClose }: { d: AiAuditDetailDto; onClose: () => void }) {
     added?: unknown;
     edited?: unknown;
     removed?: unknown;
+    findings?: { headline: string; chart: string }[];
   } | null;
   const applied = Array.isArray(changes?.applied) ? changes!.applied! : [];
   const rejected = Array.isArray(changes?.rejected) ? changes!.rejected!.map(rejectedLine) : [];
   const rejectedCount = rejected.length;
   const strings = (x: unknown): string[] => (Array.isArray(x) ? x.filter((v): v is string => typeof v === "string" && v !== "") : []);
   const unticked = strings(changes?.unticked);
+  const findings = Array.isArray(changes?.findings)
+    ? changes!.findings!.filter((f): f is { headline: string; chart: string } => !!f && typeof f === "object" && typeof (f as { headline?: unknown }).headline === "string")
+    : [];
+  const added = strings(changes?.added);
   const proposed = d.outcome === "not_decided" ? strings(changes?.proposed) : [];
   const ratingReasons = Array.isArray(d.ratingReasons) ? d.ratingReasons : [];
   const hasChanges = !!changes && (applied.length > 0 || rejectedCount > 0);
@@ -231,6 +246,26 @@ function Detail({ d, onClose }: { d: AiAuditDetailDto; onClose: () => void }) {
           </ul>
         </div>
       )}
+      {findings.length > 0 && (
+        <div className="config-group">
+          <span className="config-group-label">Findings</span>
+          <ul>
+            {findings.map((f, i) => (
+              <li key={i}>{f.headline}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {added.length > 0 && (
+        <div className="config-group">
+          <span className="config-group-label">Added</span>
+          <ul>
+            {added.map((l, i) => (
+              <li key={i}>{l}</li>
+            ))}
+          </ul>
+        </div>
+      )}
       {queries.length > 0 && (
         <div className="config-group">
           <span className="config-group-label">Queries</span>
@@ -286,6 +321,7 @@ export function AiActivityPage() {
   const [from, setFrom] = useState(() => to0 - 7 * DAY_MS);
   const [to, setTo] = useState(to0);
   const [outcome, setOutcome] = useState("");
+  const [kind, setKind] = useState<AiAuditKind | "">("");
   const [rating, setRating] = useState<"" | "up" | "down" | "none">("");
   const [dashboardId, setDashboardId] = useState<number | undefined>(undefined);
   const [page, setPage] = useState(1);
@@ -302,7 +338,7 @@ export function AiActivityPage() {
     const c = new AbortController();
     setLoading(true);
     listAiAudit(
-      { from, to, outcomes: outcome ? [outcome] : undefined, dashboardId, page, rating: rating || undefined },
+      { from, to, outcomes: outcome ? [outcome] : undefined, dashboardId, page, rating: rating || undefined, kind: kind || undefined },
       c.signal,
     )
       .then((r) => {
@@ -318,7 +354,7 @@ export function AiActivityPage() {
         setLoading(false);
       });
     return () => c.abort();
-  }, [from, to, outcome, rating, dashboardId, page]);
+  }, [from, to, outcome, rating, kind, dashboardId, page]);
 
   useEffect(() => {
     const c = new AbortController();
@@ -390,6 +426,22 @@ export function AiActivityPage() {
           >
             <option value="">All outcomes</option>
             {Object.entries(OUTCOME_LABEL).map(([k, label]) => (
+              <option key={k} value={k}>{label}</option>
+            ))}
+          </select>
+        </div>
+        <div className="ds-field">
+          <label className="ds-field-label" htmlFor="ai-activity-kind">Kind</label>
+          <select
+            id="ai-activity-kind"
+            className="ds-select"
+            value={kind}
+            onChange={(e) => {
+              setKind(e.target.value as AiAuditKind | "");
+              setPage(1);
+            }}
+          >
+            {KIND_FILTERS.map(([k, label]) => (
               <option key={k} value={k}>{label}</option>
             ))}
           </select>

@@ -2314,7 +2314,7 @@ export const keepAiChanges = async (dashboardId: number, body: AiKeepRequest): P
 };
 
 // ---- Phase 142 (AIGOV-V20-05): AI activity (audit read API, never row values) ----
-export type AiAuditKind = "ask" | "generate" | "keep" | "mcp"; // mcp: a Claude Desktop build (Phase 143)
+export type AiAuditKind = "ask" | "generate" | "keep" | "mcp" | "insights"; // mcp: a Claude Desktop build (Phase 143); 155: Find insights run
 export type AiAuditDashboardState = "live" | "pending" | "deleted" | "none";
 export type AiAuditRowDto = {
   id: number;
@@ -2347,7 +2347,7 @@ export type AiAuditDetailDto = Omit<AiAuditRowDto, "question"> & {
   outputTokens: number | null;
   tools: { name: string; result: string; stage?: string; reasons?: string[] }[] | null;
   changes:
-    | { applied?: string[]; rejected?: { label: string; stage: string; reasons: string[] }[]; unticked?: string[]; proposed?: string[] }
+    | { applied?: string[]; rejected?: { label: string; stage: string; reasons: string[] }[]; unticked?: string[]; proposed?: string[]; findings?: { headline: string; chart: string }[]; added?: string[] }
     | { added?: unknown; edited?: unknown; removed?: unknown }
     | null;
   queries: { sql: string; rowCount?: number; durationMs?: number; outcome?: string; reason?: string }[] | null;
@@ -2357,7 +2357,7 @@ export type AiAuditDashboardsDto = {
 };
 
 export const listAiAudit = async (
-  q: { from?: number; to?: number; outcomes?: string[]; dashboardId?: number; page?: number; rating?: "up" | "down" | "none" },
+  q: { from?: number; to?: number; outcomes?: string[]; dashboardId?: number; page?: number; rating?: "up" | "down" | "none"; kind?: AiAuditKind },
   signal?: AbortSignal,
 ): Promise<AiAuditListDto> => {
   const p = new URLSearchParams();
@@ -2367,6 +2367,7 @@ export const listAiAudit = async (
   if (q.dashboardId !== undefined) p.set("dashboardId", String(q.dashboardId));
   if (q.page !== undefined) p.set("page", String(q.page));
   if (q.rating) p.set("rating", q.rating);
+  if (q.kind) p.set("kind", q.kind);
   const qs = p.toString();
   const response = await apiFetch(`${API_BASE}/api/ai/audit${qs ? `?${qs}` : ""}`, { signal });
   if (!response.ok) throw new Error(`Failed to load AI activity (${response.status})`);
