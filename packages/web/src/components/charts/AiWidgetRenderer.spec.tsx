@@ -123,6 +123,17 @@ describe("AiWidgetRenderer", () => {
     expect(r3.container.querySelector(".ai-tile-last")?.textContent).toBe("Boom happened");
   });
 
+  it("INSTILE-1: the small tile bar has no Find insights; the drawer and the large tile do", async () => {
+    const { unmount } = render(wrap(<AiWidgetRenderer widget={w({ x: 0, y: 0, w: 6, h: 10 })} />));
+    const bar = document.querySelector(".ai-tile-bar") as HTMLElement;
+    expect(within(bar).queryByRole("button", { name: /Find insights/ })).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Open conversation" }));
+    expect(within(screen.getByRole("dialog")).getByRole("button", { name: /Find insights/ })).toBeTruthy();
+    unmount();
+    render(wrap(<AiWidgetRenderer widget={w(LARGE)} />));
+    expect(screen.getByRole("button", { name: /Find insights/ })).toBeTruthy();
+  });
+
   it("AIW-6: drawer is portalled to body, Escape and Close close it and restore focus", async () => {
     render(wrap(<AiWidgetRenderer widget={w({ x: 0, y: 0, w: 6, h: 10 })} />));
     const btn = screen.getByRole("button", { name: "Open conversation" });
