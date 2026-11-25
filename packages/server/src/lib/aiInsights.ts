@@ -1,6 +1,8 @@
 // Phase 155 (INSIGHT-V22-02/03): held Find-insights runs (memory only, like Approve-first proposals: ops never go to ai_audit)
 // and the per-Add-chart audit update. A run is never applied by itself; each Add chart re-checks its ops (aiInsightRoutes.ts).
+import type Database from "better-sqlite3";
 import type { AiOp, AskRequest } from "@kinetica-bi/shared";
+import { db } from "../db";
 
 export const AI_INSIGHT_TTL_MS = 60 * 60_000;
 export const AI_INSIGHT_MAX_PER_USER = 20;
@@ -74,4 +76,31 @@ export function renumberTempIds(ops: readonly AiOp[], start: number): AiOp[] {
     }
   }
   return out as unknown as AiOp[];
+}
+
+const GUARD = "id=@id AND lower(username)=lower(@u) AND status='final' AND outcome='ok' AND kind='insights'";
+
+export function insightRowExists(auditId: number, username: string, conn: Database.Database = db): boolean {
+  return !!conn.prepare(`SELECT 1 FROM ai_audit WHERE ${GUARD}`).get({ id: auditId, u: username });
+}
+
+/** Appends one Add chart to the run's own audit row; the outcome is untouched so the run stays rateable. */
+export function recordInsightAdd(a: { auditId: number; username: string; headline: string; applied: string[] }, conn: Database.Database = db): boolean {
+  const run = conn.transaction((): boolean => {
+    const row = conn.prepare(`SELECT changes_json FROM ai_audit WHERE ${GUARD}`).get({ id: a.auditId, u: a.username }) as { changes_json: string | null } | undefined;
+    if (!row) return false;
+    let prev: { applied?: string[]; added?: string[] } = {};
+    try { prev = JSON.parse(row.changes_json ?? "{}") ?? {}; } catch { /* keep empty */ }
+    const merged = {
+      ...prev,
+      applied: [...(Array.isArray(prev.applied) ? prev.applied : []), ...a.applied],
+      added: [...(Array.isArray(prev.added) ? prev.added : []), a.headline],
+    };
+    const info = conn.prepare(`UPDATE ai_audit SET changes_json=@c WHERE ${GUARD}`).run({ id: a.auditId, u: a.username, c: JSON.stringify(merged) });
+    return info.changes === 1;
+  });
+  const ok = run();
+  // OBS-01 metadata only: never the headline or labels.
+  if (ok) console.log(JSON.stringify({ ts: new Date().toISOString(), level: "info", event: "ai_insight_added", username: a.username.toLowerCase() }));
+  return ok;
 }

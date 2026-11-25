@@ -22,7 +22,7 @@ export function rateAiAnswer(
     .prepare(
       `UPDATE ai_audit SET rating=@rating, rating_reasons=@reasons, rating_note=@note, rated_ts_ms=@now
        WHERE id=@id AND lower(username)=lower(@user) AND status='final' AND outcome IN ${RATEABLE_OUTCOME_SQL}
-         AND COALESCE(kind,'ask') IN ('ask','generate')
+         AND COALESCE(kind,'ask') IN ('ask','generate','insights')
          AND (request_id IS NULL OR (request_id NOT LIKE 'keep-%' AND request_id NOT LIKE 'mcp-%'))`,
     )
     .run({
