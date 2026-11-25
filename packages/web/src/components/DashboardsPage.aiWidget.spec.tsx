@@ -145,7 +145,7 @@ vi.mock("../lib/aiSession/askRunner", async (orig) => {
     cancelAsk: vi.fn(() => { cancelLog.push(useAiSessionStore.getState().derived.appliedOpCount); }),
   };
 });
-vi.mock("../lib/aiSession/aiAvailability", () => ({ useAiConfigured: vi.fn(() => true) }));
+vi.mock("../lib/aiSession/aiAvailability", () => ({ useAiConfigured: vi.fn(() => true), useAiDataAccess: vi.fn(() => "query") }));
 import { useAiConfigured } from "../lib/aiSession/aiAvailability";
 import { AskRequestSchema } from "@kinetica-bi/shared";
 import { registerAllChartTypes } from "./charts/definitions";
