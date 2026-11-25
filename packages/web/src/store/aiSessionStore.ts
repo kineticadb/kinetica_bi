@@ -29,7 +29,7 @@
 import { readAccentArgb } from "../lib/accentArgb";
 import { create } from "zustand";
 import type {
-  Turn, TurnEntry, TurnInput, SessionBaseline, SessionDerived, SessionRect, FilterDelta, FilterSourceRef, SavedChatItem, TurnChat, TurnProposal, ProposalGhosts, EntryRef,
+  Turn, TurnEntry, TurnInput, SessionBaseline, SessionDerived, SessionRect, FilterDelta, FilterSourceRef, SavedChatItem, TurnChat, TurnProposal, TurnFinding, ProposalGhosts, EntryRef,
 } from "../lib/aiSession/types";
 import { AI_SOURCE_ID, AI_KEPT_VIEW_TOGGLES_SOURCE_ID, SESSION_TURN_CAP, EMPTY_DERIVED, BASE_TURN_ID } from "../lib/aiSession/constants";
 import { evaluateTurn, foldSession, isFilterOp } from "../lib/aiSession/foldSession";
@@ -75,6 +75,8 @@ export type AiSessionState = {
   setProposalGhosts(g: ProposalGhosts | null): void;
   /** 150: merge into a turn's proposal; a non-pending result clears the ghosts. */
   setProposal(turnId: string, patch: Partial<TurnProposal>): void;
+  /** 155: merge into one finding of a findings turn (status/reason). */
+  setFindingStatus(turnId: string, index: number, patch: Partial<Pick<TurnFinding, "status" | "reason">>): void;
   dashboardId: number | null;
   baseEntries: TurnEntry[];
   droppedCount: number;
@@ -241,6 +243,22 @@ export const useAiSessionStore = create<AiSessionState>((set, get) => ({
       const turns = s.turns.slice();
       turns[ti] = { ...t, chat: { ...t.chat, proposal } };
       return proposal.status === "pending" ? { turns } : { turns, proposalGhosts: null };
+    }),
+
+  setFindingStatus: (turnId, index, patch) =>
+    set((s) => {
+      const ti = s.turns.findIndex((t) => t.id === turnId);
+      const t = s.turns[ti];
+      const insights = t?.chat?.insights;
+      if (!t || !insights || !insights.findings[index]) return s;
+      const next = { ...insights.findings[index], ...patch };
+      if (patch.status !== undefined && patch.status !== "idle" && patch.reason === undefined) delete next.reason;
+      if ("reason" in patch && patch.reason === undefined) delete next.reason;
+      const findings = insights.findings.slice();
+      findings[index] = next;
+      const turns = s.turns.slice();
+      turns[ti] = { ...t, chat: { ...t.chat!, insights: { ...insights, findings } } };
+      return { turns };
     }),
 
   applyTurn: (input, baseline) => {

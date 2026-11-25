@@ -30,7 +30,7 @@ const finding = (index: number, headline: string, chart: string | null) => ({
   chart: chart ?? "",
 });
 
-function seed(answerId: number | undefined = 42): string {
+function seed(answerId: number | null = 42): string {
   const { turnId } = st().applyTurn(
     {
       prompt: "Find insights",
@@ -38,7 +38,7 @@ function seed(answerId: number | undefined = 42): string {
       ops: [],
       chat: {
         status: "ok",
-        ...(answerId === undefined ? {} : { answerId }),
+        ...(answerId === null ? {} : { answerId }),
         mode: "insights",
         insights: {
           findings: [
@@ -56,8 +56,8 @@ function seed(answerId: number | undefined = 42): string {
 }
 const added = (title = "Avg fare", headline = "A", chart = "Bar: a") => ({
   outcome: "added" as const,
-  accepted: [addWidgetOp(-1, "bar", title)],
-  applied: [`Added bar "${title}" below existing content`],
+  accepted: [addWidgetOp(-1, "records", title)],
+  applied: [`Added records "${title}" below existing content`],
   headline,
   chart,
 });
@@ -65,6 +65,7 @@ const status = (i: number) => st().turns[0].chat!.insights!.findings[i];
 
 beforeEach(() => {
   st().reset();
+  useViewerAiStore.getState().set({ dashboardId: 1, mode: "session_only", restricted: true });
   vi.clearAllMocks();
   useToastStore.setState({ toasts: [], _lastShown: new Map() });
 });
@@ -178,7 +179,7 @@ describe("insightRunner addFinding", () => {
     expect(addAiInsight).not.toHaveBeenCalled();
 
     st().reset();
-    const id2 = seed(undefined); // no answerId
+    const id2 = seed(null); // no answerId
     await addFinding(ctx, id2, 0);
     expect(addAiInsight).not.toHaveBeenCalled();
 
