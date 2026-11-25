@@ -1454,6 +1454,7 @@ describe("CbConfigForm", () => {
         tableName="taxi"
       />,
     );
+    fireEvent.change(screen.getByLabelText("N (number of break rows)"), { target: { value: "5" } }); // 156 D2: N now starts at the 2 existing rows
     fireEvent.click(screen.getByLabelText("Auto-suggest breaks"));
     const dialog = screen.getByRole("dialog");
     expect(dialog).toBeInTheDocument();
@@ -1499,6 +1500,7 @@ describe("CbConfigForm", () => {
         tableName="taxi"
       />,
     );
+    fireEvent.change(screen.getByLabelText("N (number of break rows)"), { target: { value: "5" } }); // 156 D2: N now starts at the 2 existing rows
     fireEvent.click(screen.getByLabelText("Auto-suggest breaks"));
     expect(screen.getByRole("dialog")).toBeInTheDocument();
 

@@ -323,7 +323,14 @@ export default function CbConfigForm({
   };
 
   // ── Auto-suggest state ───────────────────────────────────────────
-  const [nValue, setNValue] = useState<number>(5);
+  // 156 UAT D2: N starts at (and follows) the layer's number of break rows, not counting <other>;
+  // 5 when there are none. Clamped to the slider's 2..16.
+  const breakRows = cbConfig.breaks.filter((b) => b.value !== "<other>").length;
+  const nFromBreaks = breakRows === 0 ? 5 : Math.min(16, Math.max(2, breakRows));
+  const [nValue, setNValue] = useState<number>(nFromBreaks);
+  useEffect(() => {
+    setNValue(nFromBreaks);
+  }, [nFromBreaks]);
   // Numeric classification method (categorical always uses top-values).
   const [cbMethod, setCbMethod] = useState<"quantile" | "equal" | "stddev">("quantile");
   const [autoSuggestInFlight, setAutoSuggestInFlight] = useState<boolean>(false);
