@@ -1,5 +1,5 @@
 // 137: all user-facing copy for the AI widget/bar lives here so UI and specs share exact text.
-import { VIEWER_AI_OFF_MESSAGE, type AskQueryEntry } from "@kinetica-bi/shared";
+import { VIEWER_AI_OFF_MESSAGE, AI_INSIGHTS_NEEDS_QUERY_MESSAGE, AI_INSIGHTS_AF_NOTE, type AskQueryEntry } from "@kinetica-bi/shared";
 
 export const AI_CHAT_COPY = {
   viewerAiOff: VIEWER_AI_OFF_MESSAGE, // 152: "AI is off for this dashboard."
@@ -35,6 +35,29 @@ export const AI_CHAT_COPY = {
   noChanges: "No changes were made to the dashboard.",
 } as const;
 
+// 155: Find insights copy (button, cards, Add chart turns).
+export const INSIGHT_COPY = {
+  button: "Find insights",
+  needsQuery: AI_INSIGHTS_NEEDS_QUERY_MESSAGE,
+  afNote: AI_INSIGHTS_AF_NOTE,
+  addChart: "Add chart",
+  adding: "Adding…",
+  added: "Added",
+  noChart: "No chart available",
+  expired: "These findings expired. Run Find insights again.",
+  addFailed: "Couldn't add the chart. Try again.",
+  preparingChart: "Preparing a chart…",
+  filtersNotApplied: (cols: readonly string[]) => `Findings cover all rows; your filters on ${cols.join(", ")} are not applied.`,
+  addPrompt: (headline: string) => `Add chart: ${headline}`,
+  addAnswer: (chart: string) => `Added: ${chart}`,
+  notAdded: (reasons: readonly string[]) => `Couldn't add this chart: ${reasons.join("; ")}`,
+} as const;
+const ASK_MAX = 2000;
+export function insightQuestion(draft: string): string {
+  const focus = draft.trim();
+  return focus ? `Find insights about ${focus}`.slice(0, ASK_MAX) : INSIGHT_COPY.button;
+}
+
 /** 142 UAT: the app's own record of what a turn changed, shown outside the model's bubble so model text cannot pass
  *  for it. Labels come from the server's accepted list, shown only when the browser actually applied something. */
 const CHANGES_SHOWN = 6;
@@ -59,6 +82,7 @@ export function keepConfirmBody(c: { added: number; edited: number; removed: num
 }
 
 export const TOOL_PROGRESS: Record<string, string> = {
+  report_findings: "Writing up findings…",
   add_widget: "Adding a chart…",
   edit_widget: "Updating a chart…",
   rename_widget: "Renaming a widget…",

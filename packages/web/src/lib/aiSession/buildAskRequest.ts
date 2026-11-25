@@ -60,6 +60,7 @@ export function buildAskRequest(input: {
   cursor: number;
   removalApproved: boolean;
   savedTurns?: readonly SavedChatItem[];
+  mode?: "insights";
 }): AskRequest {
   const turns = buildAskTurns(input.turns, input.cursor, input.savedTurns).slice(-50);
   const make = (): AskRequest => ({
@@ -67,6 +68,7 @@ export function buildAskRequest(input: {
     question: input.question.trim().slice(0, 2000),
     snapshot: input.snapshot,
     turns,
+    ...(input.mode ? { mode: input.mode } : {}),
     ...(input.removalApproved ? { approvals: { removeSaved: true } } : {}),
   });
   const enc = new TextEncoder();
