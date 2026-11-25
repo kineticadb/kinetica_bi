@@ -165,6 +165,7 @@ import { registerAiRoutes } from "./aiRoutes";
 import { registerAiAuditRoutes } from "./aiAuditRoutes";
 import { registerAiFeedbackRoutes } from "./aiFeedbackRoutes";
 import { registerAiProposalRoutes } from "./aiProposalRoutes";
+import { registerAiInsightRoutes } from "./aiInsightRoutes";
 import { registerAiDvRoutes } from "./aiDvRoutes";
 import { registerAiKeepRoutes } from "./aiKeepRoutes";
 import { registerMcpRoutes, registerMcpTokenLoginRoute } from "./mcpRoutes";
@@ -1369,6 +1370,8 @@ export const createApp = async (): Promise<express.Express> => {
   registerAiAuditRoutes(app);
   registerAiFeedbackRoutes(app);
   registerAiProposalRoutes(app);
+  // v2.2 Phase 155: Find insights - Add chart
+  registerAiInsightRoutes(app);
   // v2.0 Phase 139: ad-hoc AI dynamic views (materialize/drop/list); session-only, registry-backed.
   registerAiDvRoutes(app, { requireConfig, wrap: asyncHandler, ttlMinutes: DEFAULT_VIEW_TTL_MINUTES, viewColumnsCache });
   // v2.0 Phase 141: Keep (persist the AI session's folded change set); the server is the authority.

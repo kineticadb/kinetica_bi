@@ -55,6 +55,7 @@ export const DASHBOARD_WRITE_ACCESS: Record<string, string> = {
   "PUT /api/ai/answers/:id/rating": "exempt: writes an ai_audit rating column only, no dashboard row written",
   "POST /api/ai/proposals/:id/apply": "exempt: re-checks a held AI proposal for the session view; writes one ai_audit row only, no dashboard row written",
   "POST /api/ai/proposals/:id/reject": "exempt: writes one ai_audit row only, no dashboard row written",
+  "POST /api/ai/insights/:id/add": "exempt: re-checks a held insight chart for the session view; updates the run's ai_audit row only, no dashboard row written",
   "PUT /api/ai/prefs": "exempt: writes ai_user_prefs only, no dashboard row written",
   "POST /api/dynamic-view/materialize": "exempt: per-user Kinetica view, no dashboard row written",
   "POST /api/dynamic-view/:id/drop": "exempt: per-user Kinetica view, no dashboard row written",

@@ -2,14 +2,14 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import type { Server } from "node:http";
 import { createApp } from "../src/index";
-import { db } from "../src/db";
+import { db, createTable, addDashboardTable } from "../src/db";
 import { __setAiProviderFactoryForTest } from "../src/lib/ai/providers";
 import { ScriptedProvider, type ScriptStep } from "../src/lib/ai/providers/scripted";
 import { __clearLiveSchemaCacheForTest } from "../src/lib/ai/liveSchema";
 import { __resetInsightsForTest, registerInsight } from "../src/lib/aiInsights";
 import type { AiOp } from "@kinetica-bi/shared";
 import { forbidProviderNetwork } from "./helpers/aiTestKit";
-import { enableAiEnv, sessionFor, makeRole, makeDashboard, makeTableOn, resetAiTables, mockKinetica, validAsk, readSse, listenApp, toolCall, TOOLS_DONE, finalText, addWidgetArgs } from "./helpers/aiRouteKit";
+import { enableAiEnv, sessionFor, makeRole, makeDashboard, resetAiTables, mockKinetica, validAsk, readSse, listenApp, toolCall, TOOLS_DONE, finalText, addWidgetArgs } from "./helpers/aiRouteKit";
 
 const realFetch = globalThis.fetch;
 let restoreEnv: (() => void) | null = null;
@@ -41,7 +41,8 @@ beforeEach(async () => {
   await boot();
   const role = makeRole("aiviewer", ["dashboards:view", "ai:use"]);
   dashId = makeDashboard([role, "designer"]).id;
-  tableId = makeTableOn(dashId).id;
+  tableId = createTable({ schema: "fleet", name: "trips", columns: { zone: "string", fare: "double" } }).id;
+  addDashboardTable(dashId, tableId);
   dee = sessionFor("dee", ["designer"]);
   eve = sessionFor("eve", ["designer"]);
   vic = sessionFor("vic", [role]);
