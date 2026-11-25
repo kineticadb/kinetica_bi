@@ -110,6 +110,22 @@ describe("shadow state (phase 136)", () => {
     expect(describeIntent({ op: "add_layer", tempId: -9, widgetId: 8, tableId: 7, renderMode: "heatmap", spatialMode: "wkt", wktColumn: "g", name: "Pickups" }, s)).toBe('Add heatmap layer "Pickups"');
     expect(describeIntent({ op: "set_layout", items: [{ id: 5, x: 0, y: 0, w: 6, h: 6 }] }, s)).toBe("Rearrange widgets");
   });
+  it("SHD156-1: layer edit lines name the layer and say 'to a ... layer' only when the kind changes", () => {
+    const s = createShadow(snap6);
+    applyOpToShadow(s, { op: "add_layer", tempId: -1, widgetId: 8, tableId: 7, renderMode: "raster", spatialMode: "latlon", latColumn: "a", lonColumn: "b", name: "Pickup Locations Layer" });
+    const restyle: AiOp = { op: "patch", action: { target: { kind: "layer", id: -1 }, configPatch: { renderMode: "raster", pointColor: "FFF59E0B" } } };
+    expect(describeOp(restyle, s)).toBe('Changed point layer "Pickup Locations Layer"');
+    applyOpToShadow(s, restyle);
+    const toCb: AiOp = { op: "patch", action: { target: { kind: "layer", id: -1 }, configPatch: { renderMode: "classbreak", classBreaks: { column: "fare_amount", theme: "YlOrRd" } } } };
+    expect(describeOp(toCb, s)).toBe('Changed layer "Pickup Locations Layer" to a class-break layer (colour by fare_amount: 5 quantile classes, theme YlOrRd)');
+    applyOpToShadow(s, toCb);
+    const cbAgain: AiOp = { op: "patch", action: { target: { kind: "layer", id: -1 }, configPatch: { renderMode: "classbreak", classBreaks: { column: "fare_amount", count: 7, theme: "Set1" } } } };
+    expect(describeOp(cbAgain, s)).toBe('Changed class-break layer "Pickup Locations Layer" (colour by fare_amount: 7 quantile classes, theme Set1)');
+    expect(describeOp({ op: "patch", action: { target: { kind: "layer", id: 70 }, configPatch: { opacity: 50 } } }, s)).toBe('Changed layer "Pickups"');
+    expect(describeOp({ op: "remove_layer", id: 70 }, s)).toBe('Removed layer "Pickups"');
+    expect(describeIntent({ op: "patch", action: { target: { kind: "layer", id: 70 }, configPatch: { opacity: 50 } } }, s)).toBe('Change layer "Pickups"');
+    for (const op of [restyle, toCb, cbAgain]) expect(describeOp(op, s)).not.toContain("-1");
+  });
 });
 
 describe("shadow state (phase 139 dynamic views)", () => {
