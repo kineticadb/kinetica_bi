@@ -1672,3 +1672,20 @@ describe("trackContext per-break advanced hiding (RENDER-V19-03)", () => {
     expect(screen.queryByLabelText("Toggle advanced for row 2")).toBeNull();
   });
 });
+
+describe("CbConfigForm N follows the saved breaks (156 UAT D2)", () => {
+  const ranges = (k: number) => Array.from({ length: k }, (_, i) => ({ min: i, max: i + 1, color: "FFE41A1C" }));
+  it("CBN156-1: N starts at the layer's break count, not counting <other>", () => {
+    const other = { value: "<other>", color: "FF6B7280" };
+    render(<CbConfigForm config={makeCbConfig({ attr: "fare", breaks: [...ranges(7), other], includeOtherBucket: true })} onChange={vi.fn()} columns={baseColumns} />);
+    expect(screen.getByTestId("cb-n-value").textContent).toBe("7");
+    expect((screen.getByLabelText("N (number of break rows)") as HTMLInputElement).value).toBe("7");
+  });
+  it("CBN156-2: no breaks keeps the default 5; counts outside 2..16 are clamped", () => {
+    const { unmount } = render(<CbConfigForm config={makeCbConfig({ attr: "fare" })} onChange={vi.fn()} columns={baseColumns} />);
+    expect(screen.getByTestId("cb-n-value").textContent).toBe("5");
+    unmount();
+    render(<CbConfigForm config={makeCbConfig({ attr: "fare", breaks: ranges(20) })} onChange={vi.fn()} columns={baseColumns} />);
+    expect(screen.getByTestId("cb-n-value").textContent).toBe("16");
+  });
+});
