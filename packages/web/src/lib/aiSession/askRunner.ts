@@ -12,7 +12,7 @@ import { useAiSessionStore, hasPendingProposal } from "../../store/aiSessionStor
 import { useToastStore } from "../../store/toast";
 import { streamAsk, AskHttpError, AI_CONNECTION_LOST } from "./askStream";
 import { buildAskRequest } from "./buildAskRequest";
-import { friendlyProgressLabel, AI_CHAT_COPY } from "./chatText";
+import { friendlyProgressLabel, AI_CHAT_COPY, INSIGHT_COPY } from "./chatText";
 import { applyAiTurn } from "../aiOps/applyAiTurn";
 import type { StarterTable } from "./starterQuestions";
 import type { SessionBaseline, TurnChat } from "./types";
@@ -44,7 +44,7 @@ export function cancelAsk(): void {
   controller.abort();
 }
 
-function applyResult(ctx: AskContext, question: string, r: AskResultEvent): void {
+function applyResult(ctx: AskContext, question: string, r: AskResultEvent, filteredColumns: string[]): void {
   // 150: a proposal is NOT folded: no filters, no views, no highlight, no edit lock until Apply.
   if (r.proposed) {
     useAiSessionStore.getState().applyTurn(
@@ -81,6 +81,9 @@ function applyResult(ctx: AskContext, question: string, r: AskResultEvent): void
         skipped: r.skipped,
         applied: r.applied ?? [],
         ...(r.queries && r.queries.length > 0 ? { queries: r.queries } : {}),
+        ...(r.findings !== undefined
+          ? { mode: "insights" as const, insights: { findings: r.findings.map((f) => ({ ...f, status: "idle" as const })), filteredColumns } }
+          : {}),
       },
     },
     ctx.getBaseline(),
@@ -92,17 +95,17 @@ export function noteViewerAiReasons(dashboardId: number, reasons: readonly strin
   if (reasons.includes(VIEWER_AI_AF_REASON)) useViewerAiStore.getState().switchMode(dashboardId, "answers_filters");
 }
 
-function recordError(baseline: SessionBaseline, question: string, err: { code: string; message: string }, status?: number): void {
+function recordError(baseline: SessionBaseline, question: string, err: { code: string; message: string }, status?: number, mode?: "insights"): void {
   const store = useAiSessionStore.getState();
   const noAccess = err.code === "PERMISSION_DENIED" || status === 403;
   const message = noAccess ? AI_CHAT_COPY.noAccess : err.message;
   if (!noAccess) useToastStore.getState().showToast(message, "error"); // apiFetch already toasts a 403
   const retryable = status === 429 ? false : !noAccess && RETRYABLE_CODES.includes(err.code);
-  const chat: TurnChat = { status: "error", errorCode: err.code, message, retryable };
+  const chat: TurnChat = { status: "error", errorCode: err.code, message, retryable, ...(mode ? { mode } : {}) };
   store.applyTurn({ prompt: question, ops: [], chat }, baseline);
 }
 
-export async function runAsk(ctx: AskContext, question: string, opts?: { pick?: AskPick }): Promise<void> {
+export async function runAsk(ctx: AskContext, question: string, opts?: { pick?: AskPick; mode?: "insights" }): Promise<void> {
   const q = question.trim();
   const store = useAiSessionStore.getState();
   if (!q || store.run.status === "running" || hasPendingProposal()) return;
@@ -125,7 +128,9 @@ export async function runAsk(ctx: AskContext, question: string, opts?: { pick?: 
     cursor: s.cursor,
     removalApproved: s.removalApproved,
     savedTurns: s.savedTurns,
+    ...(opts?.mode ? { mode: opts.mode } : {}),
   });
+  const filteredColumns = [...new Set(body.snapshot.filters.map((f) => f.column))].sort();
   const ctl = new AbortController();
   controller = ctl;
   cancelled = false;
@@ -136,7 +141,8 @@ export async function runAsk(ctx: AskContext, question: string, opts?: { pick?: 
     for await (const ev of streamAsk(body, ctl.signal)) {
       if (ev.event === "status" || ev.event === "step") {
         const cur = useAiSessionStore.getState().run.line;
-        useAiSessionStore.getState().updateRun(friendlyProgressLabel(ev) ?? cur, ev.event === "status" ? ev.data.seconds : undefined);
+        const insightChart = opts?.mode === "insights" && ev.event === "step" && (ev.data.tool === "add_widget" || ev.data.tool === "add_dynamic_view");
+        useAiSessionStore.getState().updateRun(insightChart ? INSIGHT_COPY.preparingChart : (friendlyProgressLabel(ev) ?? cur), ev.event === "status" ? ev.data.seconds : undefined);
       } else if (ev.event === "result") result = ev.data;
       else if (ev.event === "error") failure = { code: ev.data.code, message: ev.data.message };
     }
@@ -160,13 +166,13 @@ export async function runAsk(ctx: AskContext, question: string, opts?: { pick?: 
     cur.applyTurn({ prompt: q, ops: [], chat: { status: "cancelled" } }, ctx.getBaseline());
     useAiSessionStore.getState().setDraft(q);
   } else if (result) {
-    applyResult(ctx, q, result);
+    applyResult(ctx, q, result, filteredColumns);
     noteViewerAiReasons(ctx.dashboardId, result.skipped.flatMap((s) => s.reasons));
   } else if (failure && failure.code === VIEWER_AI_OFF_CODE) {
     // 152: the ask never ran; no error turn, no toast - the tile switches to the Off line
     useViewerAiStore.getState().switchMode(ctx.dashboardId, "off");
   } else if (failure && failure.status !== 401) {
-    recordError(ctx.getBaseline(), q, failure, failure.status);
+    recordError(ctx.getBaseline(), q, failure, failure.status, opts?.mode);
   }
   useAiSessionStore.getState().endRun();
   if (controller === ctl) controller = null;

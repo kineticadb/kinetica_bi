@@ -5,7 +5,7 @@
 // dashboard is never mutated, so revert/forward is "fold a different prefix" and Discard is
 // "drop the log". D-01's inverse/snapshot data is satisfied by replayability; inverses would be
 // dead code and a bug surface.
-import type { AiOp, AiClarification, AskSkipped, AskQueryEntry, AiFilterSource, AiDvSpec, AiDvOutputColumn } from "@kinetica-bi/shared";
+import type { AiOp, AiFinding, AiClarification, AskSkipped, AskQueryEntry, AiFilterSource, AiDvSpec, AiDvOutputColumn } from "@kinetica-bi/shared";
 import type { WidgetDto, DashboardLayerDto, AiRatingReason } from "../../api/client";
 import type { ActiveFilter } from "../../store/filterStore";
 
@@ -54,6 +54,10 @@ export type ProposalGhosts = {
   widgets: WidgetDto[];
   rects: Record<number, { x: number; y: number; w: number; h: number }>;
 };
+/** 155: display/client state of one finding. Never sent to the provider. */
+export type FindingStatus = "idle" | "busy" | "added" | "expired";
+export type TurnFinding = AiFinding & { status: FindingStatus; reason?: string };
+export type TurnInsights = { findings: TurnFinding[]; filteredColumns: string[] };
 export type TurnChat = {
   status: "ok" | "error" | "cancelled";
   answerId?: number;
@@ -74,6 +78,9 @@ export type TurnChat = {
   ratingNote?: string;
   ratingFollowUp?: "ask" | "thanks" | "skipped";
   proposal?: TurnProposal; // 150
+  mode?: "insights"; // 155: an insights run (Retry re-runs it)
+  insights?: TurnInsights; // 155: findings of an insights run
+  insightAdd?: true; // 155: an "Add chart: <headline>" turn
   undoneLabels?: string[]; // 151: kept turns only - labels of changes the user undid (history note)
 };
 export type Turn = { id: string; prompt: string; answer: string; entries: TurnEntry[]; createdAt: number; chat?: TurnChat };
