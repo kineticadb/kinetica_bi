@@ -2190,11 +2190,13 @@ export const askAi = (body: AskRequest, signal: AbortSignal): Promise<Response> 
     signal,
   });
 
-export const getAiConfig = async (): Promise<{ enabled: boolean }> => {
+export type AiDataAccess = "schema" | "query";
+export const getAiConfig = async (): Promise<{ enabled: boolean; dataAccess?: AiDataAccess }> => {
   const r = await apiFetch(`${API_BASE}/api/ai/config`);
   if (!r.ok) return { enabled: false };
-  const j = (await r.json()) as { enabled?: unknown };
-  return { enabled: j.enabled === true };
+  const j = (await r.json()) as { enabled?: unknown; dataAccess?: unknown };
+  if (j.enabled !== true) return { enabled: false };
+  return j.dataAccess === "schema" || j.dataAccess === "query" ? { enabled: true, dataAccess: j.dataAccess } : { enabled: true };
 };
 
 // --- 149: answer rating + per-user AI prefs ---
@@ -2251,6 +2253,16 @@ export const applyAiProposal = async (
 
 export const rejectAiProposal = async (answerId: number): Promise<AiProposalCall<{ outcome: "rejected" }>> =>
   proposalCall(`${API_BASE}/api/ai/proposals/${answerId}/reject`, {});
+
+// --- 155: Find insights - add one finding's pre-built chart (server re-checks it) ---
+export type AiInsightAddDto =
+  | { outcome: "added"; accepted: unknown[]; applied: string[]; headline: string; chart: string }
+  | { outcome: "none"; failed: { label: string; stage: string; reasons: string[] }[] };
+/** Network failures throw (caller toasts, finding stays addable); HTTP errors resolve as { ok: false }. */
+export const addAiInsight = async (
+  answerId: number,
+  body: { index: number; snapshot: AskRequest["snapshot"] },
+): Promise<AiProposalCall<AiInsightAddDto>> => proposalCall(`${API_BASE}/api/ai/insights/${answerId}/add`, body);
 
 export const getAiPrefs = async (): Promise<AiPrefsDto> => {
   const r = await apiFetch(`${API_BASE}/api/ai/prefs`);
