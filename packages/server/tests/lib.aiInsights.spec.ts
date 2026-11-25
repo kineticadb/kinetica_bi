@@ -1,7 +1,11 @@
 // Phase 155 (INSIGHT-V22-02/03): held insight runs and temp-id renumbering.
 import { describe, it, expect, beforeEach } from "vitest";
 import type { AiOp } from "@kinetica-bi/shared";
+import { buildInMemoryDb } from "./helpers/db";
+import { captureConsole } from "./helpers/aiTestKit";
+import { admitAiAnswer, finalizeAiAnswer } from "../src/lib/aiAudit";
 import {
+  recordInsightAdd, insightRowExists,
   registerInsight, getInsight, markFindingAdded, firstFreeTempId, renumberTempIds,
   AI_INSIGHT_TTL_MS, AI_INSIGHT_MAX_PER_USER, __resetInsightsForTest,
 } from "../src/lib/aiInsights";
@@ -67,5 +71,67 @@ describe("renumber", () => {
     expect(out[0].tempId).toBe(-5);
     expect(out[1].tempId).toBe(-6);
     expect("dynamicViewId" in out[1].config).toBe(false);
+  });
+});
+
+const NOW = 1_800_000_000_000;
+const base = { dashboardId: 1, requestId: "r", question: "q", provider: "gemini", model: "m1", dataAccess: "schema_only", allowListVersion: "v1", capPerHour: 30, capPerDay: 0, now: NOW };
+function insightsRow(c: ReturnType<typeof buildInMemoryDb>, username = "dee", kind: "ask" | "insights" = "insights", outcome: "ok" | "provider_error" = "ok", finalize = true): number {
+  const r = admitAiAnswer({ ...base, username, kind }, c) as { auditId: number };
+  if (finalize) finalizeAiAnswer({ auditId: r.auditId, outcome, steps: 1, tools: [], changes: { applied: [], rejected: [], findings: [{ headline: "A", chart: "Bar: a" }] }, durationMs: 1 }, c);
+  return r.auditId;
+}
+const changes = (c: ReturnType<typeof buildInMemoryDb>, id: number) =>
+  JSON.parse((c.prepare("SELECT changes_json j FROM ai_audit WHERE id=?").get(id) as { j: string }).j);
+
+describe("insights audit", () => {
+  it("INSAUD-1: kind insights is admitted and finalized", () => {
+    const c = buildInMemoryDb();
+    const id = insightsRow(c);
+    expect(c.prepare("SELECT kind, counted FROM ai_audit WHERE id=?").get(id)).toMatchObject({ kind: "insights", counted: 1 });
+  });
+
+  it("INSAUD-2: each add appends to applied and added without changing the outcome", () => {
+    const c = buildInMemoryDb();
+    const id = insightsRow(c);
+    expect(recordInsightAdd({ auditId: id, username: "DEE", headline: "A", applied: ['Added bar "Tips" below existing content'] }, c)).toBe(true);
+    expect(changes(c, id)).toMatchObject({ applied: ['Added bar "Tips" below existing content'], added: ["A"], findings: [{ headline: "A", chart: "Bar: a" }] });
+    expect(recordInsightAdd({ auditId: id, username: "dee", headline: "C", applied: ["Added pie"] }, c)).toBe(true);
+    expect(changes(c, id)).toMatchObject({ applied: ['Added bar "Tips" below existing content', "Added pie"], added: ["A", "C"] });
+    expect(c.prepare("SELECT outcome, status FROM ai_audit WHERE id=?").get(id)).toEqual({ outcome: "ok", status: "final" });
+  });
+
+  it("INSAUD-3: only an own, final, ok insights row is updated", () => {
+    const c = buildInMemoryDb();
+    const own = insightsRow(c);
+    const other = insightsRow(c, "eve");
+    const ask = insightsRow(c, "dee", "ask");
+    const failed = insightsRow(c, "dee", "insights", "provider_error");
+    const running = insightsRow(c, "dee", "insights", "ok", false);
+    const add = (id: number, username = "dee") => recordInsightAdd({ auditId: id, username, headline: "H", applied: ["x"] }, c);
+    expect(add(other)).toBe(false);
+    expect(add(ask)).toBe(false);
+    expect(add(failed)).toBe(false);
+    expect(add(running)).toBe(false);
+    expect(add(99999)).toBe(false);
+    expect(changes(c, other).added).toBeUndefined();
+    expect(changes(c, ask).added).toBeUndefined();
+    expect(insightRowExists(own, "dee", c)).toBe(true);
+    for (const id of [other, ask, failed, running, 99999]) expect(insightRowExists(id, "dee", c)).toBe(false);
+  });
+
+  it("INSAUD-4: the log line is metadata only", () => {
+    const c = buildInMemoryDb();
+    const id = insightsRow(c);
+    const cap = captureConsole();
+    try {
+      recordInsightAdd({ auditId: id, username: "dee", headline: "HEADSENTINEL", applied: ["LABELSENTINEL"] }, c);
+      const t = cap.text();
+      expect(t).toContain('"event":"ai_insight_added"');
+      expect(t).not.toContain("HEADSENTINEL");
+      expect(t).not.toContain("LABELSENTINEL");
+    } finally {
+      cap.restore();
+    }
   });
 });

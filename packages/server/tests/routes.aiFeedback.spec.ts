@@ -111,6 +111,14 @@ describe("RATE-3 rateable variants", () => {
   });
 });
 
+describe("FEEDINS rateable insights", () => {
+  it("FEEDINS-1: an own final ok insights answer can be rated", async () => {
+    const id = answer({ kind: "insights" });
+    expect((await rate(id, { rating: "up" })).status).toBe(200);
+    expect(stored(id).rating).toBe("up");
+  });
+});
+
 describe("RATE-4 ownership", () => {
   it("RATE-4: another user's id and a missing id give the same 404", async () => {
     const id = answer();
