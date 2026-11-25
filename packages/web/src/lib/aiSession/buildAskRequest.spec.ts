@@ -263,4 +263,8 @@ describe("buildAskTurns undone changes (151)", () => {
     expect(changes[0]).toEqual({ label: "only one", status: "applied" });
     expect(changes.filter((c) => c.reason === "undone by the user")).toHaveLength(1);
   });
+  it("INSWEB-4: mode insights is sent only when asked", () => {
+    expect(req({ mode: "insights" }).mode).toBe("insights");
+    expect("mode" in req()).toBe(false);
+  });
 });
