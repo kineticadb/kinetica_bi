@@ -45,10 +45,12 @@ const bad = (res: Response) => res.status(400).json({ error: "Invalid filter.", 
 
 const intStr = (re: RegExp) => z.string().regex(re).transform(Number);
 const WindowShape = { from: intStr(/^\d{1,15}$/).optional(), to: intStr(/^\d{1,15}$/).optional() };
+const AUDIT_KINDS = ["ask", "generate", "insights", "keep", "mcp"] as const;
 const ListQuery = z.object({
   ...WindowShape,
   outcome: z.string().transform((s) => s.split(",")).pipe(z.array(z.enum(AI_AUDIT_OUTCOMES)).min(1).max(AI_AUDIT_OUTCOMES.length)).optional(),
   rating: z.enum(["up", "down", "none"]).optional(),
+  kind: z.enum(AUDIT_KINDS).optional(),
   dashboardId: intStr(/^[1-9]\d{0,9}$/).optional(),
   page: intStr(/^[1-9]\d{0,5}$/).optional(),
 });
@@ -85,7 +87,7 @@ function dashLookup() {
   };
 }
 
-type AuditKind = "ask" | "generate" | "keep" | "mcp";
+type AuditKind = (typeof AUDIT_KINDS)[number];
 const kindOf = (r: { kind: string | null; request_id: unknown }): AuditKind =>
   (r.kind as AuditKind | null) ?? (typeof r.request_id === "string" && r.request_id.startsWith("keep-") ? "keep" : "ask");
 
@@ -127,16 +129,21 @@ export function registerAiAuditRoutes(app: Express): void {
       where += ` AND outcome IN (${p.data.outcome.map((_, i) => `@o${i}`).join(",")})`;
       p.data.outcome.forEach((o, i) => (params[`o${i}`] = o));
     }
-    // 149: "Not rated" = finished rateable answers (ok ask/generate) with no rating
+    // 149: "Not rated" = finished rateable answers (ok ask/generate/insights) with no rating
     if (p.data.rating === "up" || p.data.rating === "down") {
       where += " AND rating = @rating";
       params.rating = p.data.rating;
     } else if (p.data.rating === "none") {
-      where += ` AND rating IS NULL AND outcome IN ${RATEABLE_OUTCOME_SQL} AND COALESCE(kind,'ask') IN ('ask','generate') AND (request_id IS NULL OR (request_id NOT LIKE 'keep-%' AND request_id NOT LIKE 'mcp-%'))`;
+      where += ` AND rating IS NULL AND outcome IN ${RATEABLE_OUTCOME_SQL} AND COALESCE(kind,'ask') IN ('ask','generate','insights') AND (request_id IS NULL OR (request_id NOT LIKE 'keep-%' AND request_id NOT LIKE 'mcp-%'))`;
     }
     if (p.data.dashboardId !== undefined) {
       where += " AND dashboard_id = @d";
       params.d = p.data.dashboardId;
+    }
+    if (p.data.kind) {
+      // same derivation as kindOf: legacy NULL rows are keep-* request ids = keep, else ask
+      where += " AND COALESCE(kind, CASE WHEN request_id LIKE 'keep-%' THEN 'keep' ELSE 'ask' END) = @kind";
+      params.kind = p.data.kind;
     }
     const total = (db.prepare(`SELECT COUNT(*) AS n FROM ai_audit ${where}`).get(params) as { n: number }).n;
     const raw = db
