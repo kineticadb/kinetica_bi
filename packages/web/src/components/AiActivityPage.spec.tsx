@@ -369,3 +369,50 @@ describe("AiActivityPage Viewer AI", () => {
     expect(within(panel).queryByText("Viewer AI")).toBeNull();
   });
 });
+
+describe("AiActivityPage insights (155)", () => {
+  const INS_CHANGES = {
+    applied: ['Added bar "Tips"'], rejected: [],
+    findings: [{ headline: "Card trips tip 3x more", chart: "Bar: avg tip" }, { headline: "Night trips are longer", chart: "Line: distance by hour" }],
+    added: ["Card trips tip 3x more"],
+  } as unknown as AiAuditDetailDto["changes"];
+
+  it("ACTINS-1: an insights row shows the Insights kind and its focus text", async () => {
+    vi.mocked(listAiAudit).mockResolvedValue(list([row({ kind: "insights", question: "Find insights about tips" })]));
+    render(<AiActivityPage />);
+    expect(await screen.findByText("Find insights about tips")).toBeTruthy();
+    expect(screen.getAllByText("Insights").length).toBeGreaterThan(0);
+  });
+
+  it("ACTINS-2: the Kind select filters by kind", async () => {
+    render(<AiActivityPage />);
+    await screen.findByText("How many trips?");
+    const sel = screen.getByLabelText("Kind") as HTMLSelectElement;
+    expect(sel.id).toBe("ai-activity-kind");
+    expect(Array.from(sel.options).map((o) => o.text)).toEqual(["All kinds", "Ask", "Generate", "Insights", "Keep", "Claude Desktop"]);
+    fireEvent.change(sel, { target: { value: "insights" } });
+    await waitFor(() => expect(lastCall()).toMatchObject({ kind: "insights", page: 1 }));
+    fireEvent.change(sel, { target: { value: "" } });
+    await waitFor(() => expect(lastCall().kind).toBeUndefined());
+  });
+
+  it("ACTINS-3: the detail lists Findings and Added; absent without them", async () => {
+    vi.mocked(listAiAudit).mockResolvedValue(list([row({ kind: "insights", question: "Find insights" })]));
+    vi.mocked(getAiAuditEntry).mockResolvedValue(detail({ kind: "insights", question: "Find insights", changes: INS_CHANGES }));
+    const { unmount } = render(<AiActivityPage />);
+    fireEvent.click(await screen.findByText("Find insights"));
+    const panel = await screen.findByLabelText("AI activity detail");
+    expect(within(panel).getByText("Findings")).toBeTruthy();
+    expect(within(panel).getByText("Night trips are longer")).toBeTruthy();
+    expect(within(panel).getByText("Added")).toBeTruthy();
+    expect(within(panel).getAllByText("Card trips tip 3x more").length).toBe(2);
+    unmount();
+    vi.mocked(getAiAuditEntry).mockResolvedValue(detail({ kind: "insights", question: "Find insights", changes: null }));
+    render(<AiActivityPage />);
+    fireEvent.click(await screen.findByText("Find insights"));
+    const p2 = await screen.findByLabelText("AI activity detail");
+    expect(within(p2).queryByText("Findings")).toBeNull();
+    expect(within(p2).queryByText("Added")).toBeNull();
+  });
+});
+

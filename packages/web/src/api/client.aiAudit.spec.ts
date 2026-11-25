@@ -36,3 +36,14 @@ describe("AI audit client", () => {
     expect(fetchMock.mock.calls[0][0]).toBe(`${API_BASE}/api/ai/audit/dashboards?from=10&to=20`);
   });
 });
+
+describe("AUDCLI-INS kind filter (155)", () => {
+  it("AUDCLI-INS-1: listAiAudit sends kind only when given", async () => {
+    stub(async () => json({}));
+    await listAiAudit({ kind: "insights" });
+    expect(fetchMock.mock.calls[0][0]).toContain("kind=insights");
+    stub(async () => json({}));
+    await listAiAudit({});
+    expect(String(fetchMock.mock.calls[0][0])).not.toContain("kind=");
+  });
+});
