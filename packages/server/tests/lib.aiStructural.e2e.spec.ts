@@ -140,7 +140,7 @@ describe("structural e2e (scripted provider, real tools + gateway + loop)", () =
     expect(r.clarifications).toEqual([]);
     expect(r.skipped).toHaveLength(1);
     expect(r.skipped[0].stage).toBe("allow_list");
-    expect(r.skipped[0].label).toBe("Change layer 31");
+    expect(r.skipped[0].label).toBe('Change layer "Zones"');
   });
 
   it("E2E6-5 quiet repair: a nonexistent column fixed in one retry leaves no skipped entry", async () => {
