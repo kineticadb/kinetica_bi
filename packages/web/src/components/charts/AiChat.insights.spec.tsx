@@ -203,7 +203,7 @@ describe("AiChat finding cards", () => {
   it("INSUI-10: no 'No changes' note and no template follow-ups on insights or Add chart turns", () => {
     seedFindings(three(), { answer: "I added nothing but found things." });
     st().applyTurn(
-      { prompt: "Add chart: Tips rise at night", answer: "Added: Bar: tips by hour", ops: [], chat: { status: "ok", applied: [], followUps: [], insightAdd: true } } as never,
+      { prompt: "Add chart: Tips rise at night", answer: "Added: Bar: tips by hour", ops: [addWidgetOp(-1, "records", "Tips by hour")], chat: { status: "ok", applied: ["Added records \"Tips by hour\""], followUps: [], insightAdd: true } } as never,
       baseline,
     );
     render(<AiChat ctx={ctx} variant="inline" />);

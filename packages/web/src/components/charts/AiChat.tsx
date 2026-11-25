@@ -14,6 +14,7 @@ import { useAiPrefsStore, loadAiPrefs, setShowRatingButtons, setApproveFirst } f
 import { PROPOSAL_COPY, describeProposal, proposalNamesFrom } from "../../lib/aiSession/proposalText";
 import { toggleProposalTick, applyPendingProposal, rejectPendingProposal } from "../../lib/aiSession/proposalRunner";
 import { useAiDataAccess } from "../../lib/aiSession/aiAvailability";
+import { AiFindingCards } from "./AiFindingCards";
 import { AiChangeList } from "./AiChangeList";
 import { AiRatingButtons, AiRatingReason, AI_RATING_COPY } from "./AiRatingRow";
 import "./AiWidget.css";
@@ -204,6 +205,7 @@ export function AiChat({ ctx, variant }: { ctx: AskContext; variant: "inline" | 
             <div key={x.id} className="ai-chat-turn">
               <div className="ai-chat-bubble ai-chat-bubble--user">{x.prompt}</div>
               {(x.chat?.status ?? "ok") === "ok" && <div className="ai-chat-bubble ai-chat-bubble--ai">{x.answer}</div>}
+              {x.chat?.insights && <AiFindingCards ctx={ctx} turnId={x.id} turnIndex={-1} insights={x.chat.insights} readOnly />}
               {(x.chat?.filterNotes ?? []).map((n, ni) => (
                 <div key={`sfn-${ni}`} className="ai-chat-note muted">
                   {n}
@@ -238,7 +240,7 @@ export function AiChat({ ctx, variant }: { ctx: AskContext; variant: "inline" | 
           const followUps =
             chat?.followUps && chat.followUps.length > 0
               ? chat.followUps
-              : hasChoices || viewerAi === "answers_filters"
+              : hasChoices || viewerAi === "answers_filters" || chat?.insights || chat?.insightAdd
                 ? []
                 : buildTemplateFollowUps(ctx.tables, turn.prompt);
           const changedSomething = turn.entries.some((e) => e.result.status === "applied" && !e.undone);
@@ -255,6 +257,7 @@ export function AiChat({ ctx, variant }: { ctx: AskContext; variant: "inline" | 
               {status === "ok" && (
                 <>
                   <div className="ai-chat-bubble ai-chat-bubble--ai">{turn.answer}</div>
+                  {chat?.insights && <AiFindingCards ctx={ctx} turnId={turn.id} turnIndex={i} insights={chat.insights} readOnly={false} />}
                   {changes?.kind === "applied" && (
                     <AiChangeList ctx={ctx} turn={turn} turnIndex={i} offerUndo={i <= cursor && !pendingHere} disabled={running || pendingId !== null} fallbackLabels={changes.labels} />
                   )}
@@ -298,7 +301,7 @@ export function AiChat({ ctx, variant }: { ctx: AskContext; variant: "inline" | 
                       </div>
                     </>
                   )}
-                  {changes?.kind === "none" && applied && <div className="ai-chat-note muted">{AI_CHAT_COPY.noChanges}</div>}
+                  {changes?.kind === "none" && applied && !chat?.insights && <div className="ai-chat-note muted">{AI_CHAT_COPY.noChanges}</div>}
                   {proposal?.status === "partly_applied" && (
                     <>
                       {(proposal.unticked ?? []).map((l, ui) => (
@@ -428,7 +431,7 @@ export function AiChat({ ctx, variant }: { ctx: AskContext; variant: "inline" | 
                   <div className="ai-chat-bubble ai-chat-bubble--ai ai-chat-bubble--error">{chat?.message}</div>
                   {chat?.retryable && (
                     <div className="ai-chat-turn-actions">
-                      <button type="button" className="ghost-sm" disabled={running || pendingId !== null} onClick={() => void runAsk(ctx, turn.prompt)}>
+                      <button type="button" className="ghost-sm" disabled={running || pendingId !== null} onClick={() => void (chat?.mode === "insights" ? runAsk(ctx, turn.prompt, { mode: "insights" }) : runAsk(ctx, turn.prompt))}>
                         {AI_CHAT_COPY.retry}
                       </button>
                     </div>
