@@ -15,7 +15,7 @@
  */
 import { randomUUID } from "node:crypto";
 import type { Express, Request, Response } from "express";
-import { AskRequestSchema, ASK_REQUEST_MAX_BYTES, VIEWER_AI_OFF_CODE, VIEWER_AI_OFF_MESSAGE } from "@kinetica-bi/shared";
+import { AskRequestSchema, ASK_REQUEST_MAX_BYTES, VIEWER_AI_OFF_CODE, VIEWER_AI_OFF_MESSAGE, AI_INSIGHTS_NEEDS_QUERY_CODE, AI_INSIGHTS_NEEDS_QUERY_MESSAGE } from "@kinetica-bi/shared";
 import { requireAuth, type AuthedRequest } from "./auth";
 import { requirePermission } from "./rbac";
 import { PERMISSIONS } from "./lib/permissions";
@@ -93,8 +93,6 @@ export function registerAiRoutes(app: Express): void {
       dashboard.generated_pending === true &&
       listWidgets(dashboard.id).every((w) => String(w.type) === "ai") &&
       body.snapshot.widgets.every((w) => w.type === "ai");
-    // 150: Approve first is read at ask time; the switch affects the next answer only.
-    const propose = !generate && getAiPrefs(username).approveFirst;
     // 152: Viewer AI. Checked on EVERY ask (clarification answers, Retry, chips and follow-ups are asks too). Editors and the
     // creator of their own unkept build are never restricted. Off: refused before admit (no provider call, not counted).
     // 423 on purpose: 403 reads as "no access" and 409 collides with AI_BUSY.
@@ -104,6 +102,13 @@ export function registerAiRoutes(app: Express): void {
       return res.status(423).json({ error: VIEWER_AI_OFF_MESSAGE, code: VIEWER_AI_OFF_CODE, mode: "off" });
     }
     const viewerAi = viewer.restricted ? viewer.mode : undefined;
+    // 155: Find insights is user-chosen (the client sends mode); the server is the real gate. Refused before admit: not counted.
+    const insights = body.mode === "insights";
+    if (insights && config.dataAccess !== "query") return res.status(422).json({ error: AI_INSIGHTS_NEEDS_QUERY_MESSAGE, code: AI_INSIGHTS_NEEDS_QUERY_CODE });
+    if (insights && generate) return res.status(422).json({ error: "Build the dashboard first.", code: "AI_INSIGHTS_NOT_NOW" });
+    // 150: Approve first is read at ask time; the switch affects the next answer only.
+    // 155: an insight run never proposes; Add chart is the approval.
+    const propose = !generate && !insights && getAiPrefs(username).approveFirst;
     if (inflight.has(key)) {
       return res.status(409).json({ error: "An AI answer is already in progress.", code: "AI_BUSY" });
     }
@@ -121,7 +126,7 @@ export function registerAiRoutes(app: Express): void {
       now: Date.now(),
       capPerHour: config.maxAnswersPerUserPerHour,
       capPerDay: config.maxAnswersPerDay,
-      kind: generate ? "generate" : "ask",
+      kind: generate ? "generate" : insights ? "insights" : "ask",
       ...(viewerAi ? { viewerAi } : {}),
     });
     if (!admit.ok) {
@@ -193,6 +198,7 @@ export function registerAiRoutes(app: Express): void {
           dashboard: { id: dashboard.id, title: dashboard.name },
           config,
           generate,
+          insights,
           propose,
           ...(viewerAi ? { viewerAi } : {}),
           signal: ac.signal,

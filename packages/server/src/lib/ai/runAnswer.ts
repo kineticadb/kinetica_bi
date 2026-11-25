@@ -41,6 +41,8 @@ export type RunAnswerInput = {
   config: AiConfig;
   /** 142: server-derived generate mode (pending dashboard, empty of data widgets). Never client-supplied. */
   generate?: boolean;
+  /** 155: client-chosen Find insights run (server-gated on query access in aiRoutes). Never applies ops. */
+  insights?: boolean;
   /** 150: server-derived from the user's approveFirst pref; never client-supplied. Ignored in generate mode. */
   propose?: boolean;
   /** 152: server-derived; set only for users without edit rights. "answers_filters" narrows the offered tools and adds the system note. */
