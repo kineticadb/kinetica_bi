@@ -229,6 +229,11 @@ describe("LayersLegendPanel", () => {
     expect(button2.textContent).toBe("▸");
   });
 
+  it("LEG156-1: the header chevron takes the panel's text colour (not the browser's default button colour, pale in light)", () => {
+    const { getByRole } = render(<LayersLegendPanel {...defaultProps()} collapsed={false} />);
+    expect(getByRole("button").style.color).toBe("inherit");
+  });
+
   it("Test 11 (corner modifier class): corner='bottom-left' applies .layers-legend-panel--bottom-left to root", () => {
     const { container } = render(
       <LayersLegendPanel {...defaultProps()} corner="bottom-left" />
