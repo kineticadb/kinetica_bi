@@ -1,7 +1,7 @@
 // Phase 135: in-memory shadow of the dashboard as the AI edits it this turn. The gateway checks references against
 // it so op N+1 can target what op N created/removed. Never persisted; titles/ids only.
 // Phase 136: also carries rects (placement/layout checks), saved-vs-temp flags (D-06), layer render modes/tables.
-import { AI_CB_COUNT_DEFAULT, AI_DEFAULT_SIZE, aiFilterSourceKey, aiLayerKindWord, aiWidgetColumnRefs, placeWidget, resolveRect, type AiOp, type AiWidgetType, type AskRequest, type GridRect } from "@kinetica-bi/shared";
+import { AI_DEFAULT_SIZE, aiLayerCbSuffix as cbSuffix, aiLayerTrackSuffix as trackSuffix, aiFilterSourceKey, aiLayerKindWord, aiWidgetColumnRefs, placeWidget, resolveRect, type AiOp, type AiWidgetType, type AskRequest, type GridRect } from "@kinetica-bi/shared";
 
 export type ShadowWidget = {
   type: string;
@@ -102,24 +102,9 @@ function layerOpColumnNames(rec: Record<string, unknown>): string[] {
   return [...new Set(out)];
 }
 
-const CB_METHOD_WORDS: Record<string, string> = {
-  quantile: "quantile classes", equal: "equal-interval classes", stddev: "standard-deviation classes", top_values: "top values",
-};
-/** 153: labels name columns, the requested method/count and the theme only - never a computed value. */
-function trackSuffix(t: { xColumn?: string; yColumn?: string; idColumn?: string; orderColumn?: string } | undefined): string {
-  if (!t || !t.xColumn || !t.yColumn || !t.idColumn || !t.orderColumn) return "";
-  return ` (x ${t.xColumn}, y ${t.yColumn}, tracks by ${t.idColumn}, ordered by ${t.orderColumn})`;
-}
 /** 156: a layer by its quoted name when known, else its id. */
 function layerRef(id: number, l: ShadowLayer | undefined): string {
   return l?.title ? `"${l.title}"` : `${id}`;
-}
-
-function cbSuffix(c: { column?: string; method?: string; count?: number; theme?: string } | undefined): string {
-  if (!c?.column) return "";
-  const method = c.method ?? "quantile";
-  const theme = c.theme ? `, theme ${c.theme}` : "";
-  return ` (colour by ${c.column}: ${c.count ?? AI_CB_COUNT_DEFAULT} ${CB_METHOD_WORDS[method] ?? method}${theme})`;
 }
 
 export function shadowRects(s: ShadowState): ({ id: number } & GridRect)[] {

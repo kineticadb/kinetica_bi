@@ -1,5 +1,5 @@
 // 150: future-tense wording of a pending AI proposal (client-side; values stay out of Turn.answer and the audit). Plain text only.
-import { aiLayerKindWord, type AskRequest } from "@kinetica-bi/shared";
+import { aiLayerCbSuffix, aiLayerKindWord, aiLayerTrackSuffix, type AskRequest } from "@kinetica-bi/shared";
 import { buildChipText, type DrillDownDataType } from "../columnTypes";
 import type { SessionBaseline } from "./types";
 
@@ -25,6 +25,8 @@ export type ProposalNames = {
   layers: Record<number, string>;
   views: Record<number, string>;
   tables: Record<number, string>;
+  /** 156: each layer's current kind, so a layer edit can say whether it changes the kind. */
+  layerKinds?: Record<number, { renderMode?: string; spatialMode?: string }>;
 };
 
 /** Names for ids the proposal may mention: the effective snapshot (cursor state) plus baseline table / view names. */
@@ -34,6 +36,8 @@ export function proposalNamesFrom(snapshot: AskRequest["snapshot"], baseline: Se
   for (const [id, n] of Object.entries(baseline.dynamicViewNames ?? {})) names.views[Number(id)] = n;
   for (const w of snapshot?.widgets ?? []) names.widgets[w.id] = { title: w.title, type: w.type };
   for (const l of snapshot?.layers ?? []) if (l.title) names.layers[l.id] = l.title;
+  names.layerKinds = {};
+  for (const l of snapshot?.layers ?? []) names.layerKinds[l.id] = { renderMode: l.renderMode, spatialMode: l.spatialMode };
   for (const v of snapshot?.dynamicViews ?? []) names.views[v.id] = v.name;
   return names;
 }
@@ -123,7 +127,18 @@ export function describeProposal(ops: readonly unknown[], names: ProposalNames):
         const target = isObj(raw.action) && isObj(raw.action.target) ? raw.action.target : null;
         const id = target ? num(target.id) : null;
         if (!target || id === null) return "Will make a change";
-        if (target.kind === "layer") return `Will edit ${lref(id)}`;
+        if (target.kind === "layer") {
+          // 156 UAT: say what changes, in the applied line's words (shadow.ts describeOp), when the kind or colouring changes
+          const cp = isObj(raw.action) && isObj(raw.action.configPatch) ? raw.action.configPatch : {};
+          const rmP = str(cp.renderMode), smP = str(cp.spatialMode);
+          if (!rmP && !smP) return `Will edit ${lref(id)}`;
+          const cur = names.layerKinds?.[id];
+          const rm = rmP ?? cur?.renderMode, sm = smP ?? cur?.spatialMode;
+          const kindWord = aiLayerKindWord(rm, sm);
+          const suffix = `${sm === "track" ? aiLayerTrackSuffix(isObj(cp.track) ? (cp.track as never) : undefined) : ""}${aiLayerCbSuffix(isObj(cp.classBreaks) ? (cp.classBreaks as never) : undefined)}`;
+          if (cur?.renderMode !== undefined && aiLayerKindWord(cur.renderMode, cur.spatialMode) === kindWord) return `Will change ${kindWord} layer ${lref(id)}${suffix}`;
+          return `Will change layer ${lref(id)} to a ${kindWord} layer${suffix}`;
+        }
         return `Will edit ${wref(id)}`;
       }
       case "set_layout": {

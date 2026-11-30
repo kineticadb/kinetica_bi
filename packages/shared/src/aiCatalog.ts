@@ -230,6 +230,22 @@ export function aiLayerKindWord(renderMode: string | undefined, spatialMode: str
   return renderMode ?? "unknown";
 }
 
+const AI_CB_METHOD_WORDS: Record<string, string> = {
+  quantile: "quantile classes", equal: "equal-interval classes", stddev: "standard-deviation classes", top_values: "top values",
+};
+/** 153/156: change-line suffix for a class-break request: column, requested count/method and theme only - never a computed value. */
+export function aiLayerCbSuffix(c: { column?: string; method?: string; count?: number; theme?: string } | undefined): string {
+  if (!c?.column) return "";
+  const method = c.method ?? "quantile";
+  const theme = c.theme ? `, theme ${c.theme}` : "";
+  return ` (colour by ${c.column}: ${c.count ?? AI_CB_COUNT_DEFAULT} ${AI_CB_METHOD_WORDS[method] ?? method}${theme})`;
+}
+/** 153/156: change-line suffix for a track layer's columns (all four or nothing). */
+export function aiLayerTrackSuffix(t: { xColumn?: string; yColumn?: string; idColumn?: string; orderColumn?: string } | undefined): string {
+  if (!t || !t.xColumn || !t.yColumn || !t.idColumn || !t.orderColumn) return "";
+  return ` (x ${t.xColumn}, y ${t.yColumn}, tracks by ${t.idColumn}, ordered by ${t.orderColumn})`;
+}
+
 /** key -> predicate over the effective (renderMode, spatialMode). Keys absent here (opacity, name, visible, ...) always apply. */
 const KEY_APPLIES: Record<string, (rm: string | undefined, sm: string | undefined) => boolean> = {
   colormap: (rm) => rm === "heatmap",
