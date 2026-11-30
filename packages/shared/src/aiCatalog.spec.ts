@@ -4,6 +4,7 @@ import {
   AI_HEATMAP_RAMPS, isAiNumericColumnType, isAiTemporalColumnType, layersOfMap, resolveHeatmapHost, validateAiLayerPatch, validateAiWidgetConfig,
 } from "./aiCatalog";
 import { AI_PALETTE_NAMES } from "./actionAllowList";
+import { aiLayerCbSuffix, aiLayerTrackSuffix } from "./aiCatalog";
 
 const BAR = { metric: "fare_amount", aggregation: "sum", groupByColumn: "vendor_id" };
 
@@ -212,5 +213,20 @@ describe("Phase 153 layer kinds", () => {
     expect(AI_CB_COUNT_MAX).toBe(10);
     expect(AI_CB_THEMES as readonly string[]).toContain(AI_CB_DEFAULT_THEME.numeric);
     expect(AI_CB_THEMES as readonly string[]).toContain(AI_CB_DEFAULT_THEME.categorical);
+  });
+});
+
+describe("AICAT156: layer change-line suffixes shared by server change lines and web proposals", () => {
+  it("AICAT156-1: class-break suffix names column, count, method words and theme; empty without a column", () => {
+    expect(aiLayerCbSuffix({ column: "trip_distance", method: "quantile", count: 4, theme: "YlOrRd" })).toBe(" (colour by trip_distance: 4 quantile classes, theme YlOrRd)");
+    expect(aiLayerCbSuffix({ column: "fare_amount" })).toBe(" (colour by fare_amount: 5 quantile classes)");
+    expect(aiLayerCbSuffix({ column: "payment_type", method: "top_values", count: 3 })).toBe(" (colour by payment_type: 3 top values)");
+    expect(aiLayerCbSuffix(undefined)).toBe("");
+    expect(aiLayerCbSuffix({})).toBe("");
+  });
+  it("AICAT156-2: track suffix needs all four columns", () => {
+    expect(aiLayerTrackSuffix({ xColumn: "X", yColumn: "Y", idColumn: "TRACKID", orderColumn: "TIMESTAMP" })).toBe(" (x X, y Y, tracks by TRACKID, ordered by TIMESTAMP)");
+    expect(aiLayerTrackSuffix({ xColumn: "X", yColumn: "Y" })).toBe("");
+    expect(aiLayerTrackSuffix(undefined)).toBe("");
   });
 });

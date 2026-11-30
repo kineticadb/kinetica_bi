@@ -104,3 +104,21 @@ describe("describeProposal", () => {
     ]);
   });
 });
+
+describe("PROP156: a layer edit proposal says what will change (156 UAT note)", () => {
+  const n: ProposalNames = { ...names, layers: { 58: "Pickup Points", 57: "Aircraft Tracks" }, layerKinds: { 58: { renderMode: "raster", spatialMode: "latlon" }, 57: { renderMode: "classbreak", spatialMode: "track" } } };
+  const patch = (id: number, configPatch: Record<string, unknown>) => ({ op: "patch", action: { target: { kind: "layer", id }, configPatch } });
+  it("PROP156-1: a kind change reads like the applied line, with Will change", () => {
+    expect(describeProposal([patch(58, { renderMode: "classbreak", classBreaks: { column: "trip_distance", method: "quantile", count: 4, theme: "YlOrRd" } })], n))
+      .toEqual(['Will change layer "Pickup Points" to a class-break layer (colour by trip_distance: 4 quantile classes, theme YlOrRd)']);
+  });
+  it("PROP156-2: same kind is a restyle; a style-only patch stays Will edit", () => {
+    expect(describeProposal([patch(57, { renderMode: "classbreak", classBreaks: { column: "alt", count: 5, theme: "Spectral" } })], n))
+      .toEqual(['Will change track class-break layer "Aircraft Tracks" (colour by alt: 5 quantile classes, theme Spectral)']);
+    expect(describeProposal([patch(58, { colour: "#f59e0b" })], n)).toEqual(['Will edit "Pickup Points"']);
+  });
+  it("PROP156-3: unknown current kind still says the target kind", () => {
+    expect(describeProposal([patch(58, { renderMode: "classbreak", classBreaks: { column: "fare_amount" } })], { ...n, layerKinds: {} }))
+      .toEqual(['Will change layer "Pickup Points" to a class-break layer (colour by fare_amount: 5 quantile classes)']);
+  });
+});
