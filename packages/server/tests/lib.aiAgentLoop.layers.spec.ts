@@ -79,3 +79,34 @@ describe("layer repair in one answer (153)", () => {
     expect(r.outcome).toBe("capped");
   });
 });
+
+// 156 UAT D3: a refused widget add retried under a new tempId must not leave a stale "Couldn't do" line.
+describe("widget repair in one answer (156 D3)", () => {
+  const bar = (id: string, tempId: number, metric: string, title = "Fares") =>
+    call(id, "add_widget", { tempId, type: "bar", title, tableId: 7, metric, aggregation: "sum", groupBy: "fare_amount" });
+  const map = (id: string, tempId: number, withTable: boolean) =>
+    call(id, "add_widget", { tempId, type: "map", title: "Pickups map", ...(withTable ? { tableId: 7 } : {}) });
+
+  it("LOOP156-1: a bar refused then added under a new tempId leaves nothing in skipped", async () => {
+    const s = setup([turn(bar("a", -1, "fare_amt")), turn(bar("b", -2, "fare_amount")), final("done")]);
+    const r = await run(s);
+    expect(r.rejected).toHaveLength(1);
+    expect(r.ops.filter((o) => o.op === "add_widget")).toHaveLength(1);
+    expect(r.skipped).toEqual([]);
+  });
+
+  it("LOOP156-2: a map refused with a table then added without one leaves nothing in skipped", async () => {
+    const s = setup([turn(map("a", -1, true)), turn(map("b", -2, false)), final("done")]);
+    const r = await run(s);
+    expect(r.rejected).toHaveLength(1);
+    expect(r.ops.filter((o) => o.op === "add_widget")).toHaveLength(1);
+    expect(r.skipped).toEqual([]);
+  });
+
+  it("LOOP156-3: a different widget (other title) does not clear the refusal", async () => {
+    const s = setup([turn(bar("a", -1, "fare_amt")), turn(bar("b", -2, "fare_amount", "Other")), final("done")]);
+    const r = await run(s);
+    expect(r.skipped).toHaveLength(1);
+    expect(r.skipped[0].label).toContain("Fares");
+  });
+});
