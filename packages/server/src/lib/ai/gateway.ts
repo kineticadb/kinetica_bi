@@ -74,9 +74,12 @@ export type GatewayDeps = {
 
 type FailExtras = { refKey?: string; slot?: string; label?: string; clarification?: AiClarification; repairKey?: string };
 const fail = (stage: GatewayStage, reasons: string[], x: FailExtras = {}): GatewayResult => ({ ok: false, stage, reasons, ...x });
-/** 153: an add the model may retry under a new tempId; an accepted op with the same key clears the earlier refusal. */
+/** 153: an add the model may retry under a new tempId; an accepted op with the same key clears the earlier refusal.
+ *  156 UAT D3: widget adds too, keyed by type + title (a fixed retry keeps both; another widget does not clear it). */
 export function opRepairKey(op: AiOp): string | undefined {
-  return op.op === "add_layer" ? `add_layer:${op.tableId}:${op.renderMode}:${op.spatialMode}` : undefined;
+  if (op.op === "add_layer") return `add_layer:${op.tableId}:${op.renderMode}:${op.spatialMode}`;
+  if (op.op === "add_widget") return `add_widget:${op.type}:${op.title}`;
+  return undefined;
 }
 const isRec = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
