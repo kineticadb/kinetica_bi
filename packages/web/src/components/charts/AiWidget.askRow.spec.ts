@@ -27,6 +27,11 @@ describe("AI ask row in a narrow tile (156 D4)", () => {
     expect(rule(".ai-chat-input > button")).toMatch(/white-space:\s*nowrap/);
   });
 
+  it("AIW156-5: every ask box keeps its placeholder on one line with an ellipsis (not only the small tile)", () => {
+    expect(rule(".ai-chat-textarea::placeholder")).toMatch(/white-space:\s*nowrap/);
+    expect(rule(".ai-chat-textarea::placeholder")).toMatch(/text-overflow:\s*ellipsis/);
+  });
+
   it("AIW156-4: the small tile's one-line bar does not wrap", () => {
     expect(rule(".ai-tile-bar .ai-chat-input")).toMatch(/flex-wrap:\s*nowrap/);
   });
