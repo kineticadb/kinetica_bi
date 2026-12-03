@@ -147,16 +147,20 @@
   display: flex;
   flex-direction: row;
   align-items: flex-end;
+  flex-wrap: wrap; /* 156 D4: in a narrow tile the buttons drop below the textarea instead of squeezing it */
+  justify-content: flex-end;
   gap: var(--space-2);
   padding: var(--space-2);
   border-top: 1px solid var(--border);
 }
 
+.ai-chat-input > button { white-space: nowrap; } /* 156 D4: "Find insights" stays on one line */
+
 /* 155 UAT: a disabled Find insights (schema mode, running) must look disabled; mirrors .ai-chat-choices. */
 .ai-chat-input .ghost-sm:disabled { opacity: 0.5; cursor: default; }
 
 .ai-chat-textarea {
-  flex: 1;
+  flex: 1 1 10rem; /* 156 D4: below 10rem the row wraps rather than shrinking the textarea further */
   min-width: 0; /* 137-12 UAT: let it shrink so Send stays inside a narrow tile */
   resize: none;
   min-height: 0;
@@ -170,8 +174,8 @@
 .ai-widget--small { gap: var(--space-1); padding: var(--space-1); }
 .ai-widget-notice { padding: var(--space-3); font-size: var(--text-sm); }
 .ai-tile-bar { display: flex; align-items: center; gap: var(--space-1); }
-.ai-tile-bar .ai-chat-input { align-items: center; }
-.ai-tile-bar .ai-chat-textarea::placeholder { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ai-tile-bar .ai-chat-input { align-items: center; flex-wrap: nowrap; } /* 156 D4: the small tile keeps its one-line bar */
+.ai-chat-textarea::placeholder { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } /* 156 D4: every ask box, not only the small tile */
 .ai-tile-bar .ai-chat-input { flex: 1; min-width: 0; padding: 0; border-top: none; }
 .ai-tile-last { font-size: var(--text-xs); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* 137-12 UAT: two classes so this beats global.css .modal-overlay { place-items: center } (same specificity, later in the cascade). */
