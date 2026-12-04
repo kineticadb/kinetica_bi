@@ -251,3 +251,20 @@ describe("shadow state (phase 153 layer kinds)", () => {
     expect(describeIntent(add("heatmap", "latlon", "Pickups"), s)).toBe('Add heatmap layer "Pickups"');
   });
 });
+
+describe("shadow filter labels (157)", () => {
+  it("SHD-NAME-1: filter labels name the table or view, id only when unknown", () => {
+    const s = createShadow(snap);
+    const af = (id: number, kind = "table") => ({ op: "apply_filter", source: { kind, id }, filters: [{ column: "x", operator: "eq", value: 1 }] }) as AiOp;
+    const cf = (column?: string) => ({ op: "clear_filter", source: { kind: "table", id: 7 }, ...(column ? { column } : {}) }) as AiOp;
+    expect(describeOp(af(7), s)).toBe("Filtered table 7 on x");
+    s.tableNames.set(7, "trips");
+    expect(describeOp(af(7), s)).toBe("Filtered trips on x");
+    expect(describeOp(cf(), s)).toBe("Cleared the filters on trips");
+    expect(describeOp(cf("x"), s)).toBe("Cleared the x filter on trips");
+    expect(describeOp(af(90, "dynamicView"), s)).toBe('Filtered dynamic view "dv" on x');
+    expect(describeOp(af(91, "dynamicView"), s)).toBe("Filtered dynamic view 91 on x");
+    expect(describeIntent(af(7), s)).toBe("Filter trips on x");
+    expect(describeIntent(cf(), s)).toBe("Clear the filters on trips");
+  });
+});

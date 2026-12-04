@@ -40,7 +40,7 @@ describe("gateway: filters (138)", () => {
     expect(r.ok).toBe(true);
     if (r.ok && r.op.op === "apply_filter") {
       expect(r.op.filters[0]).toMatchObject({ value: "Credit", dataType: "string" });
-      expect(r.label).toBe("Filtered table 5 on payment_type");
+      expect(r.label).toBe("Filtered trips on payment_type");
     }
   });
 
@@ -157,6 +157,19 @@ describe("gateway: filters (138)", () => {
     const bad = await run(mk(), apply("fare_amount", "SECRETVAL_77"));
     expect(bad.ok).toBe(false);
     expect(JSON.stringify(bad)).not.toContain("SECRETVAL_77");
+  });
+
+  it("GWF-13: clear labels name the table", async () => {
+    const d = mk({}, snap(tf(["payment_type", "vendor_id"])));
+    expect(await run(d, { op: "clear_filter", source: T(), column: "vendor_id" })).toMatchObject({ ok: true, label: "Cleared the vendor_id filter on trips" });
+    expect(await run(d, { op: "clear_filter", source: T() })).toMatchObject({ ok: true, label: "Cleared the filters on trips" });
+  });
+
+  it("GWF-14: a dynamic view filter label uses the view's name", async () => {
+    const s = snap([], [{ id: 90, name: "Late trips" }]);
+    const info = vi.fn((_id: number) => ({ name: "Late trips", columns: [{ name: "payment_type", type: "string" }] as { name: string; type?: string }[] | null }));
+    const r = await run(mk({ dynamicViewInfo: info }, s), apply("payment_type", "x", { kind: "dynamicView", id: 90 }));
+    expect(r).toMatchObject({ ok: true, label: 'Filtered dynamic view "Late trips" on payment_type' });
   });
 
   it("GWF-12: permission checked first, no probing", async () => {
