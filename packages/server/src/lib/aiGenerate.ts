@@ -28,7 +28,7 @@ export function findPendingForUser(username: string): { id: number; name: string
 
 /**
  * `tableIds` (Phase 143) links several tables; `assistant: false` (Phase 143, a Claude Desktop build) skips the AI
- * Assistant widget. Generate passes one tableId and gets the assistant.
+ * Assistant widget. Generate passes 1-4 tableIds (Phase 154) and gets the assistant.
  */
 export function createGeneratedDashboard(input: {
   username: string;
