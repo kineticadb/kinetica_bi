@@ -3,7 +3,7 @@ import { useAiSessionStore, setAiDvSink, setAiFilterSink, selectHasUnsavedAiChan
 import { useWidgetActionStore } from "./widgetActionStore";
 import { AI_SOURCE_ID, AI_KEPT_VIEW_TOGGLES_SOURCE_ID, EMPTY_DERIVED } from "../lib/aiSession/constants";
 import { AI_CHAT_COPY, keepConfirmBody } from "../lib/aiSession/chatText";
-import { baselineFixture, addWidgetOp, setTitleOp, removeWidgetOp } from "../test/aiSessionHarness";
+import { baselineFixture, addWidgetOp, setTitleOp, removeWidgetOp, applyFilterRaw } from "../test/aiSessionHarness";
 
 const st = () => useAiSessionStore.getState();
 const wa = () => useWidgetActionStore.getState();
@@ -34,6 +34,16 @@ describe("aiSessionStore completeKeep (141)", () => {
     expect([a.prompt, a.answer, b.prompt, b.answer]).toEqual(["p1", "a1", "p2", "a2"]);
     expect(n.text).toBe("Changes saved.");
     expect(st().derived).toBe(EMPTY_DERIVED);
+  });
+
+  it("KSTORE-NOTE-1: a kept transcript omits the note of a filter undone before Keep", () => {
+    const { turnId } = st().applyTurn({ prompt: "p", answer: "a", ops: [applyFilterRaw({ kind: "table", id: 5 }, "vendor_id", "x")] }, base);
+    st().appendFilterNotes(turnId, ["Filtered trips to vendor = 'x' (1 widget).", "Other note"], undefined, [0, null]);
+    st().setEntriesUndone([{ turnId, entryIndex: 0 }], true, base);
+    st().completeKeep();
+    const saved = st().savedTurns.find((i) => i.kind === "turn") as { chat?: { filterNotes?: string[] } } | undefined;
+    expect(saved?.chat?.filterNotes).toEqual(["Other note"]);
+    expect("filterNoteEntries" in (saved!.chat as object)).toBe(false);
   });
 
   it("KSTORE-2: only turns up to the cursor are archived", () => {

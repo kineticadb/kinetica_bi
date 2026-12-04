@@ -22,7 +22,7 @@ vi.mock("../../api/client", async (importOriginal) => ({
 import type { AskContext } from "../../lib/aiSession/askRunner";
 import { useAiSessionStore } from "../../store/aiSessionStore";
 import { __resetAiPrefsForTest } from "../../lib/aiSession/aiPrefs";
-import { baselineFixture, addWidgetOp, mapWidget, recordsWidget, savedLayer } from "../../test/aiSessionHarness";
+import { baselineFixture, addWidgetOp, mapWidget, recordsWidget, savedLayer, applyFilterRaw } from "../../test/aiSessionHarness";
 import { AiChat } from "./AiChat";
 
 const spec = { baseTableId: 5, groupBy: [{ column: "payment_type" }], aggregates: [{ fn: "count", as: "trips" }] };
@@ -191,5 +191,20 @@ describe("AiChat per-line undo", () => {
     expect(screen.getByText(/^Can't be redone now:/)).toBeTruthy();
     expect(li("Add A").classList.contains("ai-chat-change--undone")).toBe(true);
     expect(st().turns).toBe(before);
+  });
+
+  it("UNDOUI-9: undoing a filter line hides its note; Redo shows it again; untied notes stay", async () => {
+    turn([applyFilterRaw({ kind: "table", id: 5 }, "vendor_id", "x")], ["Filtered trips on vendor"]);
+    const turnId = st().turns[0].id;
+    act(() => st().appendFilterNotes(turnId, ["Filtered trips to vendor = 'x' (1 widget).", "Other filters still on: zone."], undefined, [0, null]));
+    render(<AiChat ctx={ctx} variant="inline" />);
+    expect(screen.getByText("Filtered trips to vendor = 'x' (1 widget).")).toBeTruthy();
+    expect(screen.getByText("Other filters still on: zone.")).toBeTruthy();
+    await userEvent.click(within(li("Filtered trips on vendor")).getByRole("button", { name: /^Undo/ }));
+    expect(within(li("Filtered trips on vendor")).getByText("Undone")).toBeTruthy();
+    expect(screen.queryByText("Filtered trips to vendor = 'x' (1 widget).")).toBeNull();
+    expect(screen.getByText("Other filters still on: zone.")).toBeTruthy();
+    await userEvent.click(within(li("Filtered trips on vendor")).getByRole("button", { name: /^Redo/ }));
+    expect(screen.getByText("Filtered trips to vendor = 'x' (1 widget).")).toBeTruthy();
   });
 });
