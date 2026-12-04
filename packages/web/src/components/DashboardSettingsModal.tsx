@@ -62,45 +62,47 @@ export const DashboardSettingsModal = ({
           <button className="ghost-sm" onClick={onClose}>Close</button>
         </div>
         <div className="modal-body">
-          <div className="ds-field">
-            <span className="ds-field-label">Filter display</span>
-            <div className="radiogroup--buttons">
-              <button
-                type="button"
-                className={`radiogroup-button${mode === "topbar" ? " radiogroup-button--selected" : ""}`}
-                disabled={saving}
-                onClick={() => handleSelect("topbar")}
-              >
-                Top bar
-              </button>
-              <button
-                type="button"
-                className={`radiogroup-button${mode === "panel" ? " radiogroup-button--selected" : ""}`}
-                disabled={saving}
-                onClick={() => handleSelect("panel")}
-              >
-                Right panel
-              </button>
-            </div>
-          </div>
-          {onViewerAiChange && (
+          <div className="config-panel">
             <div className="ds-field">
-              <span className="ds-field-label">Viewer AI</span>
+              <span className="ds-field-label">Filter display</span>
               <div className="radiogroup--buttons">
-                {VIEWER_AI_MODES.map((m) => (
-                  <button
-                    key={m}
-                    type="button"
-                    className={`radiogroup-button${currentViewerAi === m ? " radiogroup-button--selected" : ""}`}
-                    disabled={saving}
-                    onClick={() => handleViewerAi(m)}
-                  >
-                    {VIEWER_AI_LABEL[m]}
-                  </button>
-                ))}
+                <button
+                  type="button"
+                  className={`radiogroup-button${mode === "topbar" ? " radiogroup-button--selected" : ""}`}
+                  disabled={saving}
+                  onClick={() => handleSelect("topbar")}
+                >
+                  Top bar
+                </button>
+                <button
+                  type="button"
+                  className={`radiogroup-button${mode === "panel" ? " radiogroup-button--selected" : ""}`}
+                  disabled={saving}
+                  onClick={() => handleSelect("panel")}
+                >
+                  Right panel
+                </button>
               </div>
             </div>
-          )}
+            {onViewerAiChange && (
+              <div className="ds-field">
+                <span className="ds-field-label">Viewer AI</span>
+                <div className="radiogroup--buttons">
+                  {VIEWER_AI_MODES.map((m) => (
+                    <button
+                      key={m}
+                      type="button"
+                      className={`radiogroup-button${currentViewerAi === m ? " radiogroup-button--selected" : ""}`}
+                      disabled={saving}
+                      onClick={() => handleViewerAi(m)}
+                    >
+                      {VIEWER_AI_LABEL[m]}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
         </div>
       </div>
     </div>

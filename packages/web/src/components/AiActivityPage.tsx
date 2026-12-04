@@ -42,6 +42,8 @@ const OUTCOME_LABEL: Record<string, string> = {
   not_decided: "Not decided",
   viewer_ai_off: "Viewer AI off",
 };
+/** 157: readable outcome details; unknown codes show raw. */
+const OUTCOME_DETAIL_LABEL: Record<string, string> = { viewer_ai_off: "Viewer AI is off for this dashboard" };
 export const AI_ACTIVITY_COPY = {
   title: "AI activity",
   note: "Query results are never logged.",
@@ -297,7 +299,7 @@ function Detail({ d, onClose }: { d: AiAuditDetailDto; onClose: () => void }) {
           <dt>Allow-list version</dt>
           <dd>{orDash(d.allowListVersion)}</dd>
           <dt>Outcome detail</dt>
-          <dd>{orDash(d.outcomeDetail)}</dd>
+          <dd>{d.outcomeDetail ? (OUTCOME_DETAIL_LABEL[d.outcomeDetail] ?? d.outcomeDetail) : orDash(d.outcomeDetail)}</dd>
           {/* 152: only users without edit rights have it */}
           {d.viewerAi && isViewerAiMode(d.viewerAi) ? (
             <>
