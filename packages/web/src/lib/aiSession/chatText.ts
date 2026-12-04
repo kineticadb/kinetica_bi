@@ -30,6 +30,7 @@ export const AI_CHAT_COPY = {
   discardTitle: "Discard all AI changes?",
   discardBody: "This removes every change the AI made and clears the conversation.",
   lockedSuffix: "Editing is locked until they are kept or discarded.",
+  lockedSuffixViewer: "They are cleared when you reload or discard them.",
   askPlaceholder: "Ask a question about this dashboard",
   retry: "Retry",
   noChanges: "No changes were made to the dashboard.",

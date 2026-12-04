@@ -97,7 +97,7 @@ export function AiChangeBar({
             .
           </>
         )}{" "}
-        {AI_CHAT_COPY.lockedSuffix}
+        {canKeep ? AI_CHAT_COPY.lockedSuffix : AI_CHAT_COPY.lockedSuffixViewer}
       </span>
       {!canKeep && <span className="muted">{AI_CHAT_COPY.keepEditorsOnly}</span>}
       {keepBlocked === "conflict" && <span className="muted">{AI_CHAT_COPY.keepBlockedConflict}</span>}
