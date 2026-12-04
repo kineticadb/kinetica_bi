@@ -132,7 +132,7 @@ export function AiAskBox({ ctx, insights = true }: { ctx: AskContext; insights?:
           type="button"
           className="ghost-sm"
           disabled={running || pending || dataAccess !== "query"}
-          title={dataAccess === "schema" ? INSIGHT_COPY.needsQuery : undefined}
+          title={dataAccess === "schema" ? INSIGHT_COPY.needsQuery : dataAccess === null ? INSIGHT_COPY.loading : undefined}
           onClick={findInsights}
         >
           {INSIGHT_COPY.button}

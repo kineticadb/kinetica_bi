@@ -40,6 +40,7 @@ export const AI_CHAT_COPY = {
 export const INSIGHT_COPY = {
   button: "Find insights",
   needsQuery: AI_INSIGHTS_NEEDS_QUERY_MESSAGE,
+  loading: "Checking whether the AI can read data...",
   afNote: AI_INSIGHTS_AF_NOTE,
   addChart: "Add chart",
   adding: "Adding…",
