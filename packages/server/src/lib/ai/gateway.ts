@@ -676,6 +676,11 @@ export async function checkAiCandidate(deps: GatewayDeps, candidate: unknown): P
         return f("cap", [`the ${srcWord(src)} already has ${have.size} filters (limit ${AI_FILTER_CAP_PER_TABLE}); clear some first`]);
       }
     }
+    // 157: learn the filter source table's name so the label reads "Filtered trips", not "table 5" (cache hit after the apply path's describe).
+    if (op.source?.kind === "table" && !shadow.tableNames.has(op.source.id)) {
+      const nd = await deps.liveSchema.describe(op.source.id);
+      if (nd.ok) shadow.tableNames.set(op.source.id, nd.table.name);
+    }
     const label = describeOp(op, shadow);
     applyOpToShadow(shadow, op);
     return { ok: true, op, label };

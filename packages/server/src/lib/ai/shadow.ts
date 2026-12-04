@@ -26,6 +26,8 @@ export type ShadowState = {
   usedTempIds: Set<number>;
   /** 138: filtered column names per source key ("table:5"); seeded from the snapshot, updated by filter ops. */
   filterCols: Map<string, Set<string>>;
+  /** 157: table names learned this answer (from the live schema); filter labels use them, else "table N". */
+  tableNames: Map<number, string>;
 };
 
 function groupCount(b: { groupByColumns?: unknown; groupByColumn?: unknown } | undefined): number {
@@ -35,7 +37,7 @@ function groupCount(b: { groupByColumns?: unknown; groupByColumn?: unknown } | u
 }
 
 export function createShadow(snapshot: AskRequest["snapshot"]): ShadowState {
-  const s: ShadowState = { widgets: new Map(), layers: new Map(), dynamicViews: new Set(), dvInfo: new Map(), usedTempIds: new Set(), filterCols: new Map() };
+  const s: ShadowState = { widgets: new Map(), layers: new Map(), dynamicViews: new Set(), dvInfo: new Map(), usedTempIds: new Set(), filterCols: new Map(), tableNames: new Map() };
   let savedIndex = 0;
   snapshot.widgets.forEach((w, i) => {
     const saved = w.id > 0;
@@ -307,12 +309,12 @@ export function describeOp(op: AiOp, s: ShadowState): string {
       return parts.length ? `${base}; ${parts.join("; ")}` : base;
     }
     case "apply_filter":
-      return `Filtered ${filterSrc(op.source)} on ${op.filters.map((f) => f.column).join(", ")}`;
+      return `Filtered ${filterSrc(op.source, s)} on ${op.filters.map((f) => f.column).join(", ")}`;
     case "clear_filter":
       if (op.source === undefined) return "Cleared all filters";
       return op.column === undefined
-        ? `Cleared the filters on ${filterSrc(op.source)}`
-        : `Cleared the ${op.column} filter on ${filterSrc(op.source)}`;
+        ? `Cleared the filters on ${filterSrc(op.source, s)}`
+        : `Cleared the ${op.column} filter on ${filterSrc(op.source, s)}`;
     case "set_layout":
       return `Rearranged ${op.items.length} widgets`;
     case "change_widget_type": {
@@ -332,7 +334,11 @@ const dvName = (id: number, s: ShadowState): string => {
   return n ? `"${n}"` : String(id);
 };
 
-const filterSrc = (s: { kind: string; id: number }) => (s.kind === "table" ? `table ${s.id}` : `dynamic view ${s.id}`);
+const filterSrc = (src: { kind: string; id: number }, s: ShadowState): string => {
+  if (src.kind === "table") return s.tableNames.get(src.id) ?? `table ${src.id}`;
+  const n = s.dvInfo.get(src.id)?.name;
+  return n ? `dynamic view "${n}"` : `dynamic view ${src.id}`;
+};
 
 /** Label for a SKIPPED op (change log): what the model tried. Titles and ids only. */
 export function describeIntent(op: AiOp, s: ShadowState): string {
@@ -361,12 +367,12 @@ export function describeIntent(op: AiOp, s: ShadowState): string {
     case "remove_dynamic_view":
       return `Remove dynamic view ${dvName(op.id, s)}`;
     case "apply_filter":
-      return `Filter ${filterSrc(op.source)} on ${op.filters.map((f) => f.column).join(", ")}`;
+      return `Filter ${filterSrc(op.source, s)} on ${op.filters.map((f) => f.column).join(", ")}`;
     case "clear_filter":
       if (op.source === undefined) return "Clear all filters";
       return op.column === undefined
-        ? `Clear the filters on ${filterSrc(op.source)}`
-        : `Clear the ${op.column} filter on ${filterSrc(op.source)}`;
+        ? `Clear the filters on ${filterSrc(op.source, s)}`
+        : `Clear the ${op.column} filter on ${filterSrc(op.source, s)}`;
     case "set_layout":
       return "Rearrange widgets";
     case "change_widget_type":
