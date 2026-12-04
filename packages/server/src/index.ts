@@ -163,6 +163,9 @@ import { canViewDashboard, listDashboardGrants, addDashboardGrant, removeDashboa
 import { registerExportRoutes } from "./exportRoutes";
 import { registerAiRoutes } from "./aiRoutes";
 import { registerAiAuditRoutes } from "./aiAuditRoutes";
+import { registerAiFeedbackRoutes } from "./aiFeedbackRoutes";
+import { registerAiProposalRoutes } from "./aiProposalRoutes";
+import { registerAiInsightRoutes } from "./aiInsightRoutes";
 import { registerAiDvRoutes } from "./aiDvRoutes";
 import { registerAiKeepRoutes } from "./aiKeepRoutes";
 import { registerMcpRoutes, registerMcpTokenLoginRoute } from "./mcpRoutes";
@@ -174,7 +177,7 @@ import DOMPurify from "dompurify";
 import { sanitizeCssPostcss } from "./lib/brandCssSanitizer";
 // v2.0 Phase 141 (D-17/D-07): own-write attribution + list read-baseline stamps.
 import { stampWrite, stampRead } from "./lib/dashboardVersion";
-import { DASHBOARD_VERSION_HEADER, DASHBOARD_VERSION_READ_HEADER } from "@kinetica-bi/shared";
+import { DASHBOARD_VERSION_HEADER, DASHBOARD_VERSION_READ_HEADER, isViewerAiMode } from "@kinetica-bi/shared";
 
 export const createApp = async (): Promise<express.Express> => {
   const app = express();
@@ -926,9 +929,12 @@ export const createApp = async (): Promise<express.Express> => {
   app.patch("/api/dashboards/:id", ...requirePermission(PERMISSIONS.DASHBOARDS_EDIT), (req, res) => {
     const id = Number(req.params.id);
     if (denyHiddenDashboard(req, res, id)) return;
-    const body = req.body as { filter_display_mode?: unknown };
+    const body = req.body as { filter_display_mode?: unknown; viewer_ai?: unknown };
     if ("filter_display_mode" in body && body.filter_display_mode !== "topbar" && body.filter_display_mode !== "panel") {
       return res.status(400).json({ error: "filter_display_mode must be 'topbar' or 'panel'." });
+    }
+    if ("viewer_ai" in body && !isViewerAiMode(body.viewer_ai)) {
+      return res.status(400).json({ error: "viewer_ai must be 'off', 'answers_filters' or 'session_only'." });
     }
     const updated = stampWrite(res, id, () => updateDashboard(id, req.body));
     if (!updated) return res.status(404).json({ error: "Dashboard not found." });
@@ -1362,6 +1368,10 @@ export const createApp = async (): Promise<express.Express> => {
   // v2.0 Phase 135: AI routes (POST /api/ai/ask requires ai:use; GET /api/ai/config requireAuth).
   registerAiRoutes(app);
   registerAiAuditRoutes(app);
+  registerAiFeedbackRoutes(app);
+  registerAiProposalRoutes(app);
+  // v2.2 Phase 155: Find insights - Add chart
+  registerAiInsightRoutes(app);
   // v2.0 Phase 139: ad-hoc AI dynamic views (materialize/drop/list); session-only, registry-backed.
   registerAiDvRoutes(app, { requireConfig, wrap: asyncHandler, ttlMinutes: DEFAULT_VIEW_TTL_MINUTES, viewColumnsCache });
   // v2.0 Phase 141: Keep (persist the AI session's folded change set); the server is the authority.

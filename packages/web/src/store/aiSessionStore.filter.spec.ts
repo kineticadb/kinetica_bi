@@ -61,6 +61,15 @@ describe("aiSessionStore filter ops (138)", () => {
     expect(st().turns[0].chat!.filterNotes).toEqual(["a", "b"]);
   });
 
+  it("LOCKF-NOTE-1: appendFilterNotes aligns filterNoteEntries; a turn never given indexes has no key", () => {
+    const { turnId } = st().applyTurn({ prompt: "x", ops: [applyFilterRaw(T5, "payment_type")] }, baselineFixture());
+    st().appendFilterNotes(turnId, ["a"]);
+    expect("filterNoteEntries" in st().turns[0].chat!).toBe(false);
+    st().appendFilterNotes(turnId, ["b", "c"], undefined, [0, null]);
+    expect(st().turns[0].chat!.filterNotes).toEqual(["a", "b", "c"]);
+    expect(st().turns[0].chat!.filterNoteEntries).toEqual([null, 0, null]);
+  });
+
   it("LOCKF-4b: appendFilterNotes keeps existing chat fields", () => {
     const { turnId } = st().applyTurn(
       { prompt: "x", ops: [], chat: { status: "ok", followUps: ["f"] } },

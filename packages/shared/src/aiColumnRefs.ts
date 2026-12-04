@@ -45,12 +45,32 @@ export function aiWidgetColumnRefs(cfg: Readonly<Record<string, unknown>>): stri
   return dedupe(out);
 }
 
-export function aiLayerColumnRefs(cfg: Readonly<Record<string, unknown>>): string[] {
-  const out: string[] = [];
-  for (const k of ["latColumn", "lonColumn", "wktColumn", "wkbColumn", "valueColumn"]) {
-    const v = cfg[k];
-    if (typeof v === "string" && v.trim() !== "") out.push(v.trim());
+function parseTop(v: unknown): Record<string, unknown> | undefined {
+  if (typeof v === "string") {
+    try {
+      const o: unknown = JSON.parse(v);
+      return typeof o === "object" && o !== null && !Array.isArray(o) ? (o as Record<string, unknown>) : undefined;
+    } catch {
+      return undefined;
+    }
   }
+  return typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : undefined;
+}
+
+export function aiLayerColumnRefs(
+  cfg: Readonly<Record<string, unknown>>,
+  top?: { cb_config?: unknown; track_config?: unknown },
+): string[] {
+  const out: string[] = [];
+  const add = (v: unknown) => {
+    if (typeof v === "string" && v.trim() !== "") out.push(v.trim());
+  };
+  for (const k of ["latColumn", "lonColumn", "wktColumn", "wkbColumn", "valueColumn"]) add(cfg[k]);
+  // 153: top-level cb_config/track_config (never layer.config.*); names only - breaks/values are never read.
+  const cb = parseTop(top?.cb_config);
+  if (cb) add(cb.attr);
+  const tr = parseTop(top?.track_config);
+  if (tr) for (const k of ["xCol", "yCol", "trackIdAttr", "trackOrderAttr"]) add(tr[k]);
   return dedupe(out);
 }
 

@@ -1,7 +1,7 @@
 // Phase 136 flat typed mutate tools: each emits a raw AiOp candidate; the gateway validates it.
 // No tool accepts free-form config, SQL, hex colours or a layout for a new widget: vocabularies are enums.
 import { z } from "zod/v4";
-import { AI_KPI_FORMATS, AI_TEXT_MAX_CHARS, AI_WIDGET_CONFIG, AI_WIDGET_TYPES, AI_PALETTE_NAMES, AI_HEATMAP_RAMPS, AI_CHART_SWAP_TYPES, CHART_AGGREGATIONS, AI_DV_AGG_FNS, AI_DV_BUCKETS } from "@kinetica-bi/shared";
+import { AI_KPI_FORMATS, AI_TEXT_MAX_CHARS, AI_WIDGET_CONFIG, AI_WIDGET_TYPES, AI_PALETTE_NAMES, AI_HEATMAP_RAMPS, AI_CHART_SWAP_TYPES, CHART_AGGREGATIONS, AI_DV_AGG_FNS, AI_DV_BUCKETS, AI_POINT_SHAPES, AI_CB_METHODS, AI_CB_THEMES, AI_CB_COUNT_MAX } from "@kinetica-bi/shared";
 import type { MutateTool } from "./types";
 
 const PALETTE = AI_PALETTE_NAMES.join(", ");
@@ -237,6 +237,164 @@ const editHeatmapLayer: MutateTool = {
     return { op: "patch", action: { target: { kind: "layer", id: a.id }, configPatch } };
   },
 };
+// 153: per-kind layer tools (AILAYER-V22-01..03). Tool name = destination kind; an edit tool turns a layer of another kind into its kind. No break values, no hex: enums only.
+const str128 = () => z.string().max(128).optional();
+const layerBaseArgs = {
+  tempId: z.number().int().negative(),
+  tableId: z.number().int().positive().optional(),
+  dynamicViewId: z.number().int().optional(),
+  mapWidgetId: z.number().int().optional(),
+  name: z.string().max(100).optional(),
+};
+const spatialModeReq = z.enum(["latlon", "wkt", "wkb"]);
+const spatialArgs = { latColumn: str128(), lonColumn: str128(), wktColumn: str128(), wkbColumn: str128() };
+const pointStyleArgs = {
+  pointSize: z.number().int().min(1).max(20).optional(),
+  pointShape: z.enum(AI_POINT_SHAPES).optional(),
+  opacity: z.number().min(0).max(1).optional(),
+};
+const cbArgs = {
+  method: z.enum(AI_CB_METHODS).optional(),
+  classes: z.number().int().min(2).max(AI_CB_COUNT_MAX).optional(),
+  theme: z.enum(AI_CB_THEMES).optional(),
+};
+const addPointArgs = z.object({ ...layerBaseArgs, spatialMode: spatialModeReq, ...spatialArgs, colour: z.enum(AI_PALETTE_NAMES).optional(), ...pointStyleArgs }).strict();
+const addClassBreakArgs = z.object({ ...layerBaseArgs, spatialMode: spatialModeReq, ...spatialArgs, column: z.string().max(128), ...cbArgs, ...pointStyleArgs }).strict();
+const trackColumnArgs = { xColumn: str128(), yColumn: str128(), idColumn: str128(), orderColumn: str128() };
+const trackStyleArgs = {
+  colour: z.enum(AI_PALETTE_NAMES).optional(),
+  headSize: z.number().int().min(1).max(30).optional(),
+  lineWidth: z.number().int().min(1).max(20).optional(),
+  opacity: z.number().min(0).max(1).optional(),
+};
+const addTrackArgs = z.object({ ...layerBaseArgs, ...trackColumnArgs, ...trackStyleArgs, colourByColumn: str128(), ...cbArgs }).strict();
+const editBase = { id: z.number().int(), name: z.string().max(100).optional() };
+const optSpatialMode = z.enum(["latlon", "wkt", "wkb"]).optional();
+const editPointArgs = z.object({ ...editBase, spatialMode: optSpatialMode, ...spatialArgs, colour: z.enum(AI_PALETTE_NAMES).optional(), ...pointStyleArgs }).strict();
+const editClassBreakArgs = z.object({ ...editBase, spatialMode: optSpatialMode, ...spatialArgs, column: str128(), ...cbArgs, ...pointStyleArgs }).strict();
+const editTrackArgs = z.object({ ...editBase, ...trackColumnArgs, ...trackStyleArgs, colourByColumn: str128(), ...cbArgs }).strict();
+const makeHeatmapArgs = z.object({
+  ...editBase, spatialMode: optSpatialMode, ...spatialArgs,
+  ramp: z.enum(AI_HEATMAP_RAMPS).optional(),
+  reverseRamp: z.boolean().optional(),
+  blurRadius: z.number().int().min(1).max(32).optional(),
+  opacity: z.number().min(0).max(1).optional(),
+  weightColumn: str128(),
+}).strict();
+
+const nonEmpty = (o: Record<string, unknown>) => (Object.keys(o).length ? o : undefined);
+const REPAIR_ADD = " To repair a rejected call reuse the same tempId.";
+const REPAIR_EDIT = " To repair a rejected call reuse the same id.";
+const COLOUR_NOTE = `Colours are one of ${PALETTE}, never hex. `;
+const THEME_NOTE = `Theme is one of ${AI_CB_THEMES.join(", ")}; the server computes the class breaks, never send break values or colours. `;
+const MAP_NOTE = "Omit mapWidgetId to use the map that already shows this table. tableId must be a table on this dashboard, or pass dynamicViewId instead (class breaks need tableId). ";
+const TRACK_NOTE = "Track defaults to the columns x, y, TIMESTAMP and TRACKID when the table has them; name xColumn, yColumn, idColumn and orderColumn only otherwise. ";
+
+function spatialOf(a: { spatialMode?: string; latColumn?: string; lonColumn?: string; wktColumn?: string; wkbColumn?: string }) {
+  return { spatialMode: a.spatialMode, latColumn: a.latColumn, lonColumn: a.lonColumn, wktColumn: a.wktColumn, wkbColumn: a.wkbColumn };
+}
+function addBase(a: { tempId: number; mapWidgetId?: number; tableId?: number; dynamicViewId?: number; name?: string }) {
+  return { op: "add_layer", tempId: a.tempId, widgetId: a.mapWidgetId, tableId: a.tableId, dynamicViewId: a.dynamicViewId };
+}
+function trackOf(a: { xColumn?: string; yColumn?: string; idColumn?: string; orderColumn?: string; headSize?: number; lineWidth?: number }) {
+  return nonEmpty(defined({ xColumn: a.xColumn, yColumn: a.yColumn, idColumn: a.idColumn, orderColumn: a.orderColumn, headSize: a.headSize, lineWidth: a.lineWidth }));
+}
+const patchLayer = (id: number, configPatch: Record<string, unknown>) => ({ op: "patch", action: { target: { kind: "layer", id }, configPatch } });
+
+const addPointLayer: MutateTool = {
+  kind: "mutate",
+  name: "add_point_layer",
+  description: `Add a point layer (dots) to a map. Use a new negative tempId. ${COLOUR_NOTE}${MAP_NOTE}${REPAIR_ADD}`,
+  args: addPointArgs,
+  toOp(args) {
+    const a = addPointArgs.parse(args);
+    return defined({
+      ...addBase(a), renderMode: "raster", ...spatialOf(a), name: a.name,
+      style: nonEmpty(defined({ colour: a.colour, pointSize: a.pointSize, pointShape: a.pointShape, opacity: a.opacity })),
+    });
+  },
+};
+const addClassBreakLayer: MutateTool = {
+  kind: "mutate",
+  name: "add_class_break_layer",
+  description: `Add a class-break layer to a map: dots coloured by a column (number ranges, or top values for a text column with method top_values). Use a new negative tempId. ${THEME_NOTE}${MAP_NOTE}${REPAIR_ADD}`,
+  args: addClassBreakArgs,
+  toOp(args) {
+    const a = addClassBreakArgs.parse(args);
+    return defined({
+      ...addBase(a), renderMode: "classbreak", ...spatialOf(a), name: a.name,
+      classBreaks: defined({ column: a.column, method: a.method, count: a.classes, theme: a.theme }),
+      style: nonEmpty(defined({ pointSize: a.pointSize, pointShape: a.pointShape, opacity: a.opacity })),
+    });
+  },
+};
+const addTrackLayer: MutateTool = {
+  kind: "mutate",
+  name: "add_track_layer",
+  description: `Add a track layer (paths grouped by a track id, ordered by a time or number column) to a map. Use a new negative tempId. ${TRACK_NOTE}${COLOUR_NOTE}Pass colourByColumn to colour tracks by a column; then ${THEME_NOTE}${MAP_NOTE}${REPAIR_ADD}`,
+  args: addTrackArgs,
+  toOp(args) {
+    const a = addTrackArgs.parse(args);
+    const byCol = a.colourByColumn !== undefined;
+    return defined({
+      ...addBase(a), renderMode: byCol ? "classbreak" : "raster", spatialMode: "track", name: a.name,
+      track: trackOf(a),
+      classBreaks: byCol ? defined({ column: a.colourByColumn, method: a.method, count: a.classes, theme: a.theme }) : undefined,
+      style: nonEmpty(defined({ colour: a.colour, opacity: a.opacity })),
+    });
+  },
+};
+const editPointLayer: MutateTool = {
+  kind: "mutate",
+  name: "edit_point_layer",
+  description: `Restyle a point layer (id from get_dashboard); turns the layer into a point layer if it is another kind. ${COLOUR_NOTE}${REPAIR_EDIT}`,
+  args: editPointArgs,
+  toOp(args) {
+    const a = editPointArgs.parse(args);
+    return patchLayer(a.id, defined({ renderMode: "raster", ...spatialOf(a), colour: a.colour, pointSize: a.pointSize, pointShape: a.pointShape, opacity: a.opacity, name: a.name }));
+  },
+};
+const editClassBreakLayer: MutateTool = {
+  kind: "mutate",
+  name: "edit_class_break_layer",
+  description: `Change a class-break layer (id from get_dashboard); turns the layer into a class-break layer if it is another kind. ${THEME_NOTE}${REPAIR_EDIT}`,
+  args: editClassBreakArgs,
+  toOp(args) {
+    const a = editClassBreakArgs.parse(args);
+    return patchLayer(a.id, defined({
+      renderMode: "classbreak", ...spatialOf(a),
+      classBreaks: nonEmpty(defined({ column: a.column, method: a.method, count: a.classes, theme: a.theme })),
+      pointSize: a.pointSize, pointShape: a.pointShape, opacity: a.opacity, name: a.name,
+    }));
+  },
+};
+const editTrackLayer: MutateTool = {
+  kind: "mutate",
+  name: "edit_track_layer",
+  description: `Change a track layer (id from get_dashboard); turns the layer into a track layer if it is another kind. ${TRACK_NOTE}${COLOUR_NOTE}${THEME_NOTE}${REPAIR_EDIT}`,
+  args: editTrackArgs,
+  toOp(args) {
+    const a = editTrackArgs.parse(args);
+    const cb = nonEmpty(defined({ column: a.colourByColumn, method: a.method, count: a.classes, theme: a.theme }));
+    return patchLayer(a.id, defined({
+      spatialMode: "track", track: trackOf(a), colour: a.colour, opacity: a.opacity, name: a.name,
+      renderMode: cb ? "classbreak" : undefined, classBreaks: cb,
+    }));
+  },
+};
+const makeHeatmapLayer: MutateTool = {
+  kind: "mutate",
+  name: "make_heatmap_layer",
+  description: `Turn an existing layer (id) into a heatmap. To restyle a layer that is already a heatmap use edit_heatmap_layer. Ramp is one of ${RAMPS}.${REPAIR_EDIT}`,
+  args: makeHeatmapArgs,
+  toOp(args) {
+    const a = makeHeatmapArgs.parse(args);
+    return patchLayer(a.id, defined({
+      renderMode: "heatmap", ...spatialOf(a), colormap: a.ramp, reverseColormap: a.reverseRamp, blurRadius: a.blurRadius,
+      opacity: a.opacity, valueColumn: a.weightColumn, name: a.name,
+    }));
+  },
+};
 const setLayerVisibility: MutateTool = {
   kind: "mutate",
   name: "set_layer_visibility",
@@ -385,6 +543,13 @@ export const MUTATE_TOOLS: readonly MutateTool[] = [
   setLayout,
   addHeatmapLayer,
   editHeatmapLayer,
+  makeHeatmapLayer,
+  addPointLayer,
+  editPointLayer,
+  addClassBreakLayer,
+  editClassBreakLayer,
+  addTrackLayer,
+  editTrackLayer,
   setLayerVisibility,
   patch,
   applyFilter,

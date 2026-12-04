@@ -5,7 +5,8 @@ import { translateWidgetOverlay, overlayTouchesChartSql } from "../widgetOverlay
 import { translateLayerOverlay } from "../applyLayerOverrides";
 import { deriveChartConfig } from "../chartSql";
 import { AI_WIDGET_DEFAULTS } from "../aiWidgetDefaults";
-import { makeAiHeatmapLayerConfig } from "../layerDefaults";
+import { aiAddLayerTopLevel, aiLayerPatchOverlay, aiSessionLayerConfig, AI_ACCENT_FALLBACK_ARGB, type AiLayerBuildCtx } from "../aiLayerBuild";
+import { applyLayerOverrides } from "../applyLayerOverrides";
 import { paletteColorAarrggbb } from "../aiPalette";
 import {
   parseAiOp,
@@ -144,30 +145,21 @@ export function makeSessionWidget(op: AddWidgetOp, baseline: SessionBaseline, dv
   };
 }
 
-/** AI heatmap layer: table_id is the dashboard table, config is the complete heatmap config. */
-export function makeSessionLayer(op: AddLayerOp, baseline: SessionBaseline, position: number): DashboardLayerDto {
+/** 153: AI layer of any kind (heatmap, point, class-break, track): table_id is the dashboard table, config the designer's config, cb_config/track_config TOP-LEVEL. */
+export function makeSessionLayer(op: AddLayerOp, baseline: SessionBaseline, position: number, ctx: AiLayerBuildCtx = { accentArgb: AI_ACCENT_FALLBACK_ARGB }): DashboardLayerDto {
   return {
     id: op.tempId,
     dashboard_id: baseline.dashboardId,
     table_id: op.tableId,
     layer_type: "KineticaWms",
     position,
-    config: makeAiHeatmapLayerConfig({
-      spatialMode: op.spatialMode,
-      latColumn: op.latColumn,
-      lonColumn: op.lonColumn,
-      wktColumn: op.wktColumn,
-      wkbColumn: op.wkbColumn,
-      name: op.name,
-      style: op.style,
-    }),
+    config: aiSessionLayerConfig(op),
     // Clickable like a hand-made layer (DB default 1); 0 was a stub-layer leftover that hid the info popup.
     info_enabled: 1,
     info_columns: null,
     info_template: null,
     dynamic_view_id: op.dynamicViewId ?? null,
-    cb_config: null,
-    track_config: null,
+    ...aiAddLayerTopLevel(op, ctx),
     filter_scope: null,
     created_at: "",
     updated_at: "",
@@ -185,7 +177,7 @@ const skip = (reason: Exclude<OpResult, { status: "applied" }>["reason"], detail
 type SimWidget = { type: string; saved: boolean; dvBound: boolean; groupCols: number; rect?: SessionRect };
 type Sim = {
   widgets: Map<number, SimWidget>;
-  layers: Map<number, { renderMode?: string; saved: boolean }>;
+  layers: Map<number, { renderMode?: string; spatialMode?: string; saved: boolean }>;
   dvs: Set<number>;
   dvBase: Map<number, number>;
   usedTemp: Set<number>;
@@ -232,7 +224,7 @@ function simApply(sim: Sim, op: AiOp): void {
       sim.widgets.delete(op.id);
       break;
     case "add_layer":
-      sim.layers.set(op.tempId, { renderMode: "heatmap", saved: false });
+      sim.layers.set(op.tempId, { renderMode: op.renderMode, spatialMode: op.spatialMode, saved: false });
       break;
     case "remove_layer":
       sim.layers.delete(op.id);
@@ -253,6 +245,18 @@ function simApply(sim: Sim, op: AiOp): void {
       if (target.kind === "widget" && isRebindPatch(configPatch)) {
         const w = sim.widgets.get(target.id);
         if (w) sim.widgets.set(target.id, { ...w, dvBound: true });
+        break;
+      }
+      if (target.kind === "layer") {
+        // 153: the sim tracks the layer's kind so a later patch in the same turn is checked against it
+        const lay = sim.layers.get(target.id);
+        if (lay && !("dynamicViewId" in configPatch)) {
+          sim.layers.set(target.id, {
+            ...lay,
+            ...(typeof configPatch.renderMode === "string" ? { renderMode: configPatch.renderMode } : {}),
+            ...(typeof configPatch.spatialMode === "string" ? { spatialMode: configPatch.spatialMode } : {}),
+          });
+        }
         break;
       }
       if (target.kind === "widget" && Array.isArray(configPatch.groupByColumns)) {
@@ -285,7 +289,7 @@ function buildSim(baseline: SessionBaseline, prior: readonly TurnEntry[]): Sim {
       ]),
     ),
     layers: new Map(
-      baseline.layers.map((x) => [x.id, { renderMode: (x.config as Cfg).renderMode as string | undefined, saved: true }]),
+      baseline.layers.map((x) => [x.id, { renderMode: (x.config as Cfg).renderMode as string | undefined, spatialMode: (x.config as Cfg).spatialMode as string | undefined, saved: true }]),
     ),
     dvs: new Set(baseline.dynamicViewIds),
     dvBase: new Map(Object.entries(baseline.dynamicViewSources ?? {}).map(([k, v]) => [Number(k), v])),
@@ -295,7 +299,7 @@ function buildSim(baseline: SessionBaseline, prior: readonly TurnEntry[]): Sim {
     filters: new Map(),
   };
   for (const e of prior) {
-    if (!e.op) continue;
+    if (!e.op || e.undone) continue;
     noteTemp(sim, e.op);
     if (e.result.status === "applied") simApply(sim, e.op);
   }
@@ -409,6 +413,8 @@ function evaluateOne(sim: Sim, rawOp: unknown, opts: EvaluateOptions): TurnEntry
       if (op.dynamicViewId !== undefined && !sim.dvs.has(op.dynamicViewId)) return done(skip("target_not_found", "no such dynamic view"));
       if (sim.widgets.get(op.widgetId)?.type !== "map") return done(skip("target_not_found", `no map widget ${op.widgetId}`));
       if (!tableOk(op.tableId)) return done(skip("table_not_on_dashboard"));
+      // 153: breaks are stamped by the server; a class-break layer without them can't be drawn
+      if (op.renderMode === "classbreak" && !((op.classBreaks?.breaks?.length ?? 0) >= 2)) return done(skip("config_rejected", "class breaks were not computed"));
       return done({ status: "applied" });
     // D-06: existence first, then the ask-once gate for SAVED content (id > 0). AI-added (negative)
     // content is removed without asking.
@@ -426,11 +432,14 @@ function evaluateOne(sim: Sim, rawOp: unknown, opts: EvaluateOptions): TurnEntry
         const lay = sim.layers.get(target.id);
         if (!lay) return done(skip("target_not_found"));
         if ("dynamicViewId" in configPatch) return done(evalRebind(sim, configPatch));
-        const v = validateAiLayerPatch(configPatch, lay.renderMode);
+        // 153: ops arrive from the server, which stamps classBreaks.breaks/valsType (never model-settable)
+        const v = validateAiLayerPatch(configPatch, { renderMode: lay.renderMode, spatialMode: lay.spatialMode }, { allowServerStamped: true });
         if (!v.valid) {
-          const onlyRestyle = v.reasons.every((r) => r === "only heatmap layers can be restyled");
+          const onlyRestyle = v.reasons.every((r) => / doesn't apply to a .+ layer$| can only be shown, hidden or renamed by the AI$/.test(r));
           return done(skip(onlyRestyle ? "unsupported_target" : "patch_rejected", v.reasons.join("; ")));
         }
+        const cbp = configPatch.classBreaks as { column?: unknown; breaks?: unknown[] } | undefined;
+        if (cbp?.column && !((cbp.breaks?.length ?? 0) >= 2)) return done(skip("patch_rejected", "class breaks were not computed"));
         return done({ status: "applied" });
       }
       if (target.kind === "widget") {
@@ -484,7 +493,11 @@ export function evaluateTurn(
   for (const [k, names] of Object.entries(opts.currentFilters ?? {})) sim.filters.set(k, new Set(names));
   return rawOps.map((r) => {
     try {
-      return evaluateOne(sim, r, opts);
+      const e = evaluateOne(sim, r, opts);
+      // 153: remember the accent the user sees now so AI track colours re-fold identically
+      return opts.accentArgb && e.op && (e.op.op === "add_layer" || (e.op.op === "patch" && e.op.action.target.kind === "layer"))
+        ? { ...e, accentArgb: opts.accentArgb }
+        : e;
     } catch (err) {
       return { raw: r, op: null, result: skip("invalid_op", String(err)) };
     }
@@ -520,6 +533,7 @@ export function foldSession(baseline: SessionBaseline, entries: Iterable<TurnEnt
   const removedDvIds = new Set<number>();
   const layerBinding: Record<number, { table_id: number | null; dynamic_view_id: number | null }> = {};
   const savedLayers = new Map(baseline.layers.map((x) => [x.id, x]));
+  const tempLayerHost = new Map<number, number>();
   let applied = 0;
 
   const flagWidget = (id: number) => {
@@ -563,6 +577,19 @@ export function foldSession(baseline: SessionBaseline, entries: Iterable<TurnEnt
       aiEditedLayerIds.add(id);
     }
   };
+  // 153: CONTEXT "turn the legend on if unset": only an undefined legendPanelEnabled is stamped; an explicit false stays off.
+  // Saved maps go through contribution.widget WITHOUT flagWidget (precedent: includedLayerIds), so Keep sends it as a widget edit.
+  const stampLegend = (mapId: number) => {
+    const temp = addedWidgets.get(mapId);
+    if (temp) {
+      if (temp.config.legendPanelEnabled === undefined) addedWidgets.set(mapId, { ...temp, config: { ...temp.config, legendPanelEnabled: true } });
+    } else if (
+      savedWidgets.get(mapId)?.config.legendPanelEnabled === undefined &&
+      contribution.widget[mapId]?.legendPanelEnabled === undefined
+    ) {
+      contribution.widget[mapId] = { ...contribution.widget[mapId], legendPanelEnabled: true };
+    }
+  };
   const removeWidgetId = (id: number) => {
     if (addedWidgets.has(id)) addedWidgets.delete(id);
     else if (savedWidgets.has(id)) {
@@ -584,7 +611,8 @@ export function foldSession(baseline: SessionBaseline, entries: Iterable<TurnEnt
   };
 
   for (const e of entries) {
-    if (e.result.status !== "applied" || !e.op) continue;
+    if (e.result.status !== "applied" || !e.op || e.undone) continue;
+    const ctx: AiLayerBuildCtx = { accentArgb: e.accentArgb ?? AI_ACCENT_FALLBACK_ARGB };
     if (isFilterOp(e.op)) continue; // 138 D-09: filters are view state, never derived/counted
     applied++;
     const op = e.op;
@@ -620,7 +648,9 @@ export function foldSession(baseline: SessionBaseline, entries: Iterable<TurnEnt
         break;
       }
       case "add_layer": {
-        addedLayers.set(op.tempId, makeSessionLayer(op, baseline, baseline.layers.length + addedLayers.size));
+        addedLayers.set(op.tempId, makeSessionLayer(op, baseline, baseline.layers.length + addedLayers.size, ctx));
+        tempLayerHost.set(op.tempId, op.widgetId);
+        if (op.renderMode === "classbreak") stampLegend(op.widgetId);
         const hostTemp = addedWidgets.get(op.widgetId);
         if (hostTemp) {
           const inc = hostTemp.config.includedLayerIds;
@@ -664,16 +694,32 @@ export function foldSession(baseline: SessionBaseline, entries: Iterable<TurnEnt
           }
         } else if (target.kind === "layer") {
           const temp = addedLayers.get(target.id);
+          const cbp = configPatch.classBreaks as { breaks?: unknown[] } | undefined;
+          const becomesCb = configPatch.renderMode === "classbreak" || (cbp?.breaks?.length ?? 0) > 0;
           if (temp) {
-            const { config, topLevel } = splitLayerSnapshot(configPatch);
+            // 153: AI vocabulary -> stored shapes, merged into the layer's current top-level config
+            const overlay = aiLayerPatchOverlay(configPatch, { config: temp.config, cb_config: temp.cb_config, track_config: temp.track_config }, ctx);
+            const { config, topLevel } = splitLayerSnapshot(overlay);
             addedLayers.set(target.id, {
               ...temp,
               ...(topLevel as Partial<DashboardLayerDto>),
               config: { ...temp.config, ...translateLayerOverlay(config ?? {}) },
             });
-          } else {
-            contribution.layer[target.id] = mergeLayerPatch(contribution.layer[target.id], configPatch);
+            const host = tempLayerHost.get(target.id);
+            if (becomesCb && host !== undefined) stampLegend(host);
+          } else if (savedLayers.has(target.id)) {
+            const eff = applyLayerOverrides([savedLayers.get(target.id)!], { [target.id]: contribution.layer[target.id] ?? {} })[0];
+            const overlay = aiLayerPatchOverlay(configPatch, { config: eff.config as Cfg, cb_config: eff.cb_config, track_config: eff.track_config }, ctx);
+            contribution.layer[target.id] = mergeLayerPatch(contribution.layer[target.id], overlay);
             aiEditedLayerIds.add(target.id);
+            if (becomesCb) {
+              for (const wd of baseline.widgets) {
+                if (wd.type !== "map" || removedWidgetIds.has(wd.id)) continue;
+                const inc = contribution.widget[wd.id]?.includedLayerIds;
+                const includedLayerIds = Array.isArray(inc) ? inc : wd.config.includedLayerIds;
+                if (layersOfMap({ config: { includedLayerIds } }, baseline.layers).some((l) => l.id === target.id)) stampLegend(wd.id);
+              }
+            }
           }
         } else {
           contribution.dynamicView[target.id] = { ...contribution.dynamicView[target.id], ...configPatch };

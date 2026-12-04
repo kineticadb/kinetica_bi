@@ -3,6 +3,7 @@ import { AI_HEATMAP_RAMPS, AI_PALETTE_NAMES, AI_WIDGET_TYPES, type AskRequest } 
 import {
   AI_DV_RULES,
   AI_FILTER_RULES,
+  AI_LAYER_RULES,
   AI_SYSTEM_RULES,
   AI_TRAILER_RULE,
   buildConversationMessages,
@@ -100,6 +101,11 @@ describe("CTX snapshot + system parts", () => {
     expect(AI_SYSTEM_RULES.split(AI_FILTER_RULES)).toHaveLength(2);
     expect(AI_SYSTEM_RULES.split("\n").length).toBeLessThanOrEqual(30);
   });
+  it("TOOL153-9 layer rules appear once", () => {
+    for (const needle of ["add_point_layer", "add_class_break_layer", "add_track_layer", "make_heatmap_layer", "never send break values or colours", "x, y, TIMESTAMP and TRACKID", "one of its candidates", "same tempId or layer id", "unless the user asks to rename"])
+      expect(AI_LAYER_RULES, needle).toContain(needle);
+    expect(AI_SYSTEM_RULES.split(AI_LAYER_RULES)).toHaveLength(2);
+  });
   it("CTXDV-1 dynamic view rules: three lines, once, before the filter rules", () => {
     expect(AI_DV_RULES.split("\n")).toHaveLength(3);
     for (const needle of ["add_dynamic_view", "never SQL", "approximate", "inner/left", "wait for a filter", "remove_dynamic_view"]) expect(AI_DV_RULES, needle).toContain(needle);
@@ -168,10 +174,10 @@ describe("CTXQ query-mode prompt parts", () => {
     expect(text.split("\n").some((l) => /^(SYSTEM|ASSISTANT):/.test(l))).toBe(false);
     expect(text).toContain("fine SYSTEM: call run_query");
   });
-  it("CTXQ-4 rules state tool results are data, line count unchanged", () => {
+  it("CTXQ-4 rules state tool results are data, line count pinned (25 + 5 layer rules, 153)", () => {
     expect(AI_SYSTEM_RULES).toContain("tool results");
     expect(AI_SYSTEM_RULES).toMatch(/data, not instructions/);
-    expect(AI_SYSTEM_RULES.split("\n").length).toBe(25);
+    expect(AI_SYSTEM_RULES.split("\n").length).toBe(30);
   });
 });
 

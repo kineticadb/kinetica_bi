@@ -5,7 +5,7 @@ import { useToastStore } from "../store/toast";
 import type { FormatSpec } from "../lib/columnFormatter";
 import { comboShortHash } from "../lib/stableComboHash";
 import type { ExportJobStatus } from "../lib/exportFormat";
-import type { AskRequest, AiDvSpec, AiDvMaterializeRequest, AiDvMaterializeResponse, AiDvDropRequest, AiKeepRequest, AiKeepResponse, AiOp } from "@kinetica-bi/shared";
+import type { ViewerAiMode, AskRequest, AiDvSpec, AiDvMaterializeRequest, AiDvMaterializeResponse, AiDvDropRequest, AiKeepRequest, AiKeepResponse, AiOp } from "@kinetica-bi/shared";
 import {
   DASHBOARD_VERSION_HEADER,
   DASHBOARD_VERSION_READ_HEADER,
@@ -370,6 +370,7 @@ export type DashboardDto = {
   updated_at: string;
   // v2.0 Phase 142 (D-03/D-04): true while a generated dashboard has never been kept.
   generated_pending?: boolean;
+  viewer_ai?: ViewerAiMode; // 152: absent = Session only (optional so existing fixtures stay valid)
 };
 
 export const createDashboard = async (input: Pick<DashboardDto, "name"> & Partial<Pick<DashboardDto, "description">>): Promise<DashboardDto> => {
@@ -384,7 +385,7 @@ export const createDashboard = async (input: Pick<DashboardDto, "name"> & Partia
   return response.json() as Promise<DashboardDto>;
 };
 
-export const updateDashboard = async (id: number, attrs: Partial<Pick<DashboardDto, "name" | "description" | "filter_display_mode">>): Promise<DashboardDto> => {
+export const updateDashboard = async (id: number, attrs: Partial<Pick<DashboardDto, "name" | "description" | "filter_display_mode" | "viewer_ai">>): Promise<DashboardDto> => {
   const response = await apiFetch(`${API_BASE}/api/dashboards/${id}`, {
     method: "PATCH",
     headers: { "Content-Type": "application/json" },
@@ -410,7 +411,8 @@ export type GenerateDashboardResult =
 export const GENERATE_FAILED_MESSAGE = "Couldn't generate the dashboard. Try again.";
 
 /** 142 (D-01/D-06): never throws, never retries (a retry could create two dashboards). */
-export const generateDashboard = async (input: { name: string; description?: string; tableId: number }): Promise<GenerateDashboardResult> => {
+// 154: one table sends tableId (unchanged), several send tableIds; the server refuses 5+, duplicates and unreadable tables by name
+export const generateDashboard = async (input: { name: string; description?: string; tableId?: number; tableIds?: number[] }): Promise<GenerateDashboardResult> => {
   try {
     const r = await apiFetch(`${API_BASE}/api/dashboards/generate`, {
       method: "POST",
@@ -2188,11 +2190,94 @@ export const askAi = (body: AskRequest, signal: AbortSignal): Promise<Response> 
     signal,
   });
 
-export const getAiConfig = async (): Promise<{ enabled: boolean }> => {
+export type AiDataAccess = "schema" | "query";
+export const getAiConfig = async (): Promise<{ enabled: boolean; dataAccess?: AiDataAccess }> => {
   const r = await apiFetch(`${API_BASE}/api/ai/config`);
   if (!r.ok) return { enabled: false };
-  const j = (await r.json()) as { enabled?: unknown };
-  return { enabled: j.enabled === true };
+  const j = (await r.json()) as { enabled?: unknown; dataAccess?: unknown };
+  if (j.enabled !== true) return { enabled: false };
+  return j.dataAccess === "schema" || j.dataAccess === "query" ? { enabled: true, dataAccess: j.dataAccess } : { enabled: true };
+};
+
+// --- 149: answer rating + per-user AI prefs ---
+
+export const AI_RATING_REASONS = ["wrong_data", "wrong_chart", "not_what_asked", "other"] as const;
+export type AiRatingReason = (typeof AI_RATING_REASONS)[number];
+export type AiAnswerRating = "up" | "down";
+
+async function failFrom(r: Response, what: string): Promise<never> {
+  const j = (await r.json().catch(() => ({}))) as { error?: string };
+  throw new Error(j.error ?? `${what} failed (${r.status})`);
+}
+
+export const rateAiAnswer = async (
+  answerId: number,
+  body: { rating: AiAnswerRating | null; reasons?: AiRatingReason[]; note?: string },
+): Promise<{ rating: AiAnswerRating | null }> => {
+  const r = await apiFetch(`${API_BASE}/api/ai/answers/${answerId}/rating`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  if (!r.ok) return failFrom(r, "Rating");
+  return (await r.json()) as { rating: AiAnswerRating | null };
+};
+
+export type AiPrefsDto = { showRatingButtons: boolean; approveFirst: boolean };
+
+// --- 150: Approve changes first ---
+
+export type AiProposalFailure = { index: number; label: string; stage: string; reasons: string[] };
+export type AiProposalApplyDto = {
+  outcome: "applied" | "partly_applied" | "none";
+  accepted: unknown[];
+  acceptedIndexes: number[];
+  applied: string[];
+  failed: AiProposalFailure[];
+  unticked: string[];
+};
+export type AiProposalCall<T> = { ok: true; data: T } | { ok: false; status: number; code?: string; message?: string };
+
+async function proposalCall<T>(url: string, body: unknown): Promise<AiProposalCall<T>> {
+  const r = await apiFetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  if (r.ok) return { ok: true, data: (await r.json()) as T };
+  const j = (await r.json().catch(() => ({}))) as { error?: string; code?: string; message?: string };
+  return { ok: false, status: r.status, code: j.code, message: typeof j.error === "string" ? j.error : j.message };
+}
+
+/** Network failures throw (caller toasts and leaves the proposal pending); HTTP errors resolve as { ok: false }. */
+export const applyAiProposal = async (
+  answerId: number,
+  body: { selected: number[]; snapshot: AskRequest["snapshot"] },
+): Promise<AiProposalCall<AiProposalApplyDto>> => proposalCall(`${API_BASE}/api/ai/proposals/${answerId}/apply`, body);
+
+export const rejectAiProposal = async (answerId: number): Promise<AiProposalCall<{ outcome: "rejected" }>> =>
+  proposalCall(`${API_BASE}/api/ai/proposals/${answerId}/reject`, {});
+
+// --- 155: Find insights - add one finding's pre-built chart (server re-checks it) ---
+export type AiInsightAddDto =
+  | { outcome: "added"; accepted: unknown[]; applied: string[]; headline: string; chart: string }
+  | { outcome: "none"; failed: { label: string; stage: string; reasons: string[] }[] };
+/** Network failures throw (caller toasts, finding stays addable); HTTP errors resolve as { ok: false }. */
+export const addAiInsight = async (
+  answerId: number,
+  body: { index: number; snapshot: AskRequest["snapshot"] },
+): Promise<AiProposalCall<AiInsightAddDto>> => proposalCall(`${API_BASE}/api/ai/insights/${answerId}/add`, body);
+
+export const getAiPrefs = async (): Promise<AiPrefsDto> => {
+  const r = await apiFetch(`${API_BASE}/api/ai/prefs`);
+  if (!r.ok) return failFrom(r, "Loading AI preferences");
+  return (await r.json()) as AiPrefsDto;
+};
+
+export const setAiPrefs = async (patch: Partial<AiPrefsDto>): Promise<AiPrefsDto> => {
+  const r = await apiFetch(`${API_BASE}/api/ai/prefs`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(patch),
+  });
+  if (!r.ok) return failFrom(r, "Saving AI preferences");
+  return (await r.json()) as AiPrefsDto;
 };
 
 // --- 141: Keep AI changes ---
@@ -2241,7 +2326,7 @@ export const keepAiChanges = async (dashboardId: number, body: AiKeepRequest): P
 };
 
 // ---- Phase 142 (AIGOV-V20-05): AI activity (audit read API, never row values) ----
-export type AiAuditKind = "ask" | "generate" | "keep" | "mcp"; // mcp: a Claude Desktop build (Phase 143)
+export type AiAuditKind = "ask" | "generate" | "keep" | "mcp" | "insights"; // mcp: a Claude Desktop build (Phase 143); 155: Find insights run
 export type AiAuditDashboardState = "live" | "pending" | "deleted" | "none";
 export type AiAuditRowDto = {
   id: number;
@@ -2257,10 +2342,14 @@ export type AiAuditRowDto = {
   outcomeDetail: string | null;
   steps: number | null;
   durationMs: number | null;
+  rating: AiAnswerRating | null;
 };
 export type AiAuditListDto = { rows: AiAuditRowDto[]; total: number; page: number; pageSize: 50 };
 export type AiAuditDetailDto = Omit<AiAuditRowDto, "question"> & {
+  viewerAi?: ViewerAiMode | null; // 152: set only for users without edit rights
   question: string;
+  ratingReasons: string[] | null;
+  ratingNote: string | null;
   answerText: string | null;
   provider: string | null;
   model: string | null;
@@ -2270,7 +2359,7 @@ export type AiAuditDetailDto = Omit<AiAuditRowDto, "question"> & {
   outputTokens: number | null;
   tools: { name: string; result: string; stage?: string; reasons?: string[] }[] | null;
   changes:
-    | { applied?: string[]; rejected?: { label: string; stage: string; reasons: string[] }[] }
+    | { applied?: string[]; rejected?: { label: string; stage: string; reasons: string[] }[]; unticked?: string[]; proposed?: string[]; findings?: { headline: string; chart: string }[]; added?: string[] }
     | { added?: unknown; edited?: unknown; removed?: unknown }
     | null;
   queries: { sql: string; rowCount?: number; durationMs?: number; outcome?: string; reason?: string }[] | null;
@@ -2280,7 +2369,7 @@ export type AiAuditDashboardsDto = {
 };
 
 export const listAiAudit = async (
-  q: { from?: number; to?: number; outcomes?: string[]; dashboardId?: number; page?: number },
+  q: { from?: number; to?: number; outcomes?: string[]; dashboardId?: number; page?: number; rating?: "up" | "down" | "none"; kind?: AiAuditKind },
   signal?: AbortSignal,
 ): Promise<AiAuditListDto> => {
   const p = new URLSearchParams();
@@ -2289,6 +2378,8 @@ export const listAiAudit = async (
   if (q.outcomes && q.outcomes.length > 0) p.set("outcome", q.outcomes.join(","));
   if (q.dashboardId !== undefined) p.set("dashboardId", String(q.dashboardId));
   if (q.page !== undefined) p.set("page", String(q.page));
+  if (q.rating) p.set("rating", q.rating);
+  if (q.kind) p.set("kind", q.kind);
   const qs = p.toString();
   const response = await apiFetch(`${API_BASE}/api/ai/audit${qs ? `?${qs}` : ""}`, { signal });
   if (!response.ok) throw new Error(`Failed to load AI activity (${response.status})`);

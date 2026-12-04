@@ -2,6 +2,8 @@
 // (AIGOV-V20-02). Filters are reported as source + column + operator names only. The binding key set is CLOSED: no other widget config key is ever copied.
 import type { AskRequest } from "@kinetica-bi/shared";
 import type { Turn, SavedChatItem } from "./types";
+import { AI_UNDO_COPY } from "./chatText";
+import { splitAppliedLabels } from "./undoPlan";
 
 // Phase 143: the snapshot builder moved to @kinetica-bi/shared so the server can build the same snapshot.
 export { buildAskSnapshot, type AskRect } from "@kinetica-bi/shared";
@@ -19,7 +21,11 @@ export function buildAskTurns(turns: readonly Turn[], cursor: number, saved: rea
   const firstRecent = Math.max(0, kept.length - RECENT_ANSWER_TURNS);
   return kept.map((t, i) => {
     const changes: AskRequest["turns"][number]["changes"] = [];
-    for (const label of t.chat?.applied ?? []) changes.push({ label: label.slice(0, 200), status: "applied" });
+    const split = splitAppliedLabels(t);
+    for (const label of split.applied) changes.push({ label: label.slice(0, 200), status: "applied" });
+    for (const label of [...split.undone, ...(t.chat?.undoneLabels ?? [])]) {
+      changes.push({ label: label.slice(0, 200), status: "skipped", reason: AI_UNDO_COPY.historyReason });
+    }
     for (const s of t.chat?.skipped ?? []) {
       const reason = s.reasons[0];
       changes.push({
@@ -27,6 +33,16 @@ export function buildAskTurns(turns: readonly Turn[], cursor: number, saved: rea
         status: "skipped",
         ...(reason !== undefined ? { reason: reason.slice(0, 200) } : {}),
       });
+    }
+    // 150: tell the model what was NOT made. Labels/reasons only; the proposal's ops are never read.
+    const pr = t.chat?.proposal;
+    if (pr?.status === "rejected") changes.push({ label: "The user rejected the proposed changes; none were made", status: "skipped" });
+    else if (pr?.status === "expired" || pr?.status === "pending") changes.push({ label: "The proposed changes were not applied (the proposal expired)", status: "skipped" });
+    else if (pr) {
+      for (const label of pr.unticked ?? []) changes.push({ label: label.slice(0, 200), status: "skipped", reason: "left unticked by the user" });
+      for (const f of pr.failed ?? []) {
+        if (f.reasons[0] !== undefined) changes.push({ label: f.label.slice(0, 200), status: "skipped", reason: f.reasons[0].slice(0, 200) });
+      }
     }
     return {
       question: t.prompt.slice(0, 2000),
@@ -44,6 +60,7 @@ export function buildAskRequest(input: {
   cursor: number;
   removalApproved: boolean;
   savedTurns?: readonly SavedChatItem[];
+  mode?: "insights";
 }): AskRequest {
   const turns = buildAskTurns(input.turns, input.cursor, input.savedTurns).slice(-50);
   const make = (): AskRequest => ({
@@ -51,6 +68,7 @@ export function buildAskRequest(input: {
     question: input.question.trim().slice(0, 2000),
     snapshot: input.snapshot,
     turns,
+    ...(input.mode ? { mode: input.mode } : {}),
     ...(input.removalApproved ? { approvals: { removeSaved: true } } : {}),
   });
   const enc = new TextEncoder();

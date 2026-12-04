@@ -48,6 +48,32 @@ describe("buildAskRequest", () => {
     const none = buildAskSnapshot({ widgets: [w(1, "bar")], layouts: {}, layers: [layer(10)], dynamicViews: [] });
     expect(none.layers).toEqual([]);
   });
+  it("LEAK-R1: rating fields never reach the ask turns", () => {
+    const chat = { status: "ok", rating: "down", ratingReasons: ["wrong_chart"], ratingNote: "SECRET_NOTE", ratingFollowUp: "thanks" } as Turn["chat"];
+    const out = buildAskTurns([turn(0, chat)], 0, [{ kind: "turn", id: "s1", prompt: "sp", answer: "sa", chat }]);
+    expect(out).toHaveLength(2);
+    const s = JSON.stringify(out);
+    expect(s).not.toContain("SECRET_NOTE");
+    expect(s).not.toContain("wrong_chart");
+    expect(s).not.toContain("rating");
+  });
+  it("APPRRUN-13: decided proposals tell the model what was not made", () => {
+    const mk = (proposal: NonNullable<Turn["chat"]>["proposal"]) => buildAskTurns([turn(0, { status: "ok", proposal })], 0)[0].changes;
+    expect(mk({ ops: [], ticked: [], status: "rejected" })).toContainEqual({ label: "The user rejected the proposed changes; none were made", status: "skipped" });
+    expect(mk({ ops: [], ticked: [], status: "expired" })).toContainEqual({ label: "The proposed changes were not applied (the proposal expired)", status: "skipped" });
+    const partly = mk({ ops: [], ticked: [], status: "partly_applied", unticked: ["Filter on vendor"], failed: [{ index: 1, label: "Add pie", stage: "s", reasons: ["r1"] }] });
+    expect(partly).toContainEqual({ label: "Filter on vendor", status: "skipped", reason: "left unticked by the user" });
+    expect(partly).toContainEqual({ label: "Add pie", status: "skipped", reason: "r1" });
+  });
+  it("LEAK-P1: proposal ops never reach the ask turns", () => {
+    const ops = [{ op: "add_widget", title: "LEAK_SENTINEL_150" }, { op: "apply_filter", filters: [{ value: "LEAK_VALUE_150" }] }];
+    for (const status of ["pending", "applied", "rejected"] as const) {
+      const out = buildAskTurns([turn(0, { status: "ok", proposal: { ops, ticked: [0, 1], status } })], 0);
+      const s = JSON.stringify(out);
+      expect(s).not.toContain("LEAK_SENTINEL_150");
+      expect(s).not.toContain("LEAK_VALUE_150");
+    }
+  });
   it("BAR-4: only ok turns up to cursor; changes from applied+skipped", () => {
     const turns = [
       turn(0, { status: "ok", applied: ["Added bar"], skipped: [{ label: "Remove X", stage: "s", reasons: ["r".repeat(300), "r2"] }] }),
@@ -209,5 +235,36 @@ describe("KHIST saved turns as provider history (141 D-18)", () => {
   it("KHIST-5: buildAskRequest passes savedTurns through", () => {
     const body = req({ savedTurns: [st(1), note] } as never);
     expect(body.turns[0].question).toBe("Q1");
+  });
+});
+
+describe("buildAskTurns undone changes (151)", () => {
+  const entryOf = (label: string, undone?: true) =>
+    ({ raw: {}, op: { op: "set_widget_title", id: 1, title: label }, result: { status: "applied" }, ...(undone ? { undone } : {}) }) as unknown as Turn["entries"][number];
+  const liveTurn = (entries: Turn["entries"], chat: Turn["chat"]): Turn => ({ ...turn(0, chat), entries });
+
+  it("UNDOHIST-1: an aligned undone entry is sent as skipped 'undone by the user'", () => {
+    const t = liveTurn([entryOf("A"), entryOf("B", true)], { status: "ok", applied: ['Added records "A"', 'Added records "B"'] });
+    expect(buildAskTurns([t], 0)[0].changes).toEqual([
+      { label: 'Added records "A"', status: "applied" },
+      { label: 'Added records "B"', status: "skipped", reason: "undone by the user" },
+    ]);
+  });
+  it("UNDOHIST-2: a saved turn's undoneLabels are sent the same way", () => {
+    const saved = [{ kind: "turn" as const, id: "s", prompt: "q", answer: "a", chat: { status: "ok" as const, applied: ["A"], undoneLabels: ["B"] } }];
+    expect(buildAskTurns([], -1, saved)[0].changes).toEqual([
+      { label: "A", status: "applied" },
+      { label: "B", status: "skipped", reason: "undone by the user" },
+    ]);
+  });
+  it("UNDOHIST-3: a misaligned live turn with an undone entry does not throw", () => {
+    const t = liveTurn([entryOf("A"), entryOf("B", true)], { status: "ok", applied: ["only one"] });
+    const changes = buildAskTurns([t], 0)[0].changes;
+    expect(changes[0]).toEqual({ label: "only one", status: "applied" });
+    expect(changes.filter((c) => c.reason === "undone by the user")).toHaveLength(1);
+  });
+  it("INSWEB-4: mode insights is sent only when asked", () => {
+    expect(req({ mode: "insights" }).mode).toBe("insights");
+    expect("mode" in req()).toBe(false);
   });
 });

@@ -217,7 +217,7 @@ export function LayersLegendPanel({
               e.stopPropagation();
               onToggleCollapse();
             }}
-            style={{ background: "none", border: "none", padding: 0, cursor: "pointer" }}
+            style={{ background: "none", border: "none", padding: 0, cursor: "pointer", color: "inherit" }}
           >
             {collapsed ? "▸" : "▾"}
           </button>

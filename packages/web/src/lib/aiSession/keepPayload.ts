@@ -99,6 +99,9 @@ export function buildKeepPayload(input: KeepPayloadInput): AiKeepRequest {
       tableId: l.table_id as number,
       config: { ...withoutUndefined(eff.config as Cfg), ...(vis !== undefined ? { visible: vis } : {}) },
       dynamicViewId: l.dynamic_view_id ?? null,
+      // 153: class-break / track layers persist their top-level configs (heatmap adds are unchanged)
+      ...(eff.cb_config ? { cb_config: eff.cb_config } : {}),
+      ...(eff.track_config ? { track_config: eff.track_config } : {}),
     };
   });
   const layerIds = new Set<number>(positive([

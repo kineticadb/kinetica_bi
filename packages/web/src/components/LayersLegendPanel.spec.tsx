@@ -5,6 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { LayersLegendPanel, type ResolvedLegendLayer } from "./LayersLegendPanel";
 import type { DashboardLayerDto } from "../api/client";
+import { aiCbConfigJson } from "../lib/aiLayerBuild";
 import { useColumnDisplayConfigStore } from "../store/columnDisplayConfigStore";
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
@@ -163,6 +164,24 @@ describe("LayersLegendPanel", () => {
     expect(screen.queryByText("0 – 0")).toBeNull();
   });
 
+  it("LEG153-1: an AI-built class-break layer lists its ranges and <other>", () => {
+    const cb = aiCbConfigJson({
+      column: "fare",
+      valsType: "numeric",
+      breaks: [
+        { min: 0, max: 10 },
+        { min: 10, max: 20 },
+        { min: 20, max: 30 },
+      ],
+    });
+    const layer = makeResolvedLayer({ id: -7, config: { renderMode: "classbreak" }, cb_config: cb });
+    const { container } = render(<LayersLegendPanel {...defaultProps()} layers={[layer]} />);
+    const rows = container.querySelectorAll(".layers-legend-panel-break-row");
+    expect(rows).toHaveLength(4);
+    expect(rows[0].textContent).toContain("0 – 10");
+    expect(rows[3].textContent).toContain("<other>");
+  });
+
   it("Test 7 (color swatch present): each break row has a swatch with backgroundColor", () => {
     const cbConfig = JSON.stringify({
       attr: "val",
@@ -208,6 +227,11 @@ describe("LayersLegendPanel", () => {
     rerender(<LayersLegendPanel {...defaultProps()} collapsed={true} />);
     const button2 = getByRole("button");
     expect(button2.textContent).toBe("▸");
+  });
+
+  it("LEG156-1: the header chevron takes the panel's text colour (not the browser's default button colour, pale in light)", () => {
+    const { getByRole } = render(<LayersLegendPanel {...defaultProps()} collapsed={false} />);
+    expect(getByRole("button").style.color).toBe("inherit");
   });
 
   it("Test 11 (corner modifier class): corner='bottom-left' applies .layers-legend-panel--bottom-left to root", () => {

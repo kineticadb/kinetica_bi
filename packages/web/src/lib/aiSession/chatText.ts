@@ -1,7 +1,9 @@
 // 137: all user-facing copy for the AI widget/bar lives here so UI and specs share exact text.
-import type { AskQueryEntry } from "@kinetica-bi/shared";
+import { VIEWER_AI_OFF_MESSAGE, AI_INSIGHTS_NEEDS_QUERY_MESSAGE, AI_INSIGHTS_AF_NOTE, type AskQueryEntry } from "@kinetica-bi/shared";
 
 export const AI_CHAT_COPY = {
+  viewerAiOff: VIEWER_AI_OFF_MESSAGE, // 152: "AI is off for this dashboard."
+  askPlaceholderAnswersFilters: "Ask a question or filter the dashboard", // 152
   emptyHint: "Ask about this dashboard's data",
   noAccess: "You don't have access to the AI assistant",
   notConfigured: "The AI assistant isn't set up on this server.",
@@ -28,10 +30,35 @@ export const AI_CHAT_COPY = {
   discardTitle: "Discard all AI changes?",
   discardBody: "This removes every change the AI made and clears the conversation.",
   lockedSuffix: "Editing is locked until they are kept or discarded.",
+  lockedSuffixViewer: "They are cleared when you reload or discard them.",
   askPlaceholder: "Ask a question about this dashboard",
   retry: "Retry",
   noChanges: "No changes were made to the dashboard.",
 } as const;
+
+// 155: Find insights copy (button, cards, Add chart turns).
+export const INSIGHT_COPY = {
+  button: "Find insights",
+  needsQuery: AI_INSIGHTS_NEEDS_QUERY_MESSAGE,
+  loading: "Checking whether the AI can read data...",
+  afNote: AI_INSIGHTS_AF_NOTE,
+  addChart: "Add chart",
+  adding: "Adding…",
+  added: "Added",
+  noChart: "No chart available",
+  expired: "These findings expired. Run Find insights again.",
+  addFailed: "Couldn't add the chart. Try again.",
+  preparingChart: "Preparing a chart…",
+  filtersNotApplied: (cols: readonly string[]) => `Findings cover all rows; your filters on ${cols.join(", ")} are not applied.`,
+  addPrompt: (headline: string) => `Add chart: ${headline}`,
+  addAnswer: (chart: string) => `Added: ${chart}`,
+  notAdded: (reasons: readonly string[]) => `Couldn't add this chart: ${reasons.join("; ")}`,
+} as const;
+const ASK_MAX = 2000;
+export function insightQuestion(draft: string): string {
+  const focus = draft.trim();
+  return focus ? `Find insights about ${focus}`.slice(0, ASK_MAX) : INSIGHT_COPY.button;
+}
 
 /** 142 UAT: the app's own record of what a turn changed, shown outside the model's bubble so model text cannot pass
  *  for it. Labels come from the server's accepted list, shown only when the browser actually applied something. */
@@ -57,6 +84,7 @@ export function keepConfirmBody(c: { added: number; edited: number; removed: num
 }
 
 export const TOOL_PROGRESS: Record<string, string> = {
+  report_findings: "Writing up findings…",
   add_widget: "Adding a chart…",
   edit_widget: "Updating a chart…",
   rename_widget: "Renaming a widget…",
@@ -64,6 +92,14 @@ export const TOOL_PROGRESS: Record<string, string> = {
   set_layout: "Arranging the layout…",
   add_heatmap_layer: "Adding a heatmap layer…",
   edit_heatmap_layer: "Updating a heatmap layer…",
+  // 153
+  add_point_layer: "Adding a point layer…",
+  add_class_break_layer: "Adding a class-break layer…",
+  add_track_layer: "Adding a track layer…",
+  edit_point_layer: "Updating a point layer…",
+  edit_class_break_layer: "Updating a class-break layer…",
+  edit_track_layer: "Updating a track layer…",
+  make_heatmap_layer: "Making a heatmap layer…",
   set_layer_visibility: "Changing layer visibility…",
   patch: "Updating a widget…",
   remove_widget: "Removing a widget…",
@@ -84,6 +120,14 @@ export const TOOL_NOUN: Record<string, string> = {
   set_layout: "move or resize widgets",
   add_heatmap_layer: "add a heatmap layer",
   edit_heatmap_layer: "change a heatmap layer",
+  // 153
+  add_point_layer: "add a point layer",
+  add_class_break_layer: "add a class-break layer",
+  add_track_layer: "add a track layer",
+  edit_point_layer: "change a point layer",
+  edit_class_break_layer: "change a class-break layer",
+  edit_track_layer: "change a track layer",
+  make_heatmap_layer: "make a heatmap layer",
   set_layer_visibility: "change layer visibility",
   patch: "change a widget",
   remove_widget: "remove a widget",
@@ -149,3 +193,17 @@ export function describeQueryEntry(q: AskQueryEntry): string {
       return q.reason ? `failed: ${q.reason}` : "failed";
   }
 }
+
+export const AI_UNDO_COPY = {
+  undo: "Undo",
+  redo: "Redo",
+  undoneTag: "Undone",
+  undoAll: "Undo all",
+  cancel: "Cancel",
+  dependsOn: (names: readonly string[], total: number) => `These depend on it: ${names.join(", ")}. Undo all ${total}?`,
+  editsLost: "Undoing it means your edits to it will be lost.",
+  confirmOne: "Undo this change?",
+  redoRefused: (why: string) => `Can't be redone now: ${why}`,
+  historyReason: "undone by the user",
+  answerRef: (n: number) => `answer ${n}`,
+} as const;

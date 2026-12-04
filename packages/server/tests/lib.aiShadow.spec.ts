@@ -110,6 +110,22 @@ describe("shadow state (phase 136)", () => {
     expect(describeIntent({ op: "add_layer", tempId: -9, widgetId: 8, tableId: 7, renderMode: "heatmap", spatialMode: "wkt", wktColumn: "g", name: "Pickups" }, s)).toBe('Add heatmap layer "Pickups"');
     expect(describeIntent({ op: "set_layout", items: [{ id: 5, x: 0, y: 0, w: 6, h: 6 }] }, s)).toBe("Rearrange widgets");
   });
+  it("SHD156-1: layer edit lines name the layer and say 'to a ... layer' only when the kind changes", () => {
+    const s = createShadow(snap6);
+    applyOpToShadow(s, { op: "add_layer", tempId: -1, widgetId: 8, tableId: 7, renderMode: "raster", spatialMode: "latlon", latColumn: "a", lonColumn: "b", name: "Pickup Locations Layer" });
+    const restyle: AiOp = { op: "patch", action: { target: { kind: "layer", id: -1 }, configPatch: { renderMode: "raster", pointColor: "FFF59E0B" } } };
+    expect(describeOp(restyle, s)).toBe('Changed point layer "Pickup Locations Layer"');
+    applyOpToShadow(s, restyle);
+    const toCb: AiOp = { op: "patch", action: { target: { kind: "layer", id: -1 }, configPatch: { renderMode: "classbreak", classBreaks: { column: "fare_amount", theme: "YlOrRd" } } } };
+    expect(describeOp(toCb, s)).toBe('Changed layer "Pickup Locations Layer" to a class-break layer (colour by fare_amount: 5 quantile classes, theme YlOrRd)');
+    applyOpToShadow(s, toCb);
+    const cbAgain: AiOp = { op: "patch", action: { target: { kind: "layer", id: -1 }, configPatch: { renderMode: "classbreak", classBreaks: { column: "fare_amount", count: 7, theme: "Set1" } } } };
+    expect(describeOp(cbAgain, s)).toBe('Changed class-break layer "Pickup Locations Layer" (colour by fare_amount: 7 quantile classes, theme Set1)');
+    expect(describeOp({ op: "patch", action: { target: { kind: "layer", id: 70 }, configPatch: { opacity: 50 } } }, s)).toBe('Changed layer "Pickups"');
+    expect(describeOp({ op: "remove_layer", id: 70 }, s)).toBe('Removed layer "Pickups"');
+    expect(describeIntent({ op: "patch", action: { target: { kind: "layer", id: 70 }, configPatch: { opacity: 50 } } }, s)).toBe('Change layer "Pickups"');
+    for (const op of [restyle, toCb, cbAgain]) expect(describeOp(op, s)).not.toContain("-1");
+  });
 });
 
 describe("shadow state (phase 139 dynamic views)", () => {
@@ -191,5 +207,64 @@ describe("shadow state (phase 139 dynamic views)", () => {
     const op: AiOp = { op: "add_dynamic_view", tempId: -4, name: "V", spec: { ...spec, filters: [{ column: "a", operator: "eq", value: "SECRETVAL_139" }] } } as AiOp;
     expect(describeOp(op, s)).not.toContain("SECRETVAL_139");
     expect(describeIntent(op, s)).not.toContain("SECRETVAL_139");
+  });
+});
+
+describe("shadow state (phase 153 layer kinds)", () => {
+  const snap153 = {
+    widgets: [{ id: 42, type: "map", title: "Trips map" }],
+    layers: [
+      { id: 71, widgetId: 42, tableId: 7, renderMode: "raster", spatialMode: "track" },
+      { id: 70, widgetId: 42, tableId: 7, renderMode: "heatmap" },
+    ],
+    dynamicViews: [],
+    filters: [],
+  };
+  it("SHD153-1: spatialMode is kept; add_layer records its kind and every column name", () => {
+    const s = createShadow(snap153);
+    expect(s.layers.get(71)?.spatialMode).toBe("track");
+    applyOpToShadow(s, {
+      op: "add_layer", tempId: -2, widgetId: 42, tableId: 7, renderMode: "classbreak", spatialMode: "track",
+      track: { xColumn: "X", yColumn: "Y", idColumn: "TRACKID", orderColumn: "TIMESTAMP" }, classBreaks: { column: "vehicle_type" },
+    });
+    const l = s.layers.get(-2);
+    expect(l).toMatchObject({ renderMode: "classbreak", spatialMode: "track" });
+    expect(l?.refCols).toEqual(expect.arrayContaining(["X", "Y", "TRACKID", "TIMESTAMP", "vehicle_type"]));
+  });
+  it("SHD153-2: a layer patch updates kind, title and columns", () => {
+    const s = createShadow(snap153);
+    applyOpToShadow(s, { op: "patch", action: { target: { kind: "layer", id: 70 }, configPatch: { renderMode: "classbreak", classBreaks: { column: "fare" }, name: "Fares" } } });
+    expect(s.layers.get(70)).toMatchObject({ renderMode: "classbreak", title: "Fares" });
+    expect(s.layers.get(70)?.refCols).toContain("fare");
+    applyOpToShadow(s, { op: "patch", action: { target: { kind: "layer", id: 70 }, configPatch: { spatialMode: "wkt", wktColumn: "g" } } });
+    expect(s.layers.get(70)?.spatialMode).toBe("wkt");
+  });
+  it("SHD153-3: describeIntent names the layer kind", () => {
+    const s = createShadow(snap153);
+    const add = (renderMode: "raster" | "classbreak" | "heatmap", spatialMode: "latlon" | "track", name: string): AiOp => ({
+      op: "add_layer", tempId: -9, widgetId: 42, tableId: 7, renderMode, spatialMode, name,
+    });
+    expect(describeIntent(add("raster", "latlon", "P"), s)).toBe('Add point layer "P"');
+    expect(describeIntent(add("classbreak", "latlon", "C"), s)).toBe('Add class-break layer "C"');
+    expect(describeIntent(add("raster", "track", "T"), s)).toBe('Add track layer "T"');
+    expect(describeIntent(add("classbreak", "track", "TC"), s)).toBe('Add track class-break layer "TC"');
+    expect(describeIntent(add("heatmap", "latlon", "Pickups"), s)).toBe('Add heatmap layer "Pickups"');
+  });
+});
+
+describe("shadow filter labels (157)", () => {
+  it("SHD-NAME-1: filter labels name the table or view, id only when unknown", () => {
+    const s = createShadow(snap);
+    const af = (id: number, kind = "table") => ({ op: "apply_filter", source: { kind, id }, filters: [{ column: "x", operator: "eq", value: 1 }] }) as AiOp;
+    const cf = (column?: string) => ({ op: "clear_filter", source: { kind: "table", id: 7 }, ...(column ? { column } : {}) }) as AiOp;
+    expect(describeOp(af(7), s)).toBe("Filtered table 7 on x");
+    s.tableNames.set(7, "trips");
+    expect(describeOp(af(7), s)).toBe("Filtered trips on x");
+    expect(describeOp(cf(), s)).toBe("Cleared the filters on trips");
+    expect(describeOp(cf("x"), s)).toBe("Cleared the x filter on trips");
+    expect(describeOp(af(90, "dynamicView"), s)).toBe('Filtered dynamic view "dv" on x');
+    expect(describeOp(af(91, "dynamicView"), s)).toBe("Filtered dynamic view 91 on x");
+    expect(describeIntent(af(7), s)).toBe("Filter trips on x");
+    expect(describeIntent(cf(), s)).toBe("Clear the filters on trips");
   });
 });

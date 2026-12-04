@@ -1,6 +1,6 @@
 // Phase 142-05 Task 1: generated-dashboard lifecycle helpers (create, discard, sweeps, TTL reader). No Kinetica: injected sql.
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import { db, createTable, createWidget, createDashboardLayer, createDashboardDynamicView, listWidgets, getDashboard } from "../src/db";
+import { db, createTable, createWidget, createDashboardLayer, createDashboardDynamicView, listWidgets, getDashboard, listDashboardTables } from "../src/db";
 import {
   createGeneratedDashboard, discardGeneratedDashboard, discardPendingForUser, sweepGeneratedOnBoot, findPendingForUser,
   readAiGeneratedTtlHours, runGeneratedTtlSweepOnce, GeneratePendingError,
@@ -159,5 +159,46 @@ describe("generated lifecycle (GENLIFE)", () => {
     expect(await runGeneratedTtlSweepOnce(now, deps, { AI_GENERATED_TTL_HOURS: "24" })).toEqual({ deleted: 1 });
     expect(getDashboard(old.id)).toBeUndefined();
     expect(getDashboard(fresh.id)).toBeTruthy();
+  });
+});
+
+describe("multi-table generated lifecycle (GENMULTI)", () => {
+  const mk = (n: string) => createTable({ schema: "fleet", name: n, columns: {} }).id;
+  it("GENMLIFE-1 listDashboardTables keeps pick order (main table first) within one second", () => {
+    const A = mk("a1");
+    const B = mk("b1");
+    const C = mk("c1");
+    const d = createGeneratedDashboard({ username: "dee", name: "Multi", tableIds: [C, A, B] });
+    expect(listDashboardTables(d.id).map((t) => t.id)).toEqual([C, A, B]);
+    expect(listWidgets(d.id).filter((w) => w.type === "ai")).toHaveLength(1);
+    expect(d.generated_pending).toBe(true);
+  });
+  it("GENMLIFE-2 discard removes every link and AI session view", async () => {
+    const d = createGeneratedDashboard({ username: "dee", name: "Multi", tableIds: [T, mk("a2"), mk("b2")] });
+    view(d.id, -1);
+    view(d.id, -2);
+    expect(count("dashboard_tables", d.id)).toBe(3);
+    const r = await discardGeneratedDashboard(d.id, { sql: vi.fn().mockResolvedValue({}), principalFor: okPrincipal });
+    expect(r).toEqual({ deleted: true, views: { dropped: 2, failed: 0 } });
+    expect(count("dashboard_tables", d.id)).toBe(0);
+    expect(count("ai_session_views", d.id)).toBe(0);
+  });
+  it("GENMLIFE-3 boot and TTL sweeps delete 3-table pending dashboards, kept ones stay", async () => {
+    const ts = () => [T, mk(`x${Math.random().toString(36).slice(2, 8)}`), mk(`y${Math.random().toString(36).slice(2, 8)}`)];
+    const now = 100 * 3_600_000;
+    const old = createGeneratedDashboard({ username: "dee", name: "Old", tableIds: ts(), now: now - 25 * 3_600_000 });
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    const deps = { sql: vi.fn(), principalFor: okPrincipal };
+    expect(await runGeneratedTtlSweepOnce(now, deps, { AI_GENERATED_TTL_HOURS: "24" })).toEqual({ deleted: 1 });
+    expect(getDashboard(old.id)).toBeUndefined();
+    expect(count("dashboard_tables", old.id)).toBe(0);
+    const p = createGeneratedDashboard({ username: "ann", name: "P", tableIds: ts() });
+    const kept = createGeneratedDashboard({ username: "bob", name: "K", tableIds: ts() });
+    db.prepare("UPDATE dashboards SET generated_pending_at = NULL WHERE id = ?").run(kept.id);
+    expect(await sweepGeneratedOnBoot(deps)).toEqual({ deleted: 1 });
+    expect(getDashboard(p.id)).toBeUndefined();
+    expect(count("dashboard_tables", p.id)).toBe(0);
+    expect(getDashboard(kept.id)).toBeTruthy();
+    expect(count("dashboard_tables", kept.id)).toBe(3);
   });
 });

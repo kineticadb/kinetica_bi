@@ -238,3 +238,155 @@ describe("AUDAPI-12 facet", () => {
     ]);
   });
 });
+
+// Phase 149 (FEEDBACK-V22-02): rating in the AI activity API.
+describe("AUDRATE-1 list carries rating", () => {
+  it("up / down / null", async () => {
+    db.prepare("UPDATE ai_audit SET rating='up' WHERE id=?").run(ids.ask);
+    db.prepare("UPDATE ai_audit SET rating='down' WHERE id=?").run(ids.gen);
+    const b = await json("/api/ai/audit");
+    const by = (k: string) => b.rows.find((r: any) => r.id === ids[k]);
+    expect(by("ask").rating).toBe("up");
+    expect(by("gen").rating).toBe("down");
+    expect(by("legacyask").rating).toBeNull();
+  });
+});
+
+describe("AUDRATE-2 rating filter", () => {
+  it("up / down / none, validated and gated", async () => {
+    db.prepare("UPDATE ai_audit SET rating='up' WHERE id=?").run(ids.ask);
+    db.prepare("UPDATE ai_audit SET rating='down' WHERE id=?").run(ids.gen);
+    ins("mcpok", { kind: "mcp", req: "mcp-1-1" });
+    expect((await json("/api/ai/audit?rating=up")).rows.map((r: any) => r.id)).toEqual([ids.ask]);
+    expect((await json("/api/ai/audit?rating=down")).rows.map((r: any) => r.id)).toEqual([ids.gen]);
+    const p1 = await json("/api/ai/audit?rating=none");
+    // rateable in-window rows: ask, gen, legacyask, deleted, nodash, long, badjson + 60 pg = 67, minus the 2 rated = 65
+    expect(p1.total).toBe(65);
+    const p2 = await json("/api/ai/audit?rating=none&page=2");
+    const all = [...p1.rows, ...p2.rows].map((r: any) => r.id);
+    expect(all).toContain(ids.legacyask);
+    for (const k of ["ask", "gen", "kept", "conflict", "capped", "deadline", "interrupted", "mcpok"]) expect(all).not.toContain(ids[k]);
+    expect((await json("/api/ai/audit?rating=up&outcome=ok")).rows.map((r: any) => r.id)).toEqual([ids.ask]);
+    const bad = await get("/api/ai/audit?rating=bogus");
+    expect(bad.status).toBe(400);
+    expect(await bad.json()).toMatchObject({ code: "AI_AUDIT_BAD_REQUEST" });
+    expect((await get("/api/ai/audit?rating=up", dee)).status).toBe(403);
+  });
+});
+
+describe("AUDRATE-3 detail", () => {
+  it("reasons filtered to known codes, raw note, null when absent", async () => {
+    const note = "<img src=x onerror=alert(1)>";
+    db.prepare("UPDATE ai_audit SET rating='down', rating_reasons=?, rating_note=? WHERE id=?").run('["wrong_chart","bogus"]', note, ids.gen);
+    const d = await json(`/api/ai/audit/${ids.gen}`);
+    expect(d.rating).toBe("down");
+    expect(d.ratingReasons).toEqual(["wrong_chart"]);
+    expect(d.ratingNote).toBe(note);
+    const l = await json(`/api/ai/audit/${ids.legacyask}`);
+    expect(l).toMatchObject({ rating: null, ratingReasons: null, ratingNote: null });
+    db.prepare("UPDATE ai_audit SET rating='down', rating_reasons='not json' WHERE id=?").run(ids.long);
+    expect((await json(`/api/ai/audit/${ids.long}`)).ratingReasons).toBeNull();
+  });
+});
+
+describe("APPRAUD approve-first outcomes (Phase 150)", () => {
+  const CH = JSON.stringify({ applied: ["A"], rejected: [], unticked: ["B"], proposed: ["A", "B"] });
+  it("APPRAUD-1: the Outcome filter accepts the four new values", async () => {
+    for (const o of ["applied", "partly_applied", "rejected", "not_decided"]) {
+      const id = ins(`appr-${o}`, { outcome: o, changes: CH, ts: NOW - 500 });
+      const body = await json(`/api/ai/audit?outcome=${o}`);
+      expect(body.rows.map((r: any) => r.id)).toEqual([id]);
+    }
+  });
+  it("APPRAUD-2: Not rated includes an unrated applied row and excludes a not_decided one", async () => {
+    const a = ins("appr-a", { outcome: "applied", ts: NOW - 400 });
+    const n = ins("appr-n", { outcome: "not_decided", ts: NOW - 400 });
+    const ids2 = (await json("/api/ai/audit?rating=none&outcome=applied,not_decided")).rows.map((r: any) => r.id);
+    expect(ids2).toContain(a);
+    expect(ids2).not.toContain(n);
+  });
+  it("APPRAUD-3: the detail keeps unticked and proposed labels", async () => {
+    const id = ins("appr-d", { outcome: "partly_applied", changes: CH });
+    const d = await json(`/api/ai/audit/${id}`);
+    expect(d.changes.unticked).toEqual(["B"]);
+    expect(d.changes.proposed).toEqual(["A", "B"]);
+  });
+});
+
+describe("152 Viewer AI audit", () => {
+  it("VAIAUD-1: the Outcome filter accepts viewer_ai_off", async () => {
+    const id = ins("vai-off", { outcome: "viewer_ai_off", detail: "viewer_ai_off", ts: NOW - 300 });
+    const res = await get("/api/ai/audit?outcome=viewer_ai_off");
+    expect(res.status).toBe(200);
+    expect((await res.json()).rows.map((r: any) => r.id)).toEqual([id]);
+  });
+  it("VAIAUD-2: the detail returns viewerAi for a restricted row and null otherwise", async () => {
+    const a = ins("vai-af", { ts: NOW - 300 });
+    db.prepare("UPDATE ai_audit SET viewer_ai='answers_filters' WHERE id=?").run(a);
+    expect((await json(`/api/ai/audit/${a}`)).viewerAi).toBe("answers_filters");
+    expect((await json(`/api/ai/audit/${ids.ask}`)).viewerAi).toBeNull();
+  });
+  it("VAIAUD-3: a viewer_ai_off row is not rateable", async () => {
+    const id = ins("vai-rate", { user: "dee", outcome: "viewer_ai_off", ts: NOW - 300 });
+    const res = await fetch(`${base}/api/ai/answers/${id}/rating`, { method: "PUT", headers: { "Content-Type": "application/json", Cookie: dee.cookie }, body: JSON.stringify({ rating: "up" }) });
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ code: "AI_NOT_RATEABLE" });
+  });
+});
+
+describe("Insights kind and Kind filter (155)", () => {
+  const insRow = () =>
+    ins("ins1", {
+      kind: "insights",
+      q: "Find insights",
+      ts: NOW - 200,
+      changes: JSON.stringify({
+        applied: ["Added bar"],
+        rejected: [],
+        findings: [{ headline: "Card trips tip 3x more", chart: "Bar: avg tip" }, { headline: "Night trips are longer", chart: "Line: distance by hour" }],
+        added: ["Card trips tip 3x more"],
+      }),
+    });
+  it("AUDINS-1: the list row carries kind insights and the focus text", async () => {
+    const id = insRow();
+    const row = (await json("/api/ai/audit")).rows.find((r: any) => r.id === id);
+    expect(row.kind).toBe("insights");
+    expect(row.question).toBe("Find insights");
+  });
+  it("AUDINS-2: ?kind narrows on the server, legacy NULL rows derived like the Kind column", async () => {
+    const id = insRow();
+    const ins1 = await json("/api/ai/audit?kind=insights");
+    expect(ins1.total).toBe(1);
+    expect(ins1.rows.map((r: any) => r.id)).toEqual([id]);
+    const ask = await json("/api/ai/audit?kind=ask");
+    const askIds = ask.rows.map((r: any) => r.id);
+    expect(askIds).toContain(ids.ask);
+    expect(askIds).toContain(ids.legacyask);
+    expect(askIds).not.toContain(id);
+    expect(askIds).not.toContain(ids.gen);
+    expect(askIds).not.toContain(ids.legacykeep);
+    const keep = await json("/api/ai/audit?kind=keep");
+    expect(keep.total).toBe(6);
+    expect(keep.rows.map((r: any) => r.id)).toContain(ids.legacykeep);
+    expect((await json("/api/ai/audit?kind=generate")).rows.map((r: any) => r.id)).toEqual([ids.gen]);
+  });
+  it("AUDINS-3: an unknown kind is a 400", async () => {
+    const res = await get("/api/ai/audit?kind=nope");
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ code: "AI_AUDIT_BAD_REQUEST" });
+  });
+  it("AUDINS-4: Not rated includes finished insight runs until rated", async () => {
+    const id = insRow();
+    const none = async () => [...(await json("/api/ai/audit?rating=none")).rows, ...(await json("/api/ai/audit?rating=none&page=2")).rows].map((r: any) => r.id);
+    expect(await none()).toContain(id);
+    db.prepare("UPDATE ai_audit SET rating='up' WHERE id=?").run(id);
+    expect(await none()).not.toContain(id);
+    expect((await json("/api/ai/audit?rating=up")).rows.map((r: any) => r.id)).toContain(id);
+  });
+  it("AUDINS-5: the detail returns findings and added from changes", async () => {
+    const id = insRow();
+    const d = await json(`/api/ai/audit/${id}`);
+    expect(d.changes.findings).toEqual([{ headline: "Card trips tip 3x more", chart: "Bar: avg tip" }, { headline: "Night trips are longer", chart: "Line: distance by hour" }]);
+    expect(d.changes.added).toEqual(["Card trips tip 3x more"]);
+  });
+});

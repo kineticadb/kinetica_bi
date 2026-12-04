@@ -65,6 +65,13 @@ export const AI_FILTER_RULES = `- To filter, call apply_filter: it narrows every
 - Filter values come only from the user's words: use their exact spelling and casing, never guess a value, and never claim how many rows match.
 - Filtering a column again replaces its filter; filters on other columns stay. "Clear the filters" means clear_filter with no arguments (it clears every filter, the user's included).`;
 
+// 153: map layers (AILAYER-V22-01..04). Values never reach the model: the server computes class breaks.
+export const AI_LAYER_RULES = `- Map layers: add_point_layer draws rows as dots, add_class_break_layer colours dots by a column (number ranges, or top values for text), add_track_layer draws paths grouped by a track id and ordered by a time or number column, add_heatmap_layer shows density. The edit tools (edit_point_layer, edit_class_break_layer, edit_track_layer) change a layer and turn it into that kind; edit_heatmap_layer restyles a heatmap and make_heatmap_layer turns another layer into one.
+- Class breaks: name only the column, a method (quantile, equal, stddev, or top_values for text), the number of classes (default 5, at most 10) and a theme; the server computes the classes and colours, so never send break values or colours.
+- Track layers use the columns x, y, TIMESTAMP and TRACKID when the table has them; otherwise name xColumn, yColumn, idColumn and orderColumn. Tell the user which columns a track or class-break layer uses.
+- If a layer call is refused, fix the column the reason names with one of its candidates and call again with the same tempId or layer id.
+- Keep a layer's name unless the user asks to rename it.`;
+
 export const AI_SYSTEM_RULES = `You are the dashboard assistant for Kinetica BI. You help the user by changing their dashboard.
 - Answer by changing the dashboard through the provided tools; do not describe changes you did not make.
 - Use only column names from the provided tables or from describe_table; never invent columns or tables.
@@ -82,6 +89,7 @@ export const AI_SYSTEM_RULES = `You are the dashboard assistant for Kinetica BI.
 - If a call is rejected, fix it and call again with the same tempId or id; after a second rejection stop and tell the user what was skipped and what is available.
 - Removing saved widgets or layers may need the user to confirm; if asked, end your reply with the question.
 - A bar, line or pie chart can switch between those types; for anything else remove it and add a new one.
+${AI_LAYER_RULES}
 ${AI_DV_RULES}
 ${AI_FILTER_RULES}
 ${AI_TRAILER_RULE}`;

@@ -135,6 +135,7 @@ export function applyAiTurn(
 
   // Notes (display only; never written to the answer).
   const notes: string[] = [];
+  const noteEntries: (number | null)[] = []; // 157: entry index per note (null = not tied to one entry)
   const touched = new Set<string>();
   let anyFilterNote = false;
   entries.forEach((e, i) => {
@@ -143,8 +144,8 @@ export function applyAiTurn(
     if (e.result.status === "skipped") {
       if (op.op !== "apply_filter") return;
       const label = sourceLabel(op.source, baseline);
-      if (e.result.reason === "filter_cap") notes.push(AI_FILTER_COPY.skippedCap(label));
-      else if (e.result.reason === "column_not_found") notes.push(AI_FILTER_COPY.skippedColumn(e.result.detail ?? "", label));
+      if (e.result.reason === "filter_cap") { notes.push(AI_FILTER_COPY.skippedCap(label)); noteEntries.push(null); }
+      else if (e.result.reason === "column_not_found") { notes.push(AI_FILTER_COPY.skippedColumn(e.result.detail ?? "", label)); noteEntries.push(null); }
       return;
     }
     const x = executed.find((q) => q.i === i);
@@ -156,30 +157,34 @@ export function applyAiTurn(
       if (x.deltas.length > 0) {
         const chips = x.deltas.map((d) => (d.after ? chip(d.after) : "")).filter(Boolean);
         notes.push(AI_FILTER_COPY.filtered(label, chips.join(", "), n));
+        noteEntries.push(i);
       } else {
         const cur = op.filters.map((f) => currentFilter(op.source, f.column)).filter((f): f is ActiveFilter => !!f);
         notes.push(AI_FILTER_COPY.alreadyFiltered(label, cur.map(chip).join(", ")));
+        noteEntries.push(i);
       }
       anyFilterNote = true;
     } else if (op.op === "clear_filter" && x.deltas.length > 0) {
       if (op.source && op.column) notes.push(AI_FILTER_COPY.clearedColumn(op.column, sourceLabel(op.source, baseline), n));
       else if (op.source) notes.push(AI_FILTER_COPY.clearedSource(sourceLabel(op.source, baseline), n));
-      else {
-        notes.push(AI_FILTER_COPY.clearedAll(n));
-        if (useSpatialFilterStore.getState().shapes.length > 0) notes.push(AI_FILTER_COPY.shapesLeft);
+      else notes.push(AI_FILTER_COPY.clearedAll(n));
+      noteEntries.push(i);
+      if (!op.source && useSpatialFilterStore.getState().shapes.length > 0) {
+        notes.push(AI_FILTER_COPY.shapesLeft);
+        noteEntries.push(null);
       }
       anyFilterNote = true;
     }
   });
-  if (scopedIds.size > 0) notes.push(AI_FILTER_COPY.skippedScoped(scopedIds.size));
+  if (scopedIds.size > 0) { notes.push(AI_FILTER_COPY.skippedScoped(scopedIds.size)); noteEntries.push(null); }
   if (anyFilterNote) {
     const cols: string[] = [];
     for (const [key, list] of Object.entries(currentFilterColumns())) {
       for (const c of list) if (!touched.has(`${key}|${c}`) && !cols.includes(c)) cols.push(c);
     }
-    if (cols.length > 0) notes.push(AI_FILTER_COPY.stillOn(cols.slice(0, 5)));
+    if (cols.length > 0) { notes.push(AI_FILTER_COPY.stillOn(cols.slice(0, 5))); noteEntries.push(null); }
   }
-  if (notes.length > 0) useAiSessionStore.getState().appendFilterNotes(turnId, notes);
+  if (notes.length > 0) useAiSessionStore.getState().appendFilterNotes(turnId, notes, undefined, noteEntries);
 
   // D-17: client-side zero-row check for applied filters; the filter stays applied either way.
   const checks: ZeroRowCheck[] = [];

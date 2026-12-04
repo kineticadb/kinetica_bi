@@ -1454,6 +1454,7 @@ describe("CbConfigForm", () => {
         tableName="taxi"
       />,
     );
+    fireEvent.change(screen.getByLabelText("N (number of break rows)"), { target: { value: "5" } }); // 156 D2: N now starts at the 2 existing rows
     fireEvent.click(screen.getByLabelText("Auto-suggest breaks"));
     const dialog = screen.getByRole("dialog");
     expect(dialog).toBeInTheDocument();
@@ -1499,6 +1500,7 @@ describe("CbConfigForm", () => {
         tableName="taxi"
       />,
     );
+    fireEvent.change(screen.getByLabelText("N (number of break rows)"), { target: { value: "5" } }); // 156 D2: N now starts at the 2 existing rows
     fireEvent.click(screen.getByLabelText("Auto-suggest breaks"));
     expect(screen.getByRole("dialog")).toBeInTheDocument();
 
@@ -1670,5 +1672,22 @@ describe("trackContext per-break advanced hiding (RENDER-V19-03)", () => {
     // Per-break advanced chevron must be ABSENT (trackContext hides only the advanced panel)
     expect(screen.queryByLabelText("Toggle advanced for row 1")).toBeNull();
     expect(screen.queryByLabelText("Toggle advanced for row 2")).toBeNull();
+  });
+});
+
+describe("CbConfigForm N follows the saved breaks (156 UAT D2)", () => {
+  const ranges = (k: number) => Array.from({ length: k }, (_, i) => ({ min: i, max: i + 1, color: "FFE41A1C" }));
+  it("CBN156-1: N starts at the layer's break count, not counting <other>", () => {
+    const other = { value: "<other>", color: "FF6B7280" };
+    render(<CbConfigForm config={makeCbConfig({ attr: "fare", breaks: [...ranges(7), other], includeOtherBucket: true })} onChange={vi.fn()} columns={baseColumns} />);
+    expect(screen.getByTestId("cb-n-value").textContent).toBe("7");
+    expect((screen.getByLabelText("N (number of break rows)") as HTMLInputElement).value).toBe("7");
+  });
+  it("CBN156-2: no breaks keeps the default 5; counts outside 2..16 are clamped", () => {
+    const { unmount } = render(<CbConfigForm config={makeCbConfig({ attr: "fare" })} onChange={vi.fn()} columns={baseColumns} />);
+    expect(screen.getByTestId("cb-n-value").textContent).toBe("5");
+    unmount();
+    render(<CbConfigForm config={makeCbConfig({ attr: "fare", breaks: ranges(20) })} onChange={vi.fn()} columns={baseColumns} />);
+    expect(screen.getByTestId("cb-n-value").textContent).toBe("16");
   });
 });

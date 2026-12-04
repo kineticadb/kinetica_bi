@@ -278,3 +278,120 @@ describe("DashboardsPage Generate form (Phase 142 Plan 03)", () => {
     expect(screen.getAllByText(/Not kept yet/)).toHaveLength(1);
   });
 });
+
+describe("DashboardsPage Generate form, several tables (Phase 154)", () => {
+  const HELPER_ONE = "The AI builds 4 to 8 charts from this table. Nothing is saved until you keep it.";
+  const HELPER_MANY = "The AI builds 4 to 8 charts from these tables and joins them where it can. Nothing is saved until you keep it.";
+  const pick = async (label: string, id: number) => {
+    await userEvent.selectOptions(await screen.findByLabelText(label), String(id));
+  };
+  const add = async () => userEvent.click(screen.getByRole("button", { name: "Add table" }));
+  const nameValue = () => (screen.getByPlaceholderText("Dashboard name") as HTMLInputElement).value;
+
+  beforeEach(() => {
+    registerAllChartTypes();
+    seedDesignerStore();
+    grantAi();
+    useAiSessionStore.getState().reset();
+    useFilterStore.getState().reset();
+    __resetAiConfigCacheForTest();
+    __resetGenerateIntentForTest();
+    for (const m of [listDashboards, listTables, getAiConfig, generateDashboard, discardGeneratedDashboard, createDashboard]) mocked(m).mockReset();
+    mocked(listDashboards).mockResolvedValue([]);
+    mocked(listTables).mockResolvedValue([
+      { id: 7, name: "nyctaxi", schema: "demo", columns: {}, ...stamp },
+      { id: 8, name: "zones", schema: "demo", columns: {}, ...stamp },
+      { id: 9, name: "vendors", schema: "demo", columns: {}, ...stamp },
+    ]);
+    mocked(getAiConfig).mockResolvedValue({ enabled: true });
+    mocked(discardGeneratedDashboard).mockResolvedValue(undefined);
+    try { localStorage.clear(); } catch { /* ignore */ }
+  });
+
+  it("GENMFORM-1: Add table adds Table 2 and switches the wording; remove switches back", async () => {
+    await openForm();
+    await tick();
+    expect(screen.getByText(HELPER_ONE)).toBeTruthy();
+    await add();
+    expect(await screen.findByLabelText("Table 2")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Remove table 2" })).toBeTruthy();
+    expect(screen.getByLabelText("Generate from tables")).toBeTruthy();
+    expect(screen.queryByLabelText("Generate from a table")).toBeNull();
+    expect(screen.getByText(HELPER_MANY)).toBeTruthy();
+    await userEvent.click(screen.getByRole("button", { name: "Remove table 2" }));
+    expect(screen.queryByLabelText("Table 2")).toBeNull();
+    expect(screen.getByLabelText("Generate from a table")).toBeTruthy();
+    expect(screen.getByText(HELPER_ONE)).toBeTruthy();
+  });
+
+  it("GENMFORM-2: up to 4 rows, then Add table is gone", async () => {
+    await openForm();
+    await tick();
+    await add();
+    await add();
+    await add();
+    for (const l of ["Table", "Table 2", "Table 3", "Table 4"]) expect(screen.getByLabelText(l)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Add table" })).toBeNull();
+  });
+
+  it("GENMFORM-3: a picked table is not offered elsewhere; Generate needs every row", async () => {
+    await openForm();
+    await tick();
+    await pick("Table", 7);
+    await add();
+    const second = (await screen.findByLabelText("Table 2")) as HTMLSelectElement;
+    expect(Array.from(second.options).some((o) => o.value === "7")).toBe(false);
+    expect(Array.from(second.options).some((o) => o.value === "8")).toBe(true);
+    const btn = screen.getByRole("button", { name: "Generate dashboard" }) as HTMLButtonElement;
+    expect(btn.disabled).toBe(true);
+    await pick("Table 2", 8);
+    expect(btn.disabled).toBe(false);
+  });
+
+  it("GENMFORM-4: the suggested name follows the rows until the user types one", async () => {
+    await openForm();
+    await tick();
+    await pick("Table", 7);
+    expect(nameValue()).toBe("nyctaxi overview");
+    await add();
+    await pick("Table 2", 8);
+    expect(nameValue()).toBe("nyctaxi and 1 more overview");
+    await add();
+    await pick("Table 3", 9);
+    expect(nameValue()).toBe("nyctaxi and 2 more overview");
+    await userEvent.click(screen.getByRole("button", { name: "Remove table 3" }));
+    expect(nameValue()).toBe("nyctaxi and 1 more overview");
+    await userEvent.type(screen.getByPlaceholderText("Dashboard name"), "!");
+    await add();
+    await pick("Table 3", 9);
+    expect(nameValue()).toBe("nyctaxi and 1 more overview!");
+  });
+
+  it("GENMFORM-5: several tables post tableIds in row order and queue the multi question", async () => {
+    mocked(generateDashboard).mockResolvedValue({ ok: true, dashboard: generated });
+    await openForm();
+    await tick();
+    await pick("Table", 7);
+    await add();
+    await pick("Table 2", 8);
+    await userEvent.click(screen.getByRole("button", { name: "Generate dashboard" }));
+    await openViewShown();
+    expect(generateDashboard).toHaveBeenCalledTimes(1);
+    expect(generateDashboard).toHaveBeenCalledWith({ name: "nyctaxi and 1 more overview", tableIds: [7, 8] });
+    expect(takeGenerateIntent(42)).toEqual({ question: "Create a starter dashboard from these tables." });
+  });
+
+  it("GENMFORM-6: the server refusal shows in .error and stores no intent", async () => {
+    mocked(generateDashboard).mockResolvedValue({ ok: false, kind: "error", message: "You can't read demo.zones in Kinetica." });
+    await openForm();
+    await tick();
+    await pick("Table", 7);
+    await add();
+    await pick("Table 2", 8);
+    await userEvent.click(screen.getByRole("button", { name: "Generate dashboard" }));
+    const err = await screen.findByText("You can't read demo.zones in Kinetica.");
+    expect(err.className).toBe("error");
+    expect(takeGenerateIntent(42)).toBeNull();
+  });
+});
+

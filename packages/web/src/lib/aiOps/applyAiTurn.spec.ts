@@ -58,6 +58,23 @@ describe("applyAiTurn", () => {
     expect(lastTurn().answer).toBe("Done.");
   });
 
+  it("AAT-NOTE-1: each per-entry filter note records the entry that produced it; untied notes are null", () => {
+    applyAiTurn({ prompt: "q", answer: "Done.", ops: credit }, baseline, { checkZeroRows: vi.fn() });
+    const c = lastTurn().chat;
+    expect(c?.filterNotes?.[0]).toBe("Filtered trips to payment_type = 'Credit' (3 widgets).");
+    expect(c?.filterNoteEntries?.[0]).toBe(0);
+    expect(c?.filterNoteEntries?.length).toBe(c?.filterNotes?.length);
+    ss().reset();
+    fs().reset();
+    fs().addFilter(5, user("vendor_id", "V1"));
+    applyAiTurn({ prompt: "q", answer: "Done.", ops: credit }, baseline, { checkZeroRows: vi.fn() });
+    const c2 = lastTurn().chat!;
+    const k = c2.filterNotes!.indexOf("Your vendor_id filter is still on.");
+    expect(k).toBeGreaterThan(0);
+    expect(c2.filterNoteEntries![k]).toBeNull();
+    expect(c2.filterNoteEntries!.length).toBe(c2.filterNotes!.length);
+  });
+
   it("AAT-4 (D-06): untouched user filter is named as still on", () => {
     fs().addFilter(5, user("vendor_id", "V1"));
     applyAiTurn({ prompt: "q", answer: "Done.", ops: credit }, baseline, { checkZeroRows: vi.fn() });

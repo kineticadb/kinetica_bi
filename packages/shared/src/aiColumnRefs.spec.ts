@@ -57,3 +57,18 @@ describe("aiColumnRefs (139)", () => {
     expect([...AI_COLUMN_BINDING_KEYS]).toEqual(["metric", "metricColumn", "groupByColumn", "groupByColumns"]);
   });
 });
+
+describe("aiLayerColumnRefs top-level cb/track (153)", () => {
+  it("REFS153-1 class-break attr from cb_config (string or object), malformed ignored, no values", () => {
+    const cb = { attr: "fare_amount", valsType: "numeric", breaks: [{ min: 13371337.25, max: 99999 }] };
+    const cfg = { renderMode: "classbreak", latColumn: "lat", lonColumn: "lon" };
+    expect(aiLayerColumnRefs(cfg, { cb_config: JSON.stringify(cb) })).toEqual(["lat", "lon", "fare_amount"]);
+    expect(aiLayerColumnRefs(cfg, { cb_config: cb })).toEqual(["lat", "lon", "fare_amount"]);
+    expect(aiLayerColumnRefs(cfg, { cb_config: "{not json" })).toEqual(["lat", "lon"]);
+  });
+  it("REFS153-2 track columns from track_config; one-arg calls unchanged", () => {
+    const tr = { enabled: true, xCol: "X", yCol: "Y", trackIdAttr: "TRACKID", trackOrderAttr: "TIMESTAMP" };
+    expect(aiLayerColumnRefs({ spatialMode: "track", latColumn: "", lonColumn: "" }, { track_config: JSON.stringify(tr) })).toEqual(["X", "Y", "TRACKID", "TIMESTAMP"]);
+    expect(aiLayerColumnRefs({ latColumn: "lat", lonColumn: "lon" })).toEqual(["lat", "lon"]);
+  });
+});

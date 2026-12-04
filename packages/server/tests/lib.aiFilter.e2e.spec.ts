@@ -66,7 +66,7 @@ describe("AI filters e2e (scripted provider, real tools + gateway + loop)", () =
   it("E2EF-1 no tableId resolves the single source and stamps the typed filter", async () => {
     const r = await run([turn(call("a", "apply_filter", { column: "payment_type", value: "Credit" })), final("Done.")]);
     expect(r.ops).toEqual([{ op: "apply_filter", source: { kind: "table", id: 5 }, filters: [{ column: "payment_type", operator: "eq", value: "Credit", dataType: "string" }] }]);
-    expect(r.applied[0]).toBe("Filtered table 5 on payment_type");
+    expect(r.applied[0]).toBe("Filtered trips on payment_type");
   });
 
   it("E2EF-2 column on two tables asks which one", async () => {
@@ -109,6 +109,6 @@ describe("AI filters e2e (scripted provider, real tools + gateway + loop)", () =
     const toolResults = r.requests.flatMap((q) => q.messages.filter((m) => m.role === "tool"));
     expect(toolResults.length).toBeGreaterThan(0);
     for (const m of toolResults) expect(JSON.stringify(m)).not.toContain(V);
-    expect(JSON.stringify(toolResults)).toContain("OK: Filtered table 5 on payment_type");
+    expect(JSON.stringify(toolResults)).toContain("OK: Filtered trips on payment_type");
   });
 });

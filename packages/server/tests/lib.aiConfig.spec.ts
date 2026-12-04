@@ -182,7 +182,7 @@ describe("Phase 139 AI dynamic-view limits", () => {
   };
   it("CFGDV-1: defaults", () => {
     const c = cfg();
-    expect([c.dvMaxRecords, c.dvMaxJoins, c.dvMaxPerSession, c.dvPreflightTimeoutMs]).toEqual([100000, 2, 5, 30000]);
+    expect([c.dvMaxRecords, c.dvMaxJoins, c.dvMaxPerSession, c.dvPreflightTimeoutMs]).toEqual([100000, 3, 5, 30000]);
   });
   it("CFGDV-2: overrides", () => {
     expect(cfg({ AI_DV_MAX_RECORDS: "5000" }).dvMaxRecords).toBe(5000);
@@ -202,7 +202,7 @@ describe("Phase 139 AI dynamic-view limits", () => {
   });
   it("CFGDV-4: log line", () => {
     const line = formatAiConfigLog(parseAiConfig(OLLAMA))!;
-    expect(line).toContain("dvMaxRecords=100000 dvMaxJoins=2 dvMaxPerSession=5");
+    expect(line).toContain("dvMaxRecords=100000 dvMaxJoins=3 dvMaxPerSession=5");
     expect(line).toContain("capPerHour=30 capPerDay=off historyTurns=6 maxNewWidgets=6 toolMode=native");
   });
 });
@@ -237,7 +237,7 @@ describe("Phase 140 AI query limits", () => {
   it("CFGQ-4: log line", () => {
     const line = formatAiConfigLog(parseAiConfig({ ...OLLAMA, AI_API_KEY: "sk-test-QKEY" }))!;
     expect(line).toContain("queryMaxRows=200 queryMaxChars=20000 queryTimeoutMs=30000 queryMaxPerAnswer=5");
-    expect(line).toContain("dvMaxRecords=100000 dvMaxJoins=2 dvMaxPerSession=5");
+    expect(line).toContain("dvMaxRecords=100000 dvMaxJoins=3 dvMaxPerSession=5");
     expect(line).not.toContain("sk-test-QKEY");
   });
 });

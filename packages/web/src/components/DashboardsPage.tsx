@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useAuthStore } from "../store/auth";
 import { PERMISSIONS } from "../lib/permissions";
@@ -29,7 +29,7 @@ import {
   type ImportReportDto,  // Phase 121 (DXIM-V124-10)
 } from "../api/client";
 import { useApiQuery } from "../hooks/useApiQuery";
-import { setGenerateIntent } from "../lib/aiSession/generateIntent";  // 142 (D-01): take-once first ask
+import { setGenerateIntent, GENERATE_DEFAULT_QUESTION, GENERATE_MULTI_DEFAULT_QUESTION } from "../lib/aiSession/generateIntent";  // 142 (D-01): take-once first ask
 import { toSessionDvRows } from "../lib/aiDv/sessionDvRows";
 import { useDynamicViewMaterializeChain } from "../hooks/useDynamicViewMaterializeChain";  // Phase 35 (DV-V16-13)
 import { useViewKeepAlive } from "../hooks/useViewKeepAlive";  // Phase 78 (TTLKEEP-V115-01)
@@ -82,15 +82,18 @@ import { aggregateSpatialTargetsByTable } from "../lib/spatialTargets";
 import { buildChipText } from "../lib/columnTypes";
 import { getAllChartTypes, getChartType } from "./charts/registry";
 import { openDashboardUrl, leaveDashboardUrl, clearDashboardUrl, readDashboardIdFromSearch, readDashboardModeFromSearch, setDashboardMode, type DashboardMode } from "../lib/dashboardUrl";  // Phase 113 (DLINK-V121-01/06/07) + Phase 117 (DSET-V122-01/02/06)
+import type { ViewerAiMode } from "@kinetica-bi/shared";
+import { useViewerAiStore, isViewerAiRestricted } from "../store/viewerAiStore";
 import { resolveRect, placeWidget, refitTextLayouts, textCharsPerLine, AI_DEFAULT_SIZE, AI_MIN_W, AI_MIN_H, type GridRect } from "@kinetica-bi/shared";
 import { DEFAULT_LAYER_CONFIG } from "../lib/layerDefaults";
 import { useAiConfigured } from "../lib/aiSession/aiAvailability";
 import { AI_ASSISTANT_TYPE, AI_ASSISTANT_DEFAULT_SIZE } from "../lib/aiSession/constants";
-import { useAiSessionStore, selectHasUnsavedAiChanges, hasUnsavedAiChanges } from "../store/aiSessionStore";
+import { useAiSessionStore, selectHasUnsavedAiChanges, selectPendingProposal, hasUnsavedAiChanges, hasPendingProposal } from "../store/aiSessionStore";
 import { removesSavedContent } from "../lib/aiSession/mcpHandoff";
 import { requestLeave } from "../lib/aiLeaveGuard";  // Phase 134 (AISES-V20-01/07)
 import { useAiEditLock, isAiEditLocked } from "../hooks/useAiEditLock";
 import { useAiSessionActions } from "../hooks/useAiSessionActions";
+import { useProposalGhosts } from "../hooks/useProposalGhosts";
 import type { SessionBaseline } from "../lib/aiSession/types";
 import { AiChangeBar } from "./AiChangeBar";
 import { GeneratedPendingNote, GeneratedDiscardDialog } from "./GeneratedDashboardBar";  // 142 (D-05/D-07)
@@ -195,7 +198,7 @@ const DashboardsPage = ({ onViewChange, initialOpenDashboard }: {
       // entry the browser just popped and ask. Discard resets the session BEFORE proceed(), so
       // the popstate fired by leaveDashboardUrl()'s history.back() takes the clean path.
       // MEDIUM confidence; fallback documented in 134-08-PLAN.
-      if (openId !== null && readDashboardIdFromSearch(window.location.search) === null && hasUnsavedAiChanges()) {
+      if (openId !== null && readDashboardIdFromSearch(window.location.search) === null && (hasUnsavedAiChanges() || hasPendingProposal())) {
         openDashboardUrl(openId);
         requestLeave(() => {
           leaveDashboardUrl();
@@ -604,11 +607,34 @@ const DashboardCreate = ({
   const aiOn = useAiConfigured(canAi) === true;
   const [generate, setGenerate] = useState(false);
   const [tables, setTables] = useState<TableDto[] | null>(null);
-  const [tableId, setTableId] = useState<number | null>(null);
+  const [rows, setRows] = useState<(number | null)[]>([null]);
+  const [autoName, setAutoName] = useState("");
   const [prompt, setPrompt] = useState("");
   const [pending, setPending] = useState<{ id: number; name: string } | null>(null);
   const inFlight = useRef(false);
   const generating = generate && canAi && aiOn;
+  const multi = rows.length > 1;
+  const ids = rows.filter((x): x is number => x !== null);
+  const ready = ids.length === rows.length;
+  const nameFor = (r: (number | null)[]) => {
+    const first = tables?.find((t) => t.id === r[0]);
+    if (!first) return "";
+    const more = r.filter((x) => x !== null).length - 1;
+    return more > 0 ? `${first.name} and ${more} more overview` : `${first.name} overview`;
+  };
+  // 154: fill only while the name is empty or still the form's own suggestion
+  const applyRows = (r: (number | null)[]) => {
+    setRows(r);
+    const n = nameFor(r);
+    if (n && (!name.trim() || name === autoName)) {
+      setName(n);
+      setAutoName(n);
+    }
+  };
+  const setRow = (i: number, id: number) => applyRows(rows.map((x, j) => (j === i ? id : x)));
+  const addRow = () => applyRows([...rows, null]);
+  const removeRow = (i: number) => applyRows(rows.filter((_, j) => j !== i));
+  const available = (i: number) => (tables ?? []).filter((t) => !rows.some((x, j) => j !== i && x === t.id));
 
   useEffect(() => {
     if (!generating || tables !== null) return;
@@ -629,7 +655,7 @@ const DashboardCreate = ({
   };
 
   const handleGenerate = async () => {
-    if (inFlight.current || tableId === null) return;
+    if (inFlight.current || !ready) return;
     inFlight.current = true;
     setSaving(true);
     setSaveError(null);
@@ -639,10 +665,10 @@ const DashboardCreate = ({
       const r = await generateDashboard({
         name: name.trim(),
         ...(description.trim() ? { description: description.trim() } : {}),
-        tableId
+        ...(multi ? { tableIds: ids } : { tableId: ids[0] })
       });
       if (r.ok) {
-        setGenerateIntent(r.dashboard.id, prompt);
+        setGenerateIntent(r.dashboard.id, prompt, multi ? GENERATE_MULTI_DEFAULT_QUESTION : GENERATE_DEFAULT_QUESTION);
         onGenerated(r.dashboard);
       } else if (r.kind === "pending") {
         setPending(r.existing);
@@ -686,7 +712,7 @@ const DashboardCreate = ({
           {canAi && aiOn && (
             <div className="config-group">
               <label className="config-toggle">
-                <input type="checkbox" checked={generate} onChange={(e) => setGenerate(e.target.checked)} /> Generate from a table
+                <input type="checkbox" checked={generate} onChange={(e) => setGenerate(e.target.checked)} /> {multi ? "Generate from tables" : "Generate from a table"}
               </label>
               {generate && (
                 <>
@@ -694,25 +720,52 @@ const DashboardCreate = ({
                     <span className="ds-field-label">Table</span>
                     <select
                       className="ds-select"
-                      value={tableId ?? ""}
-                      onChange={(e) => {
-                        const id = Number(e.target.value);
-                        setTableId(id);
-                        const t = tables?.find((x) => x.id === id);
-                        if (t && !name.trim()) setName(`${t.name} overview`);
-                      }}
+                      value={rows[0] ?? ""}
+                      onChange={(e) => setRow(0, Number(e.target.value))}
                     >
                       <option value="" disabled>Choose a table</option>
-                      {tables?.map((t) => (
+                      {available(0).map((t) => (
                         <option key={t.id} value={t.id}>{t.schema ? `${t.schema}.${t.name}` : t.name}</option>
                       ))}
                     </select>
                   </label>
+                  {rows.slice(1).map((row, k) => {
+                    const i = k + 1;
+                    const n = i + 1;
+                    return (
+                      <div className="ds-field" key={i}>
+                        <span className="ds-field-label">Table {n}</span>
+                        <div className="ds-actions gen-table-row">
+                          <select
+                            className="ds-select"
+                            aria-label={`Table ${n}`}
+                            value={row ?? ""}
+                            onChange={(e) => setRow(i, Number(e.target.value))}
+                          >
+                            <option value="" disabled>Choose a table</option>
+                            {available(i).map((t) => (
+                              <option key={t.id} value={t.id}>{t.schema ? `${t.schema}.${t.name}` : t.name}</option>
+                            ))}
+                          </select>
+                          <button type="button" className="ghost-sm" aria-label={`Remove table ${n}`} onClick={() => removeRow(i)}>×</button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                  {rows.length < 4 && (
+                    <div className="ds-actions">
+                      <button type="button" className="ghost-sm" onClick={addRow}>Add table</button>
+                    </div>
+                  )}
                   <label className="ds-field">
                     <span className="ds-field-label">What do you want to see?</span>
                     <input value={prompt} onChange={(e) => setPrompt(e.target.value)} placeholder="Optional, for example: tips by payment type" />
                   </label>
-                  <span className="muted">The AI builds 4 to 8 charts from this table. Nothing is saved until you keep it.</span>
+                  <span className="muted">
+                    {multi
+                      ? "The AI builds 4 to 8 charts from these tables and joins them where it can. Nothing is saved until you keep it."
+                      : "The AI builds 4 to 8 charts from this table. Nothing is saved until you keep it."}
+                  </span>
                 </>
               )}
             </div>
@@ -729,7 +782,7 @@ const DashboardCreate = ({
             saveError && <div className="error">{saveError}</div>
           )}
           {generating ? (
-            <button className="btn-primary" onClick={handleGenerate} disabled={saving || !name.trim() || tableId === null}>
+            <button className="btn-primary" onClick={handleGenerate} disabled={saving || !name.trim() || !ready}>
               {saving ? "Generating…" : "Generate dashboard"}
             </button>
           ) : (
@@ -788,6 +841,7 @@ const DashboardOpen = ({
   const pending = dashboard.generated_pending === true;
   const hasPermission = useAuthStore((s) => s.hasPermission);
   const rawCanEdit         = hasPermission(PERMISSIONS.DASHBOARDS_EDIT);
+  const canCreatePerm      = hasPermission(PERMISSIONS.DASHBOARDS_CREATE);
   const rawCanConfigure    = hasPermission(PERMISSIONS.WIDGETS_CONFIGURE);
   const rawCanDynamicViews = hasPermission(PERMISSIONS.DYNAMIC_VIEWS_MANAGE);
   const rawCanLayers       = hasPermission(PERMISSIONS.LAYERS_MANAGE);
@@ -820,6 +874,24 @@ const DashboardOpen = ({
     const updated = await updateDashboard(dashboard.id, { filter_display_mode: mode });
     onDashboardUpdated?.(updated);
   };
+
+  const handleChangeViewerAi = async (mode: ViewerAiMode) => {
+    if (isAiEditLocked()) return;
+    const updated = await updateDashboard(dashboard.id, { viewer_ai: mode });
+    onDashboardUpdated?.(updated);
+  };
+
+  // 152: publish the effective Viewer AI mode for THIS user before paint, so a restricted user never sees an ask
+  // box flash. RAW edit permission (not the lock-ANDed canEdit), exactly as AiChangeBar decides canKeep.
+  useLayoutEffect(() => {
+    useViewerAiStore.getState().set({
+      dashboardId: dashboard.id,
+      mode: dashboard.viewer_ai ?? "session_only",
+      restricted: isViewerAiRestricted({ canEdit: rawCanEdit, ownUnkept: pending, canCreate: canCreatePerm }),
+    });
+  }, [dashboard.id, dashboard.viewer_ai, rawCanEdit, pending, canCreatePerm]);
+  // 152: leaving or switching dashboards drops the mode.
+  useEffect(() => () => useViewerAiStore.getState().reset(), [dashboard.id]);
 
   // v1.16 Aurora single-bar layout: hoist this dashboard's title + toolbar into the
   // topbar strip via a portal, instead of a separate header row below the topbar.
@@ -869,16 +941,19 @@ const DashboardOpen = ({
   // keyed on the dirty boolean keeps StrictMode (mount, cleanup, mount) at exactly one live
   // listener. Never reset() here: the unmount cleanup chain (134-05) is what discards.
   const aiDirty = useAiSessionStore(selectHasUnsavedAiChanges);
+  // 150: a pending proposal also arms the warning (leave checks only; the edit lock stays on aiDirty).
+  const aiPending = useAiSessionStore((s) => selectPendingProposal(s) !== null);
+  const aiLeaveArmed = aiDirty || aiPending;
   useEffect(() => {
-    if (!aiDirty) return;
+    if (!aiLeaveArmed) return;
     const onBeforeUnload = (e: BeforeUnloadEvent) => {
-      if (!hasUnsavedAiChanges()) return;
+      if (!hasUnsavedAiChanges() && !hasPendingProposal()) return;
       e.preventDefault();
       e.returnValue = "";
     };
     window.addEventListener("beforeunload", onBeforeUnload);
     return () => window.removeEventListener("beforeunload", onBeforeUnload);
-  }, [aiDirty]);
+  }, [aiLeaveArmed]);
   // Phase 134 D-07: ONE lock source AND-ed into the four gates; every toolbar button,
   // WidgetCard control, Reconfigure CTA and saved-item drag/resize reads these.
   const canEdit         = rawCanEdit && !editLocked;
@@ -1101,10 +1176,28 @@ const DashboardOpen = ({
     tables: associatedTables.map((t) => ({ id: t.id, schema: t.schema, name: t.name, columns: t.columns })),
     maxBarGroupBySeriesCap: useAuthStore.getState().maxBarGroupBySeriesCap,
   };
+  // 150: dimmed previews of a pending proposal. Render-only; never in derived, geometry, the lock or the snapshot.
+  const ghosts = useProposalGhosts(() => aiBaselineRef.current);
+  const ghostIds = useMemo(() => new Set((ghosts?.widgets ?? []).map((g) => g.id)), [ghosts]);
+  const gridWidgets = useMemo(
+    () => (ghosts ? [...effectiveWidgets, ...ghosts.widgets.filter((g) => !effectiveWidgets.some((w) => w.id === g.id))] : effectiveWidgets),
+    [effectiveWidgets, ghosts],
+  );
+  const gridLayouts = useMemo(() => {
+    if (!ghosts) return layouts;
+    const out: LayoutItem[] = [...layouts];
+    for (const g of ghosts.widgets) {
+      if (out.some((l) => l.i === String(g.id))) continue;
+      const rect: GridRect = ghosts.rects[g.id] ?? placeWidget(out, (AI_DEFAULT_SIZE as Record<string, { w: number; h: number }>)[g.type] ?? { w: 18, h: 24 });
+      out.push({ i: String(g.id), x: rect.x, y: rect.y, w: rect.w, h: rect.h, minW: AI_MIN_W, minH: AI_MIN_H, static: true });
+    }
+    return out;
+  }, [layouts, ghosts]);
   const aiActions = useAiSessionActions(() => aiBaselineRef.current!);
   // 137: ONE AskContext for every AI widget. Latest values live in a ref so the object is stable
   // per dashboard; the snapshot is the EFFECTIVE dashboard (saved + session, incl. layout).
   const aiSnapRef = useRef({ effectiveWidgets, layouts, layers, dynamicViews, associatedTables });
+  // 150: never the ghost lists - Apply re-checks against this snapshot
   aiSnapRef.current = { effectiveWidgets, layouts, layers, dynamicViews, associatedTables };
   const aiAskContext = useMemo<AskContext>(() => ({
     dashboardId: dashboard.id,
@@ -1588,14 +1681,14 @@ const DashboardOpen = ({
   const handleLayoutChange = (layout: Layout) => {
     // 141 UAT: after a list swap (Keep) RGL first reports its stale pre-swap layout. A callback whose ids are not
     // exactly the widgets on screen is stale; persisting it overwrote just-saved rects (and looped). Ignore it.
-    const onScreen = new Set(layouts.map((l) => l.i));
+    const onScreen = new Set(gridLayouts.map((l) => l.i));
     if (layout.length !== onScreen.size || layout.some((item) => !onScreen.has(item.i))) return;
     // 142 UAT: below the 36-col breakpoints RGL reports its auto-generated, column-clamped fallback. It is a display
     // reflow of the stored 36-col layout, never a user edit: persisting it corrupted saved and AI-session geometry.
     if (GRID_COLS[activeGridBreakpoint(width, isPanelMode)] !== 36) return;
     // Phase 134: AI-widget rects (negative temp ids) go to session geometry, never the DB.
     for (const item of layout) {
-      if (Number(item.i) < 0) {
+      if (Number(item.i) < 0 && !ghostIds.has(Number(item.i))) {
         useAiSessionStore.getState().setGeometry(Number(item.i), { x: item.x, y: item.y, w: item.w, h: item.h });
       }
     }
@@ -1620,6 +1713,14 @@ const DashboardOpen = ({
         return { ...w, config: { ...w.config, layout: { x: item.x, y: item.y, w: item.w, h: item.h } } };
       })
     );
+  };
+
+  // 151: a finished drag/resize of an AI item is a hand edit (Undo warns it will be lost). onLayoutChange also fires for
+  // first placement and reflow, so it cannot tell; never persist anything here (handleLayoutChange owns geometry).
+  const handleAiItemStop = (_layout: Layout, _old: LayoutItem | null, item: LayoutItem | null) => {
+    const id = Number(item?.i);
+    if (!item || !Number.isFinite(id) || id >= 0 || ghostIds.has(id)) return;
+    useAiSessionStore.getState().markUserMoved([id]);
   };
 
   // ─── Phase 12: Layers debounced auto-save ──────────────────────────────
@@ -1835,7 +1936,7 @@ const DashboardOpen = ({
         ref={containerRef as React.RefObject<HTMLDivElement>}
         className={isPanelMode ? "filter-panel-grid-wrap" : undefined}
       >
-      {effectiveWidgets.length > 0 && mounted && (
+      {gridWidgets.length > 0 && mounted && (
         <ResponsiveGridLayout
           className="dashboard-grid"
           width={width}
@@ -1862,21 +1963,24 @@ const DashboardOpen = ({
           rowHeight={5}
           margin={[8, 8]}
           containerPadding={[8, 8]}
-          layouts={{ lg: layouts }}
+          layouts={{ lg: gridLayouts }}
           onLayoutChange={(layout) => handleLayoutChange(layout)}
+          onDragStop={handleAiItemStop}
+          onResizeStop={handleAiItemStop}
           dragConfig={{ enabled: canEdit || sessionDerived.addedWidgets.length > 0, handle: ".widget-drag-handle" }}
           resizeConfig={{ enabled: canEdit || sessionDerived.addedWidgets.length > 0 }}
         >
-          {effectiveWidgets.map((w) => (
+          {gridWidgets.map((w) => (
             <WidgetCard
               key={String(w.id)}
-              data-grid={layouts.find((l) => l.i === String(w.id))}
+              data-grid={gridLayouts.find((l) => l.i === String(w.id))}
               widget={w}
               layers={layers}
               associatedTables={associatedTables}
               targetsByTable={targetsByTable}
-              canEdit={canEdit}
-              canConfigure={canConfigure}
+              canEdit={canEdit && !ghostIds.has(w.id)}
+              canConfigure={canConfigure && !ghostIds.has(w.id)}
+              proposed={ghostIds.has(w.id)}
               onConfigure={handleConfigureWidget}
               onDuplicate={handleDuplicateWidget}
               onRemove={handleRemoveWidget}
@@ -2170,6 +2274,8 @@ const DashboardOpen = ({
         <DashboardSettingsModal
           mode={dashboard.filter_display_mode}
           onModeChange={handleChangeDisplayMode}
+          viewerAi={dashboard.viewer_ai ?? "session_only"}
+          onViewerAiChange={handleChangeViewerAi}
           onClose={() => setShowSettingsModal(false)}
         />
       )}

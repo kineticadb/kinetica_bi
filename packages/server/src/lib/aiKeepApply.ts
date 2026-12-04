@@ -107,6 +107,9 @@ export function applyKeep(dashboardId: number, change: AiKeepRequest, prepared: 
         config: assertNoTempIds(add.config),
         info_enabled: 1, // clickable like a hand-made layer, matching the browser fold
         dynamic_view_id: mapDv(add.dynamicViewId ?? null),
+        // 153: AI-added class-break/track layers keep their top-level config (was dropped)
+        cb_config: add.cb_config ?? null,
+        track_config: add.track_config ?? null,
       });
     }
     for (const add of change.widgets.add) {

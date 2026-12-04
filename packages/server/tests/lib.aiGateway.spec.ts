@@ -329,14 +329,17 @@ describe("checkAiOp gateway (phase 136, clarifications/layers/layout)", () => {
     expect((await run(mk6(snapL()), patch, pat("layer", 70, { colormap: "plasma" }))).ok).toBe(true);
     const r = await run(mk6(snapL()), patch, pat("layer", 71, { colormap: "plasma" }));
     expect(r).toMatchObject({ ok: false, stage: "allow_list" });
-    if (!r.ok) expect(r.reasons).toContain("only heatmap layers can be restyled");
+    if (!r.ok) expect(r.reasons).toContain("colormap doesn't apply to a point layer");
     expect((await run(mk6(snapL()), patch, pat("layer", 71, { visible: false }))).ok).toBe(true);
     const v = await run(mk6(snapL()), patch, pat("layer", 70, { valueColumn: "fares" }));
     expect(v).toMatchObject({ ok: false, stage: "live_schema" });
-    if (!v.ok) expect(v.reasons.join(" ")).toContain("`fare_amount`");
+    if (!v.ok) expect(v.reasons.join(" ")).toContain("Candidates: fare_amount");
     const n = await run(mk6(snapL()), patch, pat("layer", 70, { valueColumn: "vendor_id" }));
     expect(n).toMatchObject({ ok: false, stage: "live_schema" });
-    if (!n.ok) expect(n.reasons.join(" ")).toContain("column vendor_id is not numeric");
+    if (!n.ok) {
+      expect(n.reasons.join(" ")).toContain("Column 'vendor_id' is text");
+      expect(n.reasons.join(" ")).toContain("needs a numeric weight column");
+    }
     expect((await run(mk6(snapL()), patch, pat("layer", 70, { valueColumn: "fare_amount" }))).ok).toBe(true);
   });
 
@@ -345,7 +348,10 @@ describe("checkAiOp gateway (phase 136, clarifications/layers/layout)", () => {
     expect(await run(mk6(snapL()), rawOp, addLayer({ widgetId: 10, tableId: 6 }))).toMatchObject({ ok: false, stage: "reference", reasons: ["table 6 isn't on this dashboard; add it in dashboard settings first"] });
     const lat = await run(mk6(snapL()), rawOp, addLayer({ widgetId: 10, latColumn: "lat" }));
     expect(lat).toMatchObject({ ok: false, stage: "live_schema" });
-    if (!lat.ok) expect(lat.reasons.join(" ")).toContain("`pickup_latitude`");
+    if (!lat.ok) {
+      expect(lat.reasons.join(" ")).toContain("Column 'lat' not found; needs a numeric latitude column. Candidates: ");
+      expect(lat.reasons.join(" ")).toContain("pickup_latitude");
+    }
     expect(await run(mk6(), rawOp, addLayer())).toMatchObject({
       ok: false, stage: "reference",
       reasons: ["no map on this dashboard; add a map widget first (add_widget type map), then add the heatmap layer to its tempId"],

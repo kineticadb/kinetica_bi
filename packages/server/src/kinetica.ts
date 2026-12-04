@@ -429,7 +429,7 @@ export const kineticaSql = async (
  * Verified against the live instance (Phase 122 spike, Q5).
  */
 export const kineticaShowTable = async (
-  req: AuthedRequest,
+  req: KineticaPrincipal,
   tableName: string,
   options: { route: string; op: KineticaOp; showOptions?: Record<string, string> }
 ): Promise<unknown> => {

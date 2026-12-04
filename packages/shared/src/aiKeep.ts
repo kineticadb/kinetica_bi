@@ -13,7 +13,7 @@ const Config = z.record(z.unknown()).refine((o) => Object.keys(o).length <= AI_K
 
 export const AiKeepRectSchema = z.object({ x: z.number().int().min(0), y: z.number().int().min(0), w: z.number().int().min(1), h: z.number().int().min(1) }).strict();
 export const AiKeepDvAddSchema = z.object({ tempId: TempId, name: z.string().trim().min(1).max(AI_DV_NAME_MAX), spec: AiDvSpecSchema }).strict();
-export const AiKeepLayerAddSchema = z.object({ tempId: TempId, tableId: SavedId, config: Config, dynamicViewId: RefId.nullable().optional() }).strict();
+export const AiKeepLayerAddSchema = z.object({ tempId: TempId, tableId: SavedId, config: Config, dynamicViewId: RefId.nullable().optional(), cb_config: z.string().max(20000).nullable().optional(), track_config: z.string().max(20000).nullable().optional() }).strict();
 export const AiKeepLayerEditSchema = z
   .object({
     id: SavedId,

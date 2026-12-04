@@ -7,11 +7,13 @@ import type { WidgetDto } from "../../api/client";
 import { useAuthStore } from "../../store/auth";
 import { PERMISSIONS } from "../../lib/permissions";
 import { useDashboardContextOptional } from "../DashboardContext";
-import { useAiSessionStore } from "../../store/aiSessionStore";
+import { useViewerAiStore, selectEffectiveViewerAi } from "../../store/viewerAiStore";
+import { useAiSessionStore, selectPendingProposal } from "../../store/aiSessionStore";
 import { useAiConfigured } from "../../lib/aiSession/aiAvailability";
 import { runAsk } from "../../lib/aiSession/askRunner";
 import { takeGenerateIntent } from "../../lib/aiSession/generateIntent";
 import { AI_CHAT_COPY } from "../../lib/aiSession/chatText";
+import { PROPOSAL_COPY } from "../../lib/aiSession/proposalText";
 import { isSmallAiTile } from "../../lib/aiSession/constants";
 import { AiChat, AiAskBox, AiRunStatus } from "./AiChat";
 import { AiDrawer } from "./AiDrawer";
@@ -21,10 +23,18 @@ export function AiWidgetRenderer({ widget }: { widget: WidgetDto }) {
   const canUse = useAuthStore((s) => s.hasPermission)(PERMISSIONS.AI_USE);
   const configured = useAiConfigured(canUse);
   const ctx = useDashboardContextOptional()?.ai;
+  const viewerAi = useViewerAiStore(selectEffectiveViewerAi); // 152
   const [open, setOpen] = useState(false);
   const historyRef = useRef<HTMLButtonElement>(null);
   const lastTurn = useAiSessionStore((s) => (s.turns.length ? s.turns[s.turns.length - 1] : null));
   const running = useAiSessionStore((s) => s.run.status === "running");
+
+  // 150: a proposal needs a decision, so a small tile opens its drawer on it. Opening is idempotent and is NOT an ask
+  // (the "asks start only from user handlers" rule is untouched).
+  const pendingTurnId = useAiSessionStore((s) => selectPendingProposal(s)?.turnId ?? null);
+  useEffect(() => {
+    if (pendingTurnId) setOpen(true);
+  }, [pendingTurnId]);
 
   // 142 Pattern 3: the one exception to "asks start only from user handlers". The New Dashboard form stored a
   // TAKE-ONCE intent; reading it clears it, so StrictMode's second effect run (or any re-render) finds nothing
@@ -43,6 +53,7 @@ export function AiWidgetRenderer({ widget }: { widget: WidgetDto }) {
   if (!canUse) return notice(AI_CHAT_COPY.noAccess);
   if (configured === false) return notice(AI_CHAT_COPY.notConfigured);
   if (!ctx) return notice(AI_CHAT_COPY.unavailable);
+  if (viewerAi === "off") return notice(AI_CHAT_COPY.viewerAiOff); // 152: tile keeps its grid place; no ask box, no history drawer
 
   const rect = resolveRect(widget.config?.layout as Partial<GridRect> | undefined, 0);
   if (!isSmallAiTile(rect)) {
@@ -54,7 +65,8 @@ export function AiWidgetRenderer({ widget }: { widget: WidgetDto }) {
   }
 
   let lastLine = "";
-  if (lastTurn && !running) {
+  if (pendingTurnId) lastLine = PROPOSAL_COPY.tileLine;
+  else if (lastTurn && !running) {
     const status = lastTurn.chat?.status ?? "ok";
     if (status === "ok") lastLine = (lastTurn.answer ?? "").split("\n")[0];
     else if (status === "cancelled") lastLine = AI_CHAT_COPY.cancelled;
@@ -74,7 +86,7 @@ export function AiWidgetRenderer({ widget }: { widget: WidgetDto }) {
         >
           History
         </button>
-        <AiAskBox ctx={ctx} />
+        <AiAskBox ctx={ctx} insights={false} />
       </div>
       <AiRunStatus />
       <div className="ai-tile-last muted" title={lastLine}>

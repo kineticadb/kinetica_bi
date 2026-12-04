@@ -9,6 +9,7 @@ import { requirePermission } from "./rbac";
 import { PERMISSIONS } from "./lib/permissions";
 import { getAiConfig } from "./lib/aiConfig";
 import { getDashboard, getTable } from "./db";
+import type { Table } from "./types";
 import { canViewDashboard } from "./lib/dashboardAccessDb";
 import { createLiveSchema } from "./lib/ai/liveSchema";
 import { principalForSession, SessionEndedError } from "./lib/exportRunner";
@@ -20,8 +21,16 @@ export type AiGenerateRouteDeps = {
 };
 
 const GenerateBody = z
-  .object({ name: z.string().trim().min(1).max(200), description: z.string().max(1000).optional(), tableId: z.number().int().positive() })
-  .strict();
+  .object({
+    name: z.string().trim().min(1).max(200),
+    description: z.string().max(1000).optional(),
+    tableId: z.number().int().positive().optional(),
+    tableIds: z.array(z.number().int().positive()).min(1).optional(), // no .max(4): the handler returns the specific message
+  })
+  .strict()
+  .refine((b) => (b.tableId === undefined) !== (b.tableIds === undefined), { message: "send tableId or tableIds" });
+export const GENERATE_MAX_TABLES = 4;
+const label = (t: Table) => (t.schema ? `${t.schema}.${t.name}` : t.name);
 
 const PENDING_MSG = "You already have a generated dashboard that isn't kept yet. Keep or discard it first.";
 const KEPT_MSG = "This dashboard has been kept. Delete it from the dashboard list instead.";
@@ -40,23 +49,39 @@ export function registerAiGenerateRoutes(app: Express, deps: AiGenerateRouteDeps
       const issues = parsed.error.issues.slice(0, 20).map((i) => `${i.path.map(String).join(".")}: ${i.message}`.slice(0, 200));
       return res.status(400).json({ error: "Invalid request.", code: "AI_GENERATE_BAD_REQUEST", issues });
     }
-    const { name, description, tableId } = parsed.data;
-    if (!getTable(tableId)) return res.status(404).json({ error: "Table not found." });
+    const { name, description } = parsed.data;
+    const ids = parsed.data.tableIds ?? [parsed.data.tableId!];
+    if (ids.length > GENERATE_MAX_TABLES) return res.status(400).json({ code: "AI_GENERATE_TOO_MANY_TABLES", error: "You can pick at most 4 tables." });
+    const tables: Table[] = [];
+    for (const id of ids) {
+      const t = getTable(id);
+      if (!t) return res.status(404).json({ error: "Table not found." });
+      tables.push(t);
+    }
+    const seen = new Set<number>();
+    for (const t of tables) {
+      if (seen.has(t.id)) return res.status(400).json({ code: "AI_GENERATE_DUPLICATE_TABLE", error: `You picked ${label(t)} more than once.` });
+      seen.add(t.id);
+    }
 
     const early = findPendingForUser(username);
     if (early) return pending409(res, early);
 
-    try {
-      const live = await createLiveSchema({ username, principal: () => principalForSession(sid) }).describe(tableId);
-      if (!live.ok) return res.status(422).json({ error: "You can't read this table in Kinetica.", code: "AI_TABLE_UNREADABLE" });
-    } catch (e) {
-      if (e instanceof SessionEndedError) return res.status(401).json({ error: "Your session ended. Sign in again." });
-      return res.status(422).json({ error: "You can't read this table in Kinetica.", code: "AI_TABLE_UNREADABLE" });
+    const live = createLiveSchema({ username, principal: () => principalForSession(sid) });
+    for (const t of tables) {
+      const unreadable = () => res.status(422).json({ error: `You can't read ${label(t)} in Kinetica.`, code: "AI_TABLE_UNREADABLE" });
+      try {
+        const d = await live.describe(t.id);
+        if (!d.ok) return unreadable();
+      } catch (e) {
+        if (e instanceof SessionEndedError) return res.status(401).json({ error: "Your session ended. Sign in again." });
+        return unreadable();
+      }
     }
 
     try {
-      const d = createGeneratedDashboard({ username, name, description, tableId });
-      console.log(JSON.stringify({ event: "ai_generate_created", username, dashboard_id: d.id, table_id: tableId }));
+      const d = createGeneratedDashboard({ username, name, description, tableIds: ids });
+      console.log(JSON.stringify({ event: "ai_generate_created", username, dashboard_id: d.id, table_id: ids[0], table_ids: ids }));
       return res.status(201).json(d);
     } catch (e) {
       if (e instanceof GeneratePendingError) return pending409(res, e.existing);

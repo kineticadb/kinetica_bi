@@ -9,7 +9,7 @@ import { formatStepCapMessage, type AiOutcome, type AiToolAuditEntry } from "../
 import { buildOutboundRequest, EgressViolation, part, type OutboundMessage, type OutboundPart } from "./outbound";
 import type { LlmEvent, LlmProvider, LlmToolCall } from "./provider";
 import { createRetryBudget, withProviderRetry } from "./retry";
-import { checkAiOp, type GatewayDeps } from "./gateway";
+import { checkAiOp, opRepairKey, type GatewayDeps } from "./gateway";
 import type { ToolRegistry } from "./tools/registry";
 import type { GatewayStage, ToolContext } from "./tools/types";
 
@@ -37,8 +37,8 @@ export type AgentLoopInput = {
   maxToolSteps: number;
   timeoutMs: number;
   maxNewWidgets: number; // D-09: add_widget calls applied per answer
-  /** 142 generate mode: called when the model stops calling tools. A non-null message is sent back ONCE as a user turn and the loop continues (no tool step is used). */
-  beforeFinish?: (s: { addedWidgets: number }) => string | null;
+  /** 142 generate mode: called when the model stops calling tools. A non-null message is sent back ONCE as a user turn and the loop continues (no tool step is used). 154: `text` is the model's final turn text, so a multi-table generate answer can finish on a join question. */
+  beforeFinish?: (s: { addedWidgets: number; text: string }) => string | null;
 };
 export type AgentLoopDeps = {
   provider: LlmProvider;
@@ -118,6 +118,8 @@ export async function runAgentLoop(input: AgentLoopInput, deps: AgentLoopDeps): 
   // D-18: repair attempts are counted per BAD REFERENCE (never per tool name), so earlier failures never block a valid call.
   const attemptsByRef = new Map<string, number>();
   const unresolvedBySlot = new Map<string, SkippedEntry>();
+  // 153: a refused add retried under a NEW tempId (same table and kind) is a repair: chat shows only the success; rejected/tools keep every attempt.
+  const repairSlots = new Map<string, string[]>();
   const extraSkipped: SkippedEntry[] = [];
   const clarifications: AiClarification[] = [];
   let addedWidgets = 0;
@@ -193,7 +195,7 @@ export async function runAgentLoop(input: AgentLoopInput, deps: AgentLoopDeps): 
 
       if (calls.length === 0) {
         deps.checkSession();
-        const nudge = !nudged && input.beforeFinish ? input.beforeFinish({ addedWidgets }) : null;
+        const nudge = !nudged && input.beforeFinish ? input.beforeFinish({ addedWidgets, text: turnText }) : null;
         if (nudge) {
           nudged = true;
           if (turnText) convo.push({ role: "assistant", parts: [part.history(turnText)] });
@@ -283,6 +285,11 @@ export async function runAgentLoop(input: AgentLoopInput, deps: AgentLoopDeps): 
           // 136 shape-key defect: a slotless shape failure is keyed `${tool}:shape:?`; a later success by the same tool repairs it.
           const shapeKey = `${tool.name}:shape:?`;
           unresolvedBySlot.delete(shapeKey);
+          const rk = opRepairKey(g.op);
+          if (rk) {
+            for (const s of repairSlots.get(rk) ?? []) unresolvedBySlot.delete(s);
+            repairSlots.delete(rk);
+          }
           attemptsByRef.delete(shapeKey);
           tools.push({ name: tool.name, ...(parsedOk ? { args: parsedArgs } : {}), result: "ok" });
           answer([part.config("OK: " + g.label)]);
@@ -302,6 +309,7 @@ export async function runAgentLoop(input: AgentLoopInput, deps: AgentLoopDeps): 
           attemptsByRef.set(key, n);
           rejected.push({ label: tool.name, stage: g.stage, reasons: g.reasons });
           unresolvedBySlot.set(g.slot ?? key, { label: g.label ?? tool.name, stage: g.stage, reasons: g.reasons });
+          if (g.repairKey) repairSlots.set(g.repairKey, [...(repairSlots.get(g.repairKey) ?? []), g.slot ?? key]);
           tools.push({ name: tool.name, ...(parsedOk ? { args: parsedArgs } : {}), result: "rejected", stage: g.stage, reasons: g.reasons });
           const msg =
             n === 1

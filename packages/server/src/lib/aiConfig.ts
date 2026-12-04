@@ -106,7 +106,7 @@ export function parseAiConfig(env: Env): AiConfigResult {
   if (maxNewWidgets === null) errors.push("AI_MAX_NEW_WIDGETS must be an integer from 1 to 30");
   const dvMaxRecords = parseIntInRange(val(env, "AI_DV_MAX_RECORDS"), 100000, 1, 10000000);
   if (dvMaxRecords === null) errors.push("AI_DV_MAX_RECORDS must be an integer from 1 to 10000000");
-  const dvMaxJoins = parseIntInRange(val(env, "AI_DV_MAX_JOINS"), 2, 0, 4);
+  const dvMaxJoins = parseIntInRange(val(env, "AI_DV_MAX_JOINS"), 3, 0, 4); // 154: default 3 so a 4-table star (main + 3) fits one view
   if (dvMaxJoins === null) errors.push("AI_DV_MAX_JOINS must be an integer from 0 to 4");
   const dvMaxPerSession = parseIntInRange(val(env, "AI_DV_MAX_PER_SESSION"), 5, 1, 20);
   if (dvMaxPerSession === null) errors.push("AI_DV_MAX_PER_SESSION must be an integer from 1 to 20");
