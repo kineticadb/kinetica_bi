@@ -80,6 +80,7 @@ describe("AiAskBox Find insights button", () => {
     expect(btn.type).toBe("button");
     expect(btn.className).toBe("ghost-sm");
     expect(btn.disabled).toBe(false);
+    expect(btn.title).toBe("");
     expect(btn.form).toBe((screen.getByRole("button", { name: "Send" }) as HTMLButtonElement).form);
     await userEvent.click(btn);
     expect(runAsk).toHaveBeenCalledWith(ctx, "Find insights", { mode: "insights" });
@@ -96,19 +97,23 @@ describe("AiAskBox Find insights button", () => {
     expect(runAsk).toHaveBeenCalledWith(ctx, "tips");
   });
 
-  it("INSUI-3: schema mode disables the button with the reason; loading disables it silently", () => {
+  it("INSUI-3: schema mode disables the button with the reason", () => {
     dataAccess.value = "schema";
-    const { unmount } = render(<AiChat ctx={ctx} variant="inline" />);
+    render(<AiChat ctx={ctx} variant="inline" />);
     const btn = screen.getByRole("button", { name: "Find insights" }) as HTMLButtonElement;
     expect(btn.disabled).toBe(true);
     expect(btn.title).toBe(INSIGHT_COPY.needsQuery);
     expect(screen.getByText(INSIGHT_COPY.needsQuery)).toBeTruthy();
-    unmount();
+  });
+
+  it("INSUI-3b: while the AI config loads the disabled button says it is checking (title only)", () => {
     dataAccess.value = null;
     render(<AiChat ctx={ctx} variant="inline" />);
-    const b2 = screen.getByRole("button", { name: "Find insights" }) as HTMLButtonElement;
-    expect(b2.disabled).toBe(true);
-    expect(b2.title).toBe("");
+    const btn = screen.getByRole("button", { name: "Find insights" }) as HTMLButtonElement;
+    expect(btn.disabled).toBe(true);
+    expect(INSIGHT_COPY.loading).toBe("Checking whether the AI can read data...");
+    expect(btn.title).toBe(INSIGHT_COPY.loading);
+    expect(screen.queryByText(INSIGHT_COPY.loading)).toBeNull();
     expect(screen.queryByText(INSIGHT_COPY.needsQuery)).toBeNull();
   });
 
