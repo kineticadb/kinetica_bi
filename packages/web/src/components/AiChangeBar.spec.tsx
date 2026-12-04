@@ -47,6 +47,7 @@ describe("AiChangeBar", () => {
   });
 
   it("BAR7-2: counts text, locked phrase, removed names title", () => {
+    asUser(EDITOR);
     useAiSessionStore.getState().approveRemoval();
     apply([addWidgetOp(-1), addWidgetOp(-2), setTitleOp(50, "Renamed"), removeWidgetOp(51)]);
     render(bar());
@@ -58,6 +59,7 @@ describe("AiChangeBar", () => {
   });
 
   it("UAT12-3: 0 removed has no hover target; a full stop precedes the locked phrase", () => {
+    asUser(EDITOR);
     apply([addWidgetOp(-1)]);
     render(bar());
     const s = screen.getByRole("status");
@@ -66,6 +68,7 @@ describe("AiChangeBar", () => {
   });
 
   it("BAR7-3: cursor -1 still shows the bar", () => {
+    asUser(EDITOR);
     apply([addWidgetOp(-1)]);
     act(() => useAiSessionStore.getState().setCursor(-1, baseline()));
     render(bar());
@@ -144,6 +147,26 @@ describe("AiChangeBar", () => {
     const note = screen.getByText("Only editors can save AI changes");
     expect(note.classList.contains("muted")).toBe(true);
     expect(screen.getByRole("button", { name: "Discard" })).toBeTruthy();
+  });
+
+  it("KBAR-VIEW-1: a viewer who cannot Keep reads that changes clear on reload or discard", () => {
+    asUser(["dashboards:view"]);
+    apply([addWidgetOp(-1)]);
+    render(bar({ onKeep: vi.fn() }));
+    const s = screen.getByRole("status");
+    expect(s.textContent).toContain("They are cleared when you reload or discard them.");
+    expect(s.textContent).not.toMatch(/editing is locked/i);
+    expect(screen.getByText("Only editors can save AI changes")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Keep" })).toBeNull();
+  });
+
+  it("KBAR-VIEW-2: an editor still reads the editing-locked sentence", () => {
+    asUser(EDITOR);
+    apply([addWidgetOp(-1)]);
+    render(bar({ onKeep: vi.fn() }));
+    const s = screen.getByRole("status");
+    expect(s.textContent).toContain("Editing is locked until they are kept or discarded.");
+    expect(s.textContent).not.toContain("They are cleared when you reload");
   });
 
   it("KBAR-2: D-04 an editor without dynamic_views:manage still sees an enabled Keep", () => {
