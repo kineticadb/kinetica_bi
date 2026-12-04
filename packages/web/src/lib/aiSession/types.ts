@@ -71,6 +71,7 @@ export type TurnChat = {
   retryable?: boolean;
   queries?: AskQueryEntry[]; // 140 D-11: display only ("Ran N queries"); never sent to the provider
   filterNotes?: string[]; // display only, never sent to the provider
+  filterNoteEntries?: (number | null)[]; // 157: per filterNotes slot, the entry index that produced it (null = not tied to one entry); display only
   emptyFilters?: { source: FilterSourceRef; column: string }[]; // D-17 "matched no rows" offers
   // 149: display/client state only, never sent to the provider (buildAskTurns ignores it)
   rating?: "up" | "down";

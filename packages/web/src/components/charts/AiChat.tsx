@@ -318,11 +318,15 @@ export function AiChat({ ctx, variant }: { ctx: AskContext; variant: "inline" | 
                   )}
                   {proposal?.status === "rejected" && <div className="ai-chat-note muted">{PROPOSAL_COPY.rejected}</div>}
                   {proposal?.status === "expired" && <div className="ai-chat-note muted">{PROPOSAL_COPY.expired}</div>}
-                  {(chat?.filterNotes ?? []).map((n, ni) => (
-                    <div key={`fn-${ni}`} className="ai-chat-note muted">
-                      {n}
-                    </div>
-                  ))}
+                  {(chat?.filterNotes ?? []).map((n, ni) => {
+                    const ei = chat?.filterNoteEntries?.[ni];
+                    if (typeof ei === "number" && turn.entries[ei]?.undone) return null;
+                    return (
+                      <div key={`fn-${ni}`} className="ai-chat-note muted">
+                        {n}
+                      </div>
+                    );
+                  })}
                   {(chat?.queries ?? []).length > 0 && (
                     <>
                       <div className="ai-chat-turn-actions">

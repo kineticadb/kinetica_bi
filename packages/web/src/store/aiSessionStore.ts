@@ -102,7 +102,7 @@ export type AiSessionState = {
   /** 138: store what a filter op changed so Revert/Forward/Discard can invert it per column. */
   attachEntryFilterDeltas(turnId: string, entryIndex: number, deltas: FilterDelta[]): void;
   /** 138: display-only answer notes (never sent to the provider) + D-17 empty-result offers. */
-  appendFilterNotes(turnId: string, notes: string[], emptyFilters?: { source: FilterSourceRef; column: string }[]): void;
+  appendFilterNotes(turnId: string, notes: string[], emptyFilters?: { source: FilterSourceRef; column: string }[], entryIndexes?: (number | null)[]): void;
   /** 136 D-13/134 D-16: session-only visibility for AI-added (negative id) layers. */
   tempLayerVisibility: Record<number, boolean>;
   setTempLayerVisible(id: number, visible: boolean): void;
@@ -139,6 +139,15 @@ function archiveChat(chat: TurnChat, turn?: Turn): TurnChat {
   if (turn) {
     const split = splitAppliedLabels(turn);
     if (split.undone.length > 0) out = { ...out, applied: split.applied, undoneLabels: split.undone };
+    const tied = chat.filterNoteEntries;
+    if (tied) {
+      const { filterNoteEntries: _drop, ...rest } = out;
+      void _drop;
+      out = { ...rest, filterNotes: (chat.filterNotes ?? []).filter((_, k) => {
+        const ei = tied[k];
+        return typeof ei !== "number" || !turn.entries[ei]?.undone;
+      }) };
+    }
   }
   if (!p) return out;
   return { ...out, proposal: { ...p, ops: [], busy: false, status: p.status === "pending" ? "expired" : p.status } };
@@ -472,18 +481,23 @@ export const useAiSessionStore = create<AiSessionState>((set, get) => ({
       return { turns };
     }),
 
-  appendFilterNotes: (turnId, notes, emptyFilters) =>
+  appendFilterNotes: (turnId, notes, emptyFilters, entryIndexes) =>
     set((s) => {
       const ti = s.turns.findIndex((t) => t.id === turnId);
       const t = s.turns[ti];
       if (!t) return s;
       const turns = s.turns.slice();
+      const prevNotes = t.chat?.filterNotes ?? [];
+      const prevEntries = t.chat?.filterNoteEntries;
       turns[ti] = {
         ...t,
         chat: {
           status: "ok",
           ...t.chat,
-          filterNotes: [...(t.chat?.filterNotes ?? []), ...notes],
+          filterNotes: [...prevNotes, ...notes],
+          ...(entryIndexes || prevEntries
+            ? { filterNoteEntries: [...prevNotes.map((_, k) => prevEntries?.[k] ?? null), ...notes.map((_, k) => entryIndexes?.[k] ?? null)] }
+            : {}),
           ...(emptyFilters?.length ? { emptyFilters: [...(t.chat?.emptyFilters ?? []), ...emptyFilters] } : {}),
         },
       };
