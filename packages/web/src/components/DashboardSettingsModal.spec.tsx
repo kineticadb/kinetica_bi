@@ -180,6 +180,14 @@ describe("DashboardSettingsModal", () => {
       expect(screen.getByText("Dashboard Settings")).toBeInTheDocument();
     });
 
+    it("DSM-GAP-1: both fields sit inside one config-panel so they get the modal field gap", () => {
+      const { container } = renderVai();
+      const panel = container.querySelector(".modal-body > .config-panel");
+      expect(panel).toBeTruthy();
+      const fields = Array.from(panel!.children).filter((c) => c.classList.contains("ds-field"));
+      expect(fields.map((f) => f.querySelector(".ds-field-label")?.textContent)).toEqual(["Filter display", "Viewer AI"]);
+    });
+
     it("VAIMOD-4: without onViewerAiChange the field is absent", () => {
       const { container } = render(<DashboardSettingsModal mode="topbar" onModeChange={vi.fn()} onClose={vi.fn()} />);
       expect(vaiField(container)).toBeUndefined();

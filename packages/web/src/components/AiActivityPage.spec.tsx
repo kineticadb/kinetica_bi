@@ -218,6 +218,30 @@ describe("AiActivityPage", () => {
     expect(screen.queryByLabelText("AI activity detail")).toBeNull();
   });
 
+  const openDetail = async (o: Partial<AiAuditDetailDto>) => {
+    vi.mocked(getAiAuditEntry).mockResolvedValue(detail(o));
+    render(<AiActivityPage />);
+    fireEvent.click(await screen.findByText("How many trips?"));
+    return screen.findByLabelText("AI activity detail");
+  };
+
+  it("AUDPAGE-OD1: a Viewer AI Off refusal reads in words, not the raw code", async () => {
+    const panel = await openDetail({ outcome: "viewer_ai_off", outcomeDetail: "viewer_ai_off" });
+    expect(within(panel).getByText("Viewer AI is off for this dashboard")).toBeTruthy();
+    expect(within(panel).queryByText("viewer_ai_off")).toBeNull();
+  });
+
+  it("AUDPAGE-OD2: unknown detail codes stay raw; an empty detail is a dash", async () => {
+    const panel = await openDetail({ outcomeDetail: "server_restart" });
+    expect(within(panel).getByText("server_restart")).toBeTruthy();
+  });
+
+  it("AUDPAGE-OD2b: a null detail shows a dash", async () => {
+    const panel = await openDetail({ outcomeDetail: null });
+    const dt = within(panel).getByText("Outcome detail");
+    expect(dt.nextElementSibling?.textContent).toBe("—");
+  });
+
   it("AUDPAGE-7d: a one-row query reads \"1 row\"; answer text keeps its line breaks", async () => {
     vi.mocked(getAiAuditEntry).mockResolvedValue(detail({
       answerText: "Averages:\n- Cash: 1.55\n- Credit: 1.03",
