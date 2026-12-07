@@ -106,6 +106,7 @@ import { applySessionToWidgets } from "../lib/aiSession/applySession";
 import { ResponsiveGridLayout, useContainerWidth, type LayoutItem, type Layout } from "react-grid-layout";
 import "react-grid-layout/css/styles.css";
 import "react-resizable/css/styles.css";
+import { shapeChipText } from "../lib/radiusShape";
 
 /** MCP connector (143): MCP handoff session ids already requested in this page load (the server hands each over once). */
 const mcpHandoffsTaken = new Set<string>();
@@ -1522,7 +1523,7 @@ const DashboardOpen = ({
       ? {
           title: "Spatial draws",
           chips: shapes.map((shape) => ({
-            text: `${shape.label} (${shape.measurement})`,
+            text: shapeChipText(shape),
             removeAriaLabel: `Remove spatial filter ${shape.label}`,
             onRemove: () => useSpatialFilterStore.getState().removeShape(shape.id),
             appliesTo: appliesByShape.get(shape) ?? [],
@@ -2100,7 +2101,7 @@ const DashboardOpen = ({
                         <FilterChip
                           key={`spatial-${shape.id}`}
                           variant="topbar"
-                          text={`${shape.label} (${shape.measurement})`}
+                          text={shapeChipText(shape)}
                           removeAriaLabel={`Remove spatial filter ${shape.label}`}
                           onRemove={() => useSpatialFilterStore.getState().removeShape(shape.id)}
                         />

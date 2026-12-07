@@ -112,6 +112,10 @@ import {
 } from "../../lib/shapeDraw";
 import { useSpatialFilterStore } from "../../store/spatialFilterStore";
 import MapDrawToolbar from "./MapDrawToolbar";
+import RadiusPrompt, { type RadiusChoice } from "./RadiusPrompt";
+import RadiusInlineField from "./RadiusInlineField";
+import { buildRadiusShape, readRadiusShapeColors, RADIUS_DEFAULT } from "../../lib/radiusShape";
+import { useRadiusPrefStore } from "../../store/radiusPrefStore";
 import MapZoomToolbar from "./MapZoomToolbar";
 import { LayersLegendPanel } from "../LayersLegendPanel";
 import type { ResolvedLegendLayer, DvLayerStatus } from "../LayersLegendPanel";
@@ -894,6 +898,18 @@ export default function MapChartRenderer({ widget, tables = [] }: Props) {
   // Updated ONLY when drawMode transitions to a non-draw value (pan / info); draw modes leave it alone.
   const previousModeRef = useRef<DrawMode>("info");
 
+  // ── Phase 158 (RADIUS-V23-02..05): radius-from-point arming ──────────────
+  // The toolbar's Radius button opens RadiusPrompt instead of switching mode; OK arms radius
+  // mode with the confirmed radius. armedRadiusRef is what the placement listener reads
+  // (no listener re-registration on every inline edit); armedRadius state drives the inline
+  // field. radiusArmCount keys the inline field so every arming starts from fresh text.
+  // The remembered radius lives only in the per-widget pref store (never a global store).
+  const [radiusPromptOpen, setRadiusPromptOpen] = useState(false);
+  const [armedRadius, setArmedRadius] = useState<RadiusChoice | null>(null);
+  const armedRadiusRef = useRef<RadiusChoice | null>(null);
+  const [radiusArmCount, setRadiusArmCount] = useState(0);
+  const radiusPref = useRadiusPrefStore((st) => st.byWidget[widget.id]) ?? RADIUS_DEFAULT;
+
   // ── Phase 29 (SHAPE-V15-01..03): Vector overlay refs ─────────────────────
   // vectorLayerRef + vectorSourceRef are set in Effect 1 and disposed in Effect 1's cleanup.
   // shapeOverlaysRef tracks per-shape persistent measurement-pill Overlays (one per committed
@@ -1084,8 +1100,12 @@ export default function MapChartRenderer({ widget, tables = [] }: Props) {
       source: vectorSource,
       zIndex: 10000,
       style: (feature) => {
-        const type = feature.get("shapeType") as "bbox" | "lasso" | "circle";
-        const palette = SHAPE_COLORS[type] ?? SHAPE_COLORS.bbox;
+        const type = feature.get("shapeType") as "bbox" | "lasso" | "circle" | "radius";
+        // Phase 158 (RADIUS-V23-10): radius circles follow the theme accent, not a fixed palette.
+        const palette =
+          type === "radius"
+            ? readRadiusShapeColors()
+            : SHAPE_COLORS[type as "bbox" | "lasso" | "circle"] ?? SHAPE_COLORS.bbox;
         const isSelected = feature.getId() === selectedShapeIdRef.current;
         const baseStyle = new Style({
           fill: new Fill({ color: palette.fill }),
@@ -1232,7 +1252,7 @@ export default function MapChartRenderer({ widget, tables = [] }: Props) {
   // Captures the last non-draw mode (Pan / Info) so drawend (Plan 04) and ESC (Plan 04)
   // can auto-restore via setDrawMode(previousModeRef.current).
   useEffect(() => {
-    if (drawMode === "bbox" || drawMode === "lasso" || drawMode === "circle") return;
+    if (drawMode === "bbox" || drawMode === "lasso" || drawMode === "circle" || drawMode === "radius") return;
     previousModeRef.current = drawMode;
   }, [drawMode]);
 
@@ -1243,7 +1263,7 @@ export default function MapChartRenderer({ widget, tables = [] }: Props) {
     if (!viewport) return;
     const cursor =
       drawMode === "pan" ? "grab" :
-      drawMode === "bbox" || drawMode === "lasso" || drawMode === "circle" ? "crosshair" :
+      drawMode === "bbox" || drawMode === "lasso" || drawMode === "circle" || drawMode === "radius" ? "crosshair" :
       "";
     viewport.style.cursor = cursor;
     return () => {
@@ -2162,6 +2182,73 @@ export default function MapChartRenderer({ widget, tables = [] }: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [drawMode]);
 
+  // ── Effect 8b (Phase 158 RADIUS-V23-04): armed radius placement ──────────
+  // Unlike Effect 8 (OL Draw, one-shot: drawend restores previousMode), radius mode stays
+  // armed: every map click adds one circle centred on the click with the armed radius, until
+  // Esc or another mode. No selection hit-test runs here (the selection listener and Delete key
+  // stay gated to bbox/lasso/circle): in radius mode a click on an existing shape places a
+  // new circle. Effect 6 (info popup) already short-circuits for any mode but pan/info.
+  // The EPSG:4326 conversion goes through ol/proj `transform`, the same call as Effect 6.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    if (drawMode !== "radius") return;
+
+    const handler = (event: { coordinate: number[] }) => {
+      if (!mountedRef.current) return;
+      const armed = armedRadiusRef.current;
+      if (!armed) return;
+      const [lon, lat] = transform(event.coordinate, "EPSG:3857", "EPSG:4326") as [number, number];
+      useSpatialFilterStore
+        .getState()
+        .addShape(buildRadiusShape({ lon, lat, radiusM: armed.radiusM, unit: armed.unit }));
+    };
+    const escHandler = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      setDrawMode(previousModeRef.current);
+    };
+    map.on("singleclick", handler as never);
+    window.addEventListener("keydown", escHandler);
+    return () => {
+      map.un("singleclick", handler as never);
+      window.removeEventListener("keydown", escHandler);
+    };
+  }, [drawMode]);
+
+  // ── Phase 158 (RADIUS-V23-02/03): toolbar mode change + popup handlers ───
+  const handleModeChange = useCallback((mode: DrawMode) => {
+    if (mode === "radius") {
+      setRadiusPromptOpen(true);
+      return;
+    }
+    setDrawMode(mode);
+  }, []);
+
+  const handleRadiusConfirm = useCallback(
+    (r: RadiusChoice) => {
+      useRadiusPrefStore.getState().setPref(widget.id, { value: r.value, unit: r.unit });
+      armedRadiusRef.current = r;
+      setArmedRadius(r);
+      setRadiusArmCount((n) => n + 1);
+      setRadiusPromptOpen(false);
+      setDrawMode("radius");
+    },
+    [widget.id],
+  );
+
+  // Cancel: close only; the previous mode stays active (RADIUS-V23-02).
+  const handleRadiusCancel = useCallback(() => setRadiusPromptOpen(false), []);
+
+  // Inline field edit: radius for the NEXT clicks only; placed circles are never touched.
+  const handleRadiusInlineChange = useCallback(
+    (r: RadiusChoice) => {
+      armedRadiusRef.current = r;
+      setArmedRadius(r);
+      useRadiusPrefStore.getState().setPref(widget.id, { value: r.value, unit: r.unit });
+    },
+    [widget.id],
+  );
+
   // ── Phase 29 (SHAPE-V15-04): selection-click listener ────────────────────
   // Mode-gated to bbox/lasso/circle (NOT info — would conflict with v1.4 popup;
   // NOT pan — Pan has no shape-interaction surface).
@@ -2429,10 +2516,31 @@ export default function MapChartRenderer({ widget, tables = [] }: Props) {
           (NOT a child) per V15-P-17 lock — React component, NOT ol/control/Control. */}
       <MapDrawToolbar
         drawMode={drawMode}
-        onModeChange={setDrawMode}
+        onModeChange={handleModeChange}
         shapesCount={shapesCount}
         onClearAll={() => useSpatialFilterStore.getState().clearAll()}
         eligibleTargetTableNames={eligibleTargetTableNames}
+      />
+
+      {/* Phase 158 (RADIUS-V23-05): radius for the next clicks, shown only while armed. Same
+          positioned parent as the draw toolbar (its CSS offsets assume that). */}
+      {drawMode === "radius" && armedRadius && (
+        <RadiusInlineField
+          key={radiusArmCount}
+          value={armedRadius.value}
+          unit={armedRadius.unit}
+          onChange={handleRadiusInlineChange}
+        />
+      )}
+
+      {/* Phase 158 (RADIUS-V23-02/03): arming popup, seeded from this map's last radius.
+          Portals itself to document.body (grid transforms trap position:fixed). */}
+      <RadiusPrompt
+        open={radiusPromptOpen}
+        initialValue={radiusPref.value}
+        initialUnit={radiusPref.unit}
+        onConfirm={handleRadiusConfirm}
+        onCancel={handleRadiusCancel}
       />
 
       {/* v1.7 Phase 41 (PANEL-V17-03/05): in-map legend overlay.
