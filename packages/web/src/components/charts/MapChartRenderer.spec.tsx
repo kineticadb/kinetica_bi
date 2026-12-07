@@ -704,6 +704,21 @@ vi.mock("ol/Observable", () => ({
   unByKey: vi.fn(),
 }));
 
+// Phase 159 (DARKMAP-V23-03): blank-render guard mock. The real guard is unit-tested in
+// lib/mapBlankGuard.spec.ts; here only the wiring (create / arm / dispose) is asserted.
+const { _blankGuardArm, _blankGuardDispose, _blankGuardCreate } = vi.hoisted(() => {
+  const arm = vi.fn();
+  const dispose = vi.fn();
+  return {
+    _blankGuardArm: arm,
+    _blankGuardDispose: dispose,
+    _blankGuardCreate: vi.fn(() => ({ arm, dispose })),
+  };
+});
+vi.mock("../../lib/mapBlankGuard", () => ({
+  createMapBlankGuard: _blankGuardCreate,
+}));
+
 // ol/sphere mock — return deterministic values for getDistance and getArea
 vi.mock("ol/sphere", () => ({
   getDistance: vi.fn((_c1: any, _c2: any) => 5000),   // 5 km default
@@ -7104,5 +7119,70 @@ describe("MapChartRenderer - proposal ghost layers (150)", () => {
       render(<MapChartRenderer widget={makeWidget()} tables={defaultTables} />);
     });
     expect(allImageLayerInstances.length).toBe(0);
+  });
+});
+
+describe("Phase 159 blank-render guard wiring", () => {
+  const createSpy = _blankGuardCreate as unknown as ReturnType<typeof vi.fn>;
+  beforeEach(() => {
+    _filterState.filters = {};
+    _filterState.filterVersion = 0;
+    _layersState.layers = [makeLayer({ id: 1, position: 0, table_id: 10 })];
+    lastMapInstance = null;
+    allImageLayerInstances.length = 0;
+    allImageWmsInstances.length = 0;
+    vi.clearAllMocks();
+    vi.stubGlobal("ResizeObserver", MockResizeObserver);
+    useThemeStore.getState().setTheme("dark");
+  });
+
+  it("MAPBLANK-W1: mount creates one guard bound to this map and widget, and does not arm it", async () => {
+    await act(async () => {
+      render(<MapChartRenderer widget={makeWidget()} tables={defaultTables} />);
+    });
+    expect(createSpy).toHaveBeenCalledTimes(1);
+    const deps = createSpy.mock.calls[0][0];
+    expect(deps.map).toBe(lastMapInstance);
+    expect(deps.widgetId).toBe(10);
+    expect(_blankGuardArm).not.toHaveBeenCalled();
+  });
+
+  it("MAPBLANK-W2: a filterVersion change arms the guard with \"filter\"", async () => {
+    let utils: ReturnType<typeof render> | null = null;
+    await act(async () => {
+      utils = render(<MapChartRenderer widget={makeWidget()} tables={defaultTables} />);
+    });
+    expect(_blankGuardArm).not.toHaveBeenCalled();
+    _filterState.filterVersion = 5;
+    await act(async () => {
+      utils!.rerender(<MapChartRenderer widget={makeWidget()} tables={defaultTables} />);
+    });
+    expect(_blankGuardArm).toHaveBeenCalledTimes(1);
+    expect(_blankGuardArm).toHaveBeenCalledWith("filter");
+  });
+
+  it("MAPBLANK-W3: a theme change arms the guard with \"theme\"", async () => {
+    await act(async () => {
+      render(<MapChartRenderer widget={makeWidget()} tables={defaultTables} />);
+    });
+    expect(_blankGuardArm).not.toHaveBeenCalled();
+    await act(async () => {
+      useThemeStore.getState().setTheme("light");
+    });
+    expect(_blankGuardArm).toHaveBeenCalledWith("theme");
+    expect(_blankGuardArm).not.toHaveBeenCalledWith("filter");
+    useThemeStore.getState().setTheme("dark"); // reset shared store for other tests
+  });
+
+  it("MAPBLANK-W4: unmount disposes the guard", async () => {
+    let utils: ReturnType<typeof render> | null = null;
+    await act(async () => {
+      utils = render(<MapChartRenderer widget={makeWidget()} tables={defaultTables} />);
+    });
+    expect(_blankGuardDispose).not.toHaveBeenCalled();
+    await act(async () => {
+      utils!.unmount();
+    });
+    expect(_blankGuardDispose).toHaveBeenCalledTimes(1);
   });
 });
