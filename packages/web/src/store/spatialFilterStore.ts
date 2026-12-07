@@ -16,6 +16,8 @@
  *
  * Label format (locked): `{TypeCapitalized} {N}` — "Bbox 1", "Circle 2", "Lasso 3" — session-wide
  * single counter (NOT per-type). Capitalization: bbox→Bbox, lasso→Lasso, circle→Circle.
+ * Phase 158: radius shapes carry their own label ("Within 500 m of 40.7128, -74.0060"), passed to
+ * addShape; the counter still increments for them so later shapes keep the shared numbering.
  *
  * spatialFilterVersion semantics (locked by Phase 27 context):
  *   - addShape: +1
@@ -35,13 +37,14 @@
  */
 
 import { create } from "zustand";
+import type { RadiusCircle } from "@kinetica-bi/shared";
 import { randomId } from "../lib/randomId";
 
 export type Shape = {
   /** UUID v4 from randomId(), generated inside addShape. */
   id: string;
   /** Shape geometry kind. Drives label capitalization (bbox→Bbox, lasso→Lasso, circle→Circle). */
-  type: "bbox" | "lasso" | "circle";
+  type: "bbox" | "lasso" | "circle" | "radius";
   /** WKT polygon in EPSG:4326 geographic coordinates. Phase 29 produces via ol/format/WKT
    *  with { dataProjection: 'EPSG:4326', featureProjection: 'EPSG:3857' } after geom.clone(). */
   wkt: string;
@@ -52,6 +55,9 @@ export type Shape = {
   measurement: string;
   /** Date.now() at addShape time. */
   addedAt: number;
+  /** Phase 158: radius shapes only. The server filters exactly on this (ST_DWITHIN); `wkt` stays
+   *  the 64-gon display polygon used by the map, chips, hash and every older path. */
+  circle?: RadiusCircle;
 };
 
 type State = {
@@ -61,7 +67,8 @@ type State = {
    *  consumers read shapes[] and spatialFilterVersion only. Kept in state so the Zustand reset
    *  shim covers it for free. */
   shapeCounter: number;
-  addShape: (shape: Omit<Shape, "id" | "label" | "addedAt">) => void;
+  /** `label` is optional: radius shapes pass their own; others get `{Type} {N}`. */
+  addShape: (shape: Omit<Shape, "id" | "label" | "addedAt"> & { label?: string }) => void;
   removeShape: (id: string) => void;
   clearAll: () => void;
   reset: () => void;
@@ -71,6 +78,7 @@ const CAPITALIZE: Record<Shape["type"], string> = {
   bbox: "Bbox",
   lasso: "Lasso",
   circle: "Circle",
+  radius: "Radius",
 };
 
 export const useSpatialFilterStore = create<State>((set) => ({
@@ -78,7 +86,7 @@ export const useSpatialFilterStore = create<State>((set) => ({
   spatialFilterVersion: 0,
   shapeCounter: 0,
 
-  addShape: ({ type, wkt, measurement }) =>
+  addShape: ({ type, wkt, measurement, label, circle }) =>
     set((s) => {
       const nextCounter = s.shapeCounter + 1;
       const shape: Shape = {
@@ -86,8 +94,10 @@ export const useSpatialFilterStore = create<State>((set) => ({
         type,
         wkt,
         measurement,
-        label: `${CAPITALIZE[type]} ${nextCounter}`,
+        label: label ?? `${CAPITALIZE[type]} ${nextCounter}`,
         addedAt: Date.now(),
+        // Only radius shapes get the key, so other shapes keep the exact pre-158 key set.
+        ...(circle ? { circle } : {}),
       };
       return {
         shapes: [...s.shapes, shape],
