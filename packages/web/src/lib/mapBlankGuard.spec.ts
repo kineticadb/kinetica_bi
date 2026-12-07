@@ -8,7 +8,7 @@
  *
  * jsdom has no 2D canvas, so the pixel read is injected as `probe`.
  */
-import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach, type Mock } from "vitest";
 import {
   createMapBlankGuard,
   assessMapRender,
@@ -103,13 +103,14 @@ const allAlpha = (a: number | null): ProbeResult => ({ lost: false, alphas: [a, 
 const asMap = (m: unknown) => m as any;
 
 describe("Phase 159 mapBlankGuard", () => {
-  let warn: ReturnType<typeof vi.fn>;
-  let info: ReturnType<typeof vi.fn>;
+  type LogFn = (msg: string, payload: unknown) => void;
+  let warn: Mock<LogFn>;
+  let info: Mock<LogFn>;
 
   beforeEach(() => {
     vi.useFakeTimers();
-    warn = vi.fn();
-    info = vi.fn();
+    warn = vi.fn<LogFn>();
+    info = vi.fn<LogFn>();
     localStorage.removeItem("kbi-map-blank-guard");
   });
 
@@ -121,7 +122,7 @@ describe("Phase 159 mapBlankGuard", () => {
 
   it("MBG-1: fires once with a full payload on a blank render with visible layers, and re-renders once", () => {
     const f = makeFakeMap({ canvases: 2 });
-    const probe = vi.fn(() => allAlpha(0));
+    const probe = vi.fn((): ProbeResult => allAlpha(0));
     const g = createMapBlankGuard({ map: asMap(f.map), widgetId: 42, getContext: ctx, probe, warn, info });
     g.arm("filter");
     f.fire();
@@ -146,7 +147,7 @@ describe("Phase 159 mapBlankGuard", () => {
 
   it("MBG-2: never fires on a drawn map, and does not sample again unless re-armed", () => {
     const f = makeFakeMap();
-    const probe = vi.fn(() => ({ lost: false, alphas: [255, 0, 0, 0, 0] }));
+    const probe = vi.fn((): ProbeResult => ({ lost: false, alphas: [255, 0, 0, 0, 0] }));
     const g = createMapBlankGuard({ map: asMap(f.map), widgetId: 1, getContext: ctx, probe, warn, info });
     g.arm("filter");
     f.fire();
@@ -164,7 +165,7 @@ describe("Phase 159 mapBlankGuard", () => {
 
   it("MBG-3: retries once only: still blank after the retry gives a second warn and nothing more", () => {
     const f = makeFakeMap();
-    const probe = vi.fn(() => allAlpha(0));
+    const probe = vi.fn((): ProbeResult => allAlpha(0));
     const g = createMapBlankGuard({ map: asMap(f.map), widgetId: 1, getContext: ctx, probe, warn, info });
     g.arm("theme");
     f.fire();
@@ -182,7 +183,7 @@ describe("Phase 159 mapBlankGuard", () => {
 
   it("MBG-4: recovered: blank then drawn logs one warn and one info", () => {
     const f = makeFakeMap();
-    const probe = vi.fn(() => allAlpha(0));
+    const probe = vi.fn((): ProbeResult => allAlpha(0));
     const g = createMapBlankGuard({ map: asMap(f.map), widgetId: 1, getContext: ctx, probe, warn, info });
     g.arm("filter");
     f.fire();
@@ -196,7 +197,7 @@ describe("Phase 159 mapBlankGuard", () => {
   });
 
   it("MBG-5: a map with no visible layers never fires (hidden, out of zoom range, or only the ignored shapes layer)", () => {
-    const probe = vi.fn(() => allAlpha(0));
+    const probe = vi.fn((): ProbeResult => allAlpha(0));
     const shapes = fakeLayer({ className: "shapes" });
     const cases = [
       [fakeLayer({ visible: false }), fakeLayer({ visible: false })],
@@ -225,7 +226,7 @@ describe("Phase 159 mapBlankGuard", () => {
 
   it("MBG-6: not armed: a blank rendercomplete is never sampled", () => {
     const f = makeFakeMap();
-    const probe = vi.fn(() => allAlpha(0));
+    const probe = vi.fn((): ProbeResult => allAlpha(0));
     const g = createMapBlankGuard({ map: asMap(f.map), widgetId: 1, getContext: ctx, probe, warn, info });
     f.fire();
     vi.advanceTimersByTime(60_000);
@@ -237,7 +238,7 @@ describe("Phase 159 mapBlankGuard", () => {
   it("MBG-7: no-frame: zero map size with a sized target is caught at the deadline", () => {
     const f = makeFakeMap();
     f.size.value = [0, 0];
-    const probe = vi.fn(() => allAlpha(255));
+    const probe = vi.fn((): ProbeResult => allAlpha(255));
     const g = createMapBlankGuard({ map: asMap(f.map), widgetId: 1, getContext: ctx, probe, warn, info });
     g.arm("filter");
     vi.advanceTimersByTime(BLANK_GUARD_DEADLINE_MS - 1);
@@ -254,7 +255,7 @@ describe("Phase 159 mapBlankGuard", () => {
   it("MBG-7b: no-frame: a hidden .ol-layers element is blank even with stale drawn pixels", () => {
     const f = makeFakeMap();
     f.olLayers.style.display = "none";
-    const probe = vi.fn(() => allAlpha(255));
+    const probe = vi.fn((): ProbeResult => allAlpha(255));
     const g = createMapBlankGuard({ map: asMap(f.map), widgetId: 1, getContext: ctx, probe, warn, info });
     g.arm("theme");
     vi.advanceTimersByTime(BLANK_GUARD_DEADLINE_MS);
@@ -268,7 +269,7 @@ describe("Phase 159 mapBlankGuard", () => {
   it("MBG-8: uncertain is not blank: an unreadable canvas, or a zero-size target", () => {
     const f = makeFakeMap({ canvases: 2 });
     let i = 0;
-    const probe = vi.fn(() => (i++ % 2 === 0 ? allAlpha(null) : allAlpha(0)));
+    const probe = vi.fn((): ProbeResult => (i++ % 2 === 0 ? allAlpha(null) : allAlpha(0)));
     const g = createMapBlankGuard({ map: asMap(f.map), widgetId: 1, getContext: ctx, probe, warn, info });
     g.arm("filter");
     f.fire();
@@ -296,7 +297,7 @@ describe("Phase 159 mapBlankGuard", () => {
   it("MBG-9: log-only keeps the diagnostic but skips the re-render", () => {
     localStorage.setItem("kbi-map-blank-guard", "log-only");
     const f = makeFakeMap();
-    const probe = vi.fn(() => allAlpha(0));
+    const probe = vi.fn((): ProbeResult => allAlpha(0));
     const g = createMapBlankGuard({ map: asMap(f.map), widgetId: 1, getContext: ctx, probe, warn, info });
     g.arm("filter");
     f.fire();
@@ -313,7 +314,7 @@ describe("Phase 159 mapBlankGuard", () => {
   it("MBG-10: a lost 2D context is blank (reason context-lost) even with drawn alphas", () => {
     const f = makeFakeMap({ canvases: 2 });
     let i = 0;
-    const probe = vi.fn(() => (i++ === 0 ? { lost: true, alphas: [255, 255, 255, 255, 255] } : allAlpha(255)));
+    const probe = vi.fn((): ProbeResult => (i++ === 0 ? { lost: true, alphas: [255, 255, 255, 255, 255] } : allAlpha(255)));
     const g = createMapBlankGuard({ map: asMap(f.map), widgetId: 1, getContext: ctx, probe, warn, info });
     g.arm("filter");
     f.fire();
@@ -325,7 +326,7 @@ describe("Phase 159 mapBlankGuard", () => {
   it("MBG-11: dispose removes the listener, cancels the deadline, and makes arm a no-op", () => {
     const f = makeFakeMap();
     f.size.value = [0, 0];
-    const probe = vi.fn(() => allAlpha(0));
+    const probe = vi.fn((): ProbeResult => allAlpha(0));
     const g = createMapBlankGuard({ map: asMap(f.map), widgetId: 1, getContext: ctx, probe, warn, info });
     g.arm("filter");
     expect(f.hasHandler()).toBe(true);
