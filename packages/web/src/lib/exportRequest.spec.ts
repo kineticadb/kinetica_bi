@@ -39,6 +39,12 @@ describe("buildExportRequest", () => {
     expect(body.spatialTarget).toEqual(aggregateSpatialTargetsByTable(widgets).get(7));
     expect(body.spatialTarget).toBeDefined();
   });
+  it("EXPREQ-radius: a radius shape is exported with its circle", () => {
+    const circle = { lon: -74.006, lat: 40.7128, radiusM: 500 };
+    const r = { ...shape("r1"), type: "radius", label: "Within 500 m of 40.7128, -74.0060", circle } as Shape;
+    const body = buildExportRequest(base({ shapes: [r], dashboardWidgets: [mapWidget()] }));
+    expect(body.spatialFilters).toEqual([{ id: "r1", wkt: "POLYGON((r1))", circle }]);
+  });
   it("EXPREQ-spatial-neither: one without the other sends neither", () => {
     const a = buildExportRequest(base({ shapes: [shape("s1")] }));
     expect("spatialFilters" in a).toBe(false);
