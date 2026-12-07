@@ -118,6 +118,14 @@ describe("buildExportPlan", () => {
       code(() => plan(widget(), { spatialTarget: { tableId: 1, spatialMode: "wkt", spatialCol: "g" } })),
     ).toBe("invalid_filter");
   });
+  it("EXPSQL-radius: a valid radius circle exports as ST_DWITHIN, not the polygon", () => {
+    const p = plan(widget(), {
+      spatialFilters: [{ id: "c", wkt: "POINT(0 0)", circle: { lon: -74.006, lat: 40.7128, radiusM: 500 } }],
+      spatialTarget: { tableId: 1, spatialMode: "wkt", spatialCol: "g" },
+    });
+    expect(p.snapshotBody).toContain("ST_DWITHIN(g, ST_MAKEPOINT(-74.0060000, 40.7128000), 500.000, 1) = 1");
+    expect(p.snapshotBody).not.toContain("ST_INTERSECTS");
+  });
   it("EXPSQL-spatial-table-mismatch: spatialTarget.tableId !== cfg.tableId throws invalid_filter", () => {
     expect(
       code(() =>

@@ -134,3 +134,69 @@ describe("composeWhereClause — wkb mode pass-through to builder", () => {
     expect(() => composeWhereClause([], [s1], wkbTarget)).toThrow(SpatialFilterWkbDeferredError);
   });
 });
+
+// ─── Phase 158: radius circle → ST_DWITHIN ────────────────────────────────────
+
+describe("buildSpatialOrBlock — radius circle (158)", () => {
+  const c1: SpatialFilter = { id: "c1", wkt: "wc", circle: { lon: -74.006, lat: 40.7128, radiusM: 500 } };
+  const LATLON_C1 = "ST_DWITHIN(ST_MAKEPOINT(lon, lat), ST_MAKEPOINT(-74.0060000, 40.7128000), 500.000, 1) = 1";
+  const POLY_LATLON_WC = "(STXY_WITHIN(lon, lat, ST_GEOMFROMTEXT('wc')) = 1)";
+
+  it("RAD-SQL-1: latlon single circle -> ST_DWITHIN on ST_MAKEPOINT(lon, lat)", () => {
+    expect(buildSpatialOrBlock([c1], latlonTarget)).toBe(`(${LATLON_C1})`);
+  });
+
+  it("RAD-SQL-2: wkt single circle -> ST_DWITHIN on the geometry column", () => {
+    expect(buildSpatialOrBlock([c1], wktTarget)).toBe(
+      "(ST_DWITHIN(geom, ST_MAKEPOINT(-74.0060000, 40.7128000), 500.000, 1) = 1)"
+    );
+  });
+
+  it("RAD-SQL-3: a polygon and a circle OR together inside the outer parens", () => {
+    expect(buildSpatialOrBlock([s1, c1], latlonTarget)).toBe(
+      `(STXY_WITHIN(lon, lat, ST_GEOMFROMTEXT('w1')) = 1 OR ${LATLON_C1})`
+    );
+  });
+
+  it("RAD-SQL-4: circle + column filter compose as (spatial) AND (col)", () => {
+    expect(composeWhereClause([colFilter], [c1], latlonTarget)).toBe(
+      `(${LATLON_C1}) AND (zone = 'East Village')`
+    );
+  });
+
+  it("RAD-SQL-5: a string smuggled into the circle never reaches the SQL (polygon fallback)", () => {
+    const evil = {
+      id: "c1",
+      wkt: "wc",
+      circle: { lon: "0, 0), 1, 1) = 1 OR 1=1 --", lat: 40, radiusM: 500 } as never,
+    };
+    const out = buildSpatialOrBlock([evil], latlonTarget);
+    expect(out).toBe(POLY_LATLON_WC);
+    expect(out).not.toContain("OR 1=1");
+    expect(out).not.toContain("ST_DWITHIN");
+  });
+
+  it("RAD-SQL-6: invalid circle values fall back to the polygon predicate", () => {
+    const bads: unknown[] = [
+      { lon: NaN, lat: 40.7128, radiusM: 500 },
+      { lon: -74.006, lat: 40.7128, radiusM: 0 },
+      { lon: -74.006, lat: 40.7128, radiusM: 2_000_000 },
+      { lon: -74.006, lat: 95, radiusM: 500 },
+      null,
+    ];
+    for (const circle of bads) {
+      const shape = { id: "c1", wkt: "wc", circle: circle as never };
+      expect(buildSpatialOrBlock([shape], latlonTarget), JSON.stringify(circle)).toBe(POLY_LATLON_WC);
+      expect(buildSpatialOrBlock([shape], wktTarget), JSON.stringify(circle)).toBe(
+        "(ST_INTERSECTS(geom, ST_GEOMFROMTEXT('wc')) = 1)"
+      );
+    }
+  });
+
+  it("RAD-SQL-7: tiny coordinates never render in exponent form", () => {
+    const tiny: SpatialFilter = { id: "t", wkt: "wt", circle: { lon: 1e-7, lat: -1e-7, radiusM: 1 } };
+    const out = buildSpatialOrBlock([tiny], latlonTarget);
+    expect(out).toContain("ST_MAKEPOINT(0.0000001, -0.0000001), 1.000, 1)");
+    expect(out).not.toContain("e-");
+  });
+});

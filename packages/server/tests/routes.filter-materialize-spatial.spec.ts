@@ -767,3 +767,52 @@ describe("POST /api/filter/materialize spatial — AUTH_MODE=oidc", () => {
     expect(matLine).toBeDefined();
   });
 });
+
+// ─── Phase 158: radius circle reaches the builder ─────────────────────────────
+
+describe("POST /api/filter/materialize radius circle (158) — AUTH_MODE=password", () => {
+  beforeEach(() => {
+    vi.stubEnv("AUTH_MODE", "password");
+    cleanFixtures();
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  const postCircle = async (circle: unknown) => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify(successKineticaBody), { status: 200 })
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    const agent = await buildTestApp();
+    const { dashId, tableId } = seedFixture();
+    const { cookie } = makeSessionCookie();
+    const res = await agent
+      .post("/api/filter/materialize")
+      .set("Cookie", cookie)
+      .send({
+        dashboardId: dashId,
+        tableId,
+        filters: [],
+        spatialFilters: [{ id: "c1", wkt: "POLYGON((0 0, 1 0, 1 1, 0 1, 0 0))", circle }],
+        spatialTarget: makeLatlonTarget(tableId),
+      });
+    return { res, statement: getKineticaStatement(fetchMock) };
+  };
+
+  it("RAD-ROUTE-1: a valid circle becomes ST_DWITHIN in the CREATE statement", async () => {
+    const { res, statement } = await postCircle({ lon: -74.006, lat: 40.7128, radiusM: 500 });
+    expect(res.status).toBe(200);
+    expect(statement).toContain(
+      "ST_DWITHIN(ST_MAKEPOINT(lon, lat), ST_MAKEPOINT(-74.0060000, 40.7128000), 500.000, 1) = 1"
+    );
+    expect(statement).not.toContain("STXY_WITHIN");
+  });
+
+  it("RAD-ROUTE-2: a circle carrying SQL text falls back to the polygon", async () => {
+    const { res, statement } = await postCircle({ lon: "1); DROP TABLE x; --", lat: 1, radiusM: 5 });
+    expect(res.status).toBe(200);
+    expect(statement).toContain("STXY_WITHIN");
+    expect(statement).not.toContain("DROP");
+  });
+});
