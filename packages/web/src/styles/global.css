@@ -2592,6 +2592,35 @@ input[type="checkbox"],
   pointer-events: none;
 }
 
+/* Phase 158 (RADIUS-V23-05): armed-radius inline field. Sits right of the draw toolbar,
+   top-aligned with its 6th button ("Radius from point"): toolbar top 72px + 5 × 28px buttons.
+   Tokens only. */
+.map-radius-inline {
+  position: absolute;
+  top: calc(72px + 5 * 28px);
+  left: calc(0.5em + 28px + var(--space-2));
+  z-index: 1001;
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: var(--space-1);
+  background: var(--map-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  pointer-events: auto;
+}
+
+/* Overrides .ds-input's width: 100% so the field stays compact. */
+.map-radius-inline .ds-input {
+  width: 5em;
+}
+
+/* Invalid radius text (inline field and the RadiusPrompt popup input). */
+.ds-input[aria-invalid="true"],
+.map-radius-inline .ds-input[aria-invalid="true"] {
+  border-color: var(--danger);
+}
+
 /* ============================================================
    Phase 29 (SHAPE-V15-03): Shape measurement pill.
    - Shared CSS class for the persistent measurement label (Plan 03) and the live tooltip

@@ -1,7 +1,11 @@
 /**
  * Phase 29 (DRAW-V15-01): MapDrawToolbar — React-rendered absolutely-positioned overlay
- * with 5 mutually-exclusive mode buttons (Pan / Info / Bbox / Lasso / Circle) and a
+ * with 6 mutually-exclusive mode buttons (Pan / Info / Bbox / Lasso / Circle / Radius) and a
  * conditional Trash "Clear all" button.
+ *
+ * Phase 158 (RADIUS-V23-01/09): "Radius from point" is the 6th button. It shares the drawing
+ * buttons' disable rule and targets tooltip; arming it is just onModeChange("radius") — the
+ * parent (MapChartRenderer, 158-04) opens the radius popup from that handler.
  *
  * Anti-pattern lock (Phase 29 context / the project state notes): NEVER subclass ol/control/Control.
  * Root-cause family of GAP-24-01-A / GAP-24-02-A. This is a pure React component;
@@ -20,6 +24,7 @@ import {
   faCropSimple,
   faDrawPolygon,
   faCircle,
+  faBullseye,
   faTrash,
 } from "@fortawesome/free-solid-svg-icons";
 // Note: faVectorSquare is not in @fortawesome/free-solid-svg-icons at this version.
@@ -38,8 +43,8 @@ type Props = {
   eligibleTargetTableNames: string[];
 };
 
-// Bbox/lasso/circle buttons get the spatial-target tooltip; pan/info do not (mode-only).
-const DRAWING_MODES = new Set<DrawMode>(["bbox", "lasso", "circle"]);
+// Bbox/lasso/circle/radius buttons get the spatial-target tooltip; pan/info do not (mode-only).
+const DRAWING_MODES = new Set<DrawMode>(["bbox", "lasso", "circle", "radius"]);
 
 // Render order locked by Phase 29 UI spec Component Inventory.
 const MODE_BUTTONS: Array<{ mode: DrawMode; icon: IconDefinition; label: string }> = [
@@ -48,6 +53,7 @@ const MODE_BUTTONS: Array<{ mode: DrawMode; icon: IconDefinition; label: string 
   { mode: "bbox",   icon: faCropSimple,   label: "Draw bounding box" },
   { mode: "lasso",  icon: faDrawPolygon,  label: "Draw lasso" },
   { mode: "circle", icon: faCircle,       label: "Draw circle" },
+  { mode: "radius", icon: faBullseye,     label: "Radius from point" },
 ];
 
 function buildTargetsTooltip(names: string[]): string {
@@ -64,7 +70,7 @@ export default function MapDrawToolbar({
   eligibleTargetTableNames,
 }: Props) {
   const targetsTooltip = buildTargetsTooltip(eligibleTargetTableNames);
-  // Bbox/lasso/circle are disabled when this map has no eligible spatial targets —
+  // Bbox/lasso/circle/radius are disabled when this map has no eligible spatial targets —
   // drawing a shape would silently produce no chip and no materialize (orphan-shape UX).
   // The button stays focusable so the title-attribute tooltip still surfaces on hover.
   const drawingDisabled = eligibleTargetTableNames.length === 0;
