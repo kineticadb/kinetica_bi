@@ -55,7 +55,7 @@ import { stableComboHash, NOFILTER_SENTINEL } from "../lib/stableComboHash";
 import { aggregateSpatialTargetsByTable } from "../lib/spatialTargets";
 import { useSpatialFilterStore } from "../store/spatialFilterStore";
 import { useDynamicViewStore } from "../store/dynamicViewStore";
-import { materializeFilter, dropCombinationView } from "../api/client";
+import { materializeFilter, dropCombinationView, toSpatialFilter } from "../api/client";
 import type { WidgetDto, DashboardLayerDto, DynamicViewRow } from "../api/client";
 import { dvSourceComboHash, resolveDvSourceSpatial } from "../lib/dvSourceCombo";
 import type { FilterSelectionConfig } from "../types/filterSelection";
@@ -615,9 +615,10 @@ export function useCombinationOrchestrator(
           controllersRef.current.set(hash, ctrl);
 
           // Build spatial args — only when accepted shapes are non-empty AND an eligible target exists.
+          // Phase 158: toSpatialFilter carries a radius shape's circle (exact ST_DWITHIN server-side).
           const spatialArgs = (acceptedShapes.length > 0 && spatialTarget)
             ? {
-                spatialFilters: acceptedShapes.map((s) => ({ id: s.id, wkt: s.wkt })),
+                spatialFilters: acceptedShapes.map(toSpatialFilter),
                 spatialTarget,
               }
             : {};
