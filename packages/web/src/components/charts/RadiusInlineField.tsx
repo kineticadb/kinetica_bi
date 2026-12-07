@@ -12,12 +12,14 @@ type Props = {
   value: number;
   unit: RadiusUnit;
   onChange: (choice: RadiusChoice) => void;
+  /** Escape inside the field: the parent disarms the tool (keydown never reaches window). */
+  onEscape?: () => void;
 };
 
 // Keep pointer and keyboard events off the map and window listeners behind the field.
 const stop = (e: { stopPropagation: () => void }) => e.stopPropagation();
 
-export default function RadiusInlineField({ value, unit, onChange }: Props) {
+export default function RadiusInlineField({ value, unit, onChange, onEscape }: Props) {
   const [text, setText] = useState(() => String(value));
   const [shownUnit, setShownUnit] = useState<RadiusUnit>(unit);
   // The last radius this field reported. When the parent echoes it back as props we must not
@@ -50,7 +52,10 @@ export default function RadiusInlineField({ value, unit, onChange }: Props) {
       onPointerDown={stop}
       onClick={stop}
       onDoubleClick={stop}
-      onKeyDown={stop}
+      onKeyDown={(e) => {
+        e.stopPropagation();
+        if (e.key === "Escape") onEscape?.();
+      }}
     >
       <input
         type="text"

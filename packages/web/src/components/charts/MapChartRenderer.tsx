@@ -2249,6 +2249,9 @@ export default function MapChartRenderer({ widget, tables = [] }: Props) {
     [widget.id],
   );
 
+  // Esc inside the inline field (its keydown never reaches the window listener in Effect 8b).
+  const handleRadiusInlineEscape = useCallback(() => setDrawMode(previousModeRef.current), []);
+
   // ── Phase 29 (SHAPE-V15-04): selection-click listener ────────────────────
   // Mode-gated to bbox/lasso/circle (NOT info — would conflict with v1.4 popup;
   // NOT pan — Pan has no shape-interaction surface).
@@ -2530,6 +2533,7 @@ export default function MapChartRenderer({ widget, tables = [] }: Props) {
           value={armedRadius.value}
           unit={armedRadius.unit}
           onChange={handleRadiusInlineChange}
+          onEscape={handleRadiusInlineEscape}
         />
       )}
 
