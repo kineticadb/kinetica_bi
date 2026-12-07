@@ -34,11 +34,13 @@
  * this module free of cross-lib dependencies for a trivial type union. Both files
  * coexist independently; grep will find both definitions.
  *
- * Pure module — sole non-stdlib import is from ./whereClause for
- * escapeKineticaStringLiteral, buildServerWhereClause, and the ActiveFilter type.
+ * Pure module — non-stdlib imports are ./whereClause (escapeKineticaStringLiteral,
+ * buildServerWhereClause, the ActiveFilter type) and, since Phase 158, the
+ * RadiusCircle contract + isValidRadiusCircle guard from @kinetica-bi/shared.
  * No Express, db, or kinetica.ts dependencies.
  */
 
+import { isValidRadiusCircle, type RadiusCircle } from "@kinetica-bi/shared";
 import { buildServerWhereClause, escapeKineticaStringLiteral, type ActiveFilter } from "./whereClause";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -64,6 +66,12 @@ export type SpatialMode = "latlon" | "wkt" | "wkb";
 export type SpatialFilter = {
   id: string;     // audit-log breadcrumb only; builder ignores
   wkt: string;    // EPSG:4326 WKT (Phase 29 OL writer output)
+  /**
+   * Phase 158 radius-from-point: exact great-circle filter. Validated with
+   * isValidRadiusCircle before use; `wkt` stays the display polygon and is the
+   * fallback predicate when the circle is absent or invalid.
+   */
+  circle?: RadiusCircle;
 };
 
 /**
@@ -118,6 +126,16 @@ export class SpatialFilterWkbDeferredError extends Error {
  *   Outer parens are the builder's SOLE responsibility. composeWhereClause and
  *   the route handler NEVER re-wrap. Single-shape: "(pred)"; multi: "(p1 OR p2)".
  *
+ * Phase 158 radius circles (158-SPIKE.md): a shape whose `circle` passes
+ * isValidRadiusCircle becomes
+ *   Latlon:  ST_DWITHIN(ST_MAKEPOINT(<lon_col>, <lat_col>), ST_MAKEPOINT(<lon>, <lat>), <radiusM>, 1) = 1
+ *   WKT:     ST_DWITHIN(<geom_col>, ST_MAKEPOINT(<lon>, <lat>), <radiusM>, 1) = 1
+ * Mode 1 = metres on Kinetica's sphere (R = 6,371,000 m per the spike), exact
+ * against ST_DISTANCE(..., 1) <= r. A missing or invalid circle falls back to
+ * the polygon predicate above. Only finite in-range numbers are interpolated,
+ * formatted with toFixed (lon/lat 7 dp, radius 3 dp), never String(), so no
+ * exponent form or client text can reach the SQL.
+ *
  * @param shapes - Array of drawn shapes; empty array returns "".
  * @param target - Describes spatial mode + column names (admin-trusted).
  * @returns Fully parenthesized OR-chain string, or "" when shapes is empty.
@@ -150,6 +168,14 @@ export function buildSpatialOrBlock(
   }
 
   const predicates = shapes.map((shape) => {
+    if (isValidRadiusCircle(shape.circle)) {
+      const { lon, lat, radiusM } = shape.circle;
+      const centre = `ST_MAKEPOINT(${lon.toFixed(7)}, ${lat.toFixed(7)})`;
+      const r = radiusM.toFixed(3);
+      return target.spatialMode === "latlon"
+        ? `ST_DWITHIN(ST_MAKEPOINT(${target.lonCol}, ${target.latCol}), ${centre}, ${r}, 1) = 1`
+        : `ST_DWITHIN(${target.spatialCol}, ${centre}, ${r}, 1) = 1`;
+    }
     const wkt = escapeKineticaStringLiteral(shape.wkt);
     if (target.spatialMode === "latlon") {
       // Argument order LOCKED by 25-SPIKE-NOTES §3.1 + §5: (lon, lat, shape)
