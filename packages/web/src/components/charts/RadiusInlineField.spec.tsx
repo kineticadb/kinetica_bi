@@ -1,0 +1,64 @@
+/**
+ * Phase 158 (RADIUS-V23-05): compact radius field shown while the radius tool is armed.
+ * Changes the radius for the NEXT clicks only; invalid input is flagged and not reported.
+ */
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import { render, fireEvent, screen, cleanup } from "@testing-library/react";
+import RadiusInlineField from "./RadiusInlineField";
+
+const input = () => screen.getByLabelText("Radius") as HTMLInputElement;
+const unit = () => screen.getByLabelText("Unit") as HTMLSelectElement;
+
+describe("RadiusInlineField (RADIUS-V23-05)", () => {
+  beforeEach(() => cleanup());
+
+  it("RAD-INLINE-1: a labelled group with number + unit, root class map-radius-inline", () => {
+    const { container } = render(<RadiusInlineField value={500} unit="m" onChange={vi.fn()} />);
+    const group = screen.getByRole("group", { name: "Radius for next clicks" });
+    expect(group).toBe(container.firstElementChild);
+    expect(group.classList.contains("map-radius-inline")).toBe(true);
+    expect(input().value).toBe("500");
+    expect(unit().value).toBe("m");
+  });
+
+  it("RAD-INLINE-2: valid changes report the new radius", () => {
+    const onChange = vi.fn();
+    render(<RadiusInlineField value={500} unit="m" onChange={onChange} />);
+    fireEvent.change(input(), { target: { value: "2" } });
+    fireEvent.change(unit(), { target: { value: "km" } });
+    expect(onChange).toHaveBeenCalledTimes(2);
+    expect(onChange).toHaveBeenNthCalledWith(1, { radiusM: 2, value: 2, unit: "m" });
+    expect(onChange).toHaveBeenNthCalledWith(2, { radiusM: 2000, value: 2, unit: "km" });
+  });
+
+  it("RAD-INLINE-3: invalid input is marked aria-invalid with the reason and not reported", () => {
+    const onChange = vi.fn();
+    render(<RadiusInlineField value={500} unit="m" onChange={onChange} />);
+    expect(input().getAttribute("aria-invalid")).toBeNull();
+
+    fireEvent.change(input(), { target: { value: "0" } });
+    expect(input().getAttribute("aria-invalid")).toBe("true");
+    expect(input().getAttribute("title")).toBe("The radius must be more than 0.");
+
+    fireEvent.change(input(), { target: { value: "abc" } });
+    expect(input().getAttribute("aria-invalid")).toBe("true");
+    expect(input().getAttribute("title")).toBe("Enter a number, e.g. 500.");
+    expect(onChange).not.toHaveBeenCalled();
+
+    fireEvent.change(input(), { target: { value: "300" } });
+    expect(input().getAttribute("aria-invalid")).toBeNull();
+    expect(input().getAttribute("title")).toBeNull();
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(onChange).toHaveBeenCalledWith({ radiusM: 300, value: 300, unit: "m" });
+  });
+
+  it("RAD-INLINE-4: new value/unit props re-seed the shown text", () => {
+    const onChange = vi.fn();
+    const { rerender } = render(<RadiusInlineField value={2} unit="km" onChange={onChange} />);
+    fireEvent.change(input(), { target: { value: "abc" } });
+    rerender(<RadiusInlineField value={900} unit="m" onChange={onChange} />);
+    expect(input().value).toBe("900");
+    expect(unit().value).toBe("m");
+    expect(input().getAttribute("aria-invalid")).toBeNull();
+  });
+});

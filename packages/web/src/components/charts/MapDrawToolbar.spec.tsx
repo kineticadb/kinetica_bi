@@ -187,4 +187,48 @@ describe("MapDrawToolbar (DRAW-V15-01)", () => {
     fireEvent.click(screen.getByLabelText("Draw circle"));
     expect(onModeChange).not.toHaveBeenCalled();
   });
+  // Phase 158 (RADIUS-V23-01/09): the 6th "Radius from point" button.
+  it("RAD-TB-1: buttons in DOM order end with Radius from point after Draw circle", () => {
+    renderToolbar({ shapesCount: 2, eligibleTargetTableNames: ["demo.nyctaxi"] });
+    const labels = screen
+      .getAllByRole("button")
+      .map((b) => b.getAttribute("aria-label"))
+      .filter((l) => l !== "Clear all shapes");
+    expect(labels).toEqual([
+      "Pan",
+      "Info",
+      "Draw bounding box",
+      "Draw lasso",
+      "Draw circle",
+      "Radius from point",
+    ]);
+  });
+
+  it("RAD-TB-2: no eligible targets -> Radius disabled with the same tooltip as Draw circle", () => {
+    renderToolbar({ eligibleTargetTableNames: [] });
+    const radius = screen.getByLabelText("Radius from point") as HTMLButtonElement;
+    expect(radius.disabled).toBe(true);
+    expect(radius.getAttribute("title")).toBe(
+      "No tables configured — add targets in widget config to filter on draw.",
+    );
+    expect(radius.getAttribute("title")).toBe(screen.getByLabelText("Draw circle").getAttribute("title"));
+  });
+
+  it("RAD-TB-3: eligible targets -> enabled, Filters tooltip, click arms radius; active re-click is a no-op", () => {
+    const { onModeChange, unmount } = renderToolbar({ eligibleTargetTableNames: ["demo.nyctaxi"] });
+    const radius = screen.getByLabelText("Radius from point") as HTMLButtonElement;
+    expect(radius.disabled).toBe(false);
+    expect(radius.getAttribute("title")).toBe("Filters: demo.nyctaxi");
+    fireEvent.click(radius);
+    expect(onModeChange).toHaveBeenCalledTimes(1);
+    expect(onModeChange).toHaveBeenCalledWith("radius");
+    unmount();
+
+    const active = renderToolbar({ drawMode: "radius", eligibleTargetTableNames: ["demo.nyctaxi"] });
+    const btn = screen.getByLabelText("Radius from point");
+    expect(btn.className).toContain("is-active");
+    expect(btn.getAttribute("aria-pressed")).toBe("true");
+    fireEvent.click(btn);
+    expect(active.onModeChange).not.toHaveBeenCalled();
+  });
 });
