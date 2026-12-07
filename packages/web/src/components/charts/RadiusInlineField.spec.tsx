@@ -61,4 +61,23 @@ describe("RadiusInlineField (RADIUS-V23-05)", () => {
     expect(unit().value).toBe("m");
     expect(input().getAttribute("aria-invalid")).toBeNull();
   });
+
+  it("RAD-INLINE-5: Escape in the field calls onEscape; other keys never reach window listeners", () => {
+    const onEscape = vi.fn();
+    const windowKeys: string[] = [];
+    const spy = (e: KeyboardEvent) => windowKeys.push(e.key);
+    window.addEventListener("keydown", spy);
+    try {
+      render(<RadiusInlineField value={500} unit="m" onChange={vi.fn()} onEscape={onEscape} />);
+      fireEvent.keyDown(input(), { key: "Delete" });
+      fireEvent.keyDown(input(), { key: "a" });
+      fireEvent.keyDown(unit(), { key: "ArrowDown" });
+      expect(onEscape).not.toHaveBeenCalled();
+      fireEvent.keyDown(input(), { key: "Escape" });
+      expect(onEscape).toHaveBeenCalledTimes(1);
+      expect(windowKeys).toEqual([]);
+    } finally {
+      window.removeEventListener("keydown", spy);
+    }
+  });
 });

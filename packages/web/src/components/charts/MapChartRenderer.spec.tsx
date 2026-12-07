@@ -7333,4 +7333,19 @@ describe("Phase 158 radius from point (RADIUS-V23)", () => {
     });
     expect(useSpatialFilterStore.getState().shapes).toHaveLength(2);
   });
+
+  it("RAD-MAP-9: Escape while focus is in the inline radius field leaves radius mode", async () => {
+    const { container } = await renderMap();
+    await arm();
+    const field = inlineField()!;
+    const input = within(field).getByLabelText("Radius") as HTMLInputElement;
+    input.focus();
+    await act(async () => {
+      fireEvent.keyDown(input, { key: "Escape" });
+    });
+    expect(modeOf(container)).toBe("info");
+    expect(inlineField()).toBeNull();
+    await clickMap(-8238310, 4970072);
+    expect(useSpatialFilterStore.getState().shapes).toHaveLength(0);
+  });
 });
