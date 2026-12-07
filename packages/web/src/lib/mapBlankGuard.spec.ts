@@ -12,6 +12,7 @@ import { describe, it, expect, vi, beforeEach, afterEach, type Mock } from "vite
 import {
   createMapBlankGuard,
   assessMapRender,
+  createCanvasProbe,
   BLANK_GUARD_DEADLINE_MS,
   BLANK_GUARD_LOG_PREFIX,
 } from "./mapBlankGuard";
@@ -373,5 +374,91 @@ describe("Phase 159 mapBlankGuard", () => {
       blank: true,
       reason: "no-canvas",
     });
+  });
+});
+
+/**
+ * Phase 159-03: the default probe must never read back from the map's own canvases.
+ * Repeated getImageData on an accelerated canvas makes Chrome warn ("willReadFrequently")
+ * and may move that canvas to software rendering. The probe copies the 5 sample points into
+ * one small reused scratch canvas (willReadFrequently) and reads it back once per canvas.
+ */
+describe("Phase 159-03 scratch canvas probe", () => {
+  function fakeMapCanvas(opts: { lost?: boolean; noCtx?: boolean; w?: number; h?: number } = {}) {
+    const mapCtx = { getImageData: vi.fn(), isContextLost: () => opts.lost ?? false };
+    const canvas = {
+      width: opts.w ?? 800,
+      height: opts.h ?? 600,
+      getContext: vi.fn(() => (opts.noCtx ? null : mapCtx)),
+    };
+    return { canvas: canvas as unknown as HTMLCanvasElement, mapCtx };
+  }
+
+  function fakeScratchFactory(alpha: number | "taint") {
+    const made: { scratch: { width: number; height: number; getContext: Mock }; sctx: Record<string, Mock> }[] = [];
+    const create = vi.fn(() => {
+      const sctx = {
+        clearRect: vi.fn(),
+        drawImage: vi.fn(),
+        getImageData: vi.fn((_x: number, _y: number, w: number, h: number) => {
+          if (alpha === "taint") throw new DOMException("tainted", "SecurityError");
+          const data = new Uint8ClampedArray(w * h * 4);
+          for (let i = 3; i < data.length; i += 4) data[i] = alpha;
+          return { data };
+        }),
+      };
+      const scratch = { width: 0, height: 0, getContext: vi.fn(() => sctx) };
+      made.push({ scratch, sctx });
+      return scratch as unknown as HTMLCanvasElement;
+    });
+    return { create, made };
+  }
+
+  it("MBG-P1: never calls getImageData on the map canvas; one willReadFrequently readback per canvas", () => {
+    const { create, made } = fakeScratchFactory(255);
+    const probe = createCanvasProbe(create);
+    const { canvas, mapCtx } = fakeMapCanvas();
+    expect(probe(canvas)).toEqual({ lost: false, alphas: [255, 255, 255, 255, 255] });
+    expect(mapCtx.getImageData).not.toHaveBeenCalled();
+    expect(made).toHaveLength(1);
+    expect(made[0].scratch.getContext).toHaveBeenCalledWith("2d", { willReadFrequently: true });
+    expect(made[0].sctx.drawImage).toHaveBeenCalledTimes(5);
+    expect(made[0].sctx.drawImage.mock.calls.every((c) => c[0] === canvas)).toBe(true);
+    expect(made[0].sctx.clearRect).toHaveBeenCalled();
+    expect(made[0].sctx.getImageData).toHaveBeenCalledTimes(1);
+  });
+
+  it("MBG-P2: the scratch canvas is reused across canvases and cleared before each copy", () => {
+    const { create, made } = fakeScratchFactory(0);
+    const probe = createCanvasProbe(create);
+    const a = fakeMapCanvas();
+    const b = fakeMapCanvas();
+    expect(probe(a.canvas).alphas).toEqual([0, 0, 0, 0, 0]);
+    expect(probe(b.canvas).alphas).toEqual([0, 0, 0, 0, 0]);
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(made[0].sctx.getImageData).toHaveBeenCalledTimes(2);
+    expect(made[0].sctx.clearRect).toHaveBeenCalledTimes(2);
+    expect(a.mapCtx.getImageData).not.toHaveBeenCalled();
+    expect(b.mapCtx.getImageData).not.toHaveBeenCalled();
+  });
+
+  it("MBG-P3: a tainted copy reads as unreadable (null) and the tainted scratch is replaced", () => {
+    const { create } = fakeScratchFactory("taint");
+    const probe = createCanvasProbe(create);
+    const { canvas } = fakeMapCanvas();
+    expect(probe(canvas)).toEqual({ lost: false, alphas: [null, null, null, null, null] });
+    probe(canvas);
+    expect(create).toHaveBeenCalledTimes(2);
+  });
+
+  it("MBG-P4: no 2D context -> [null]; zero size -> []; lost context reported; nothing read back", () => {
+    const { create, made } = fakeScratchFactory(255);
+    const probe = createCanvasProbe(create);
+    expect(probe(fakeMapCanvas({ noCtx: true }).canvas)).toEqual({ lost: false, alphas: [null] });
+    expect(probe(fakeMapCanvas({ w: 0 }).canvas)).toEqual({ lost: false, alphas: [] });
+    const lost = fakeMapCanvas({ lost: true });
+    expect(probe(lost.canvas).lost).toBe(true);
+    expect(lost.mapCtx.getImageData).not.toHaveBeenCalled();
+    expect(made.flatMap((m) => m.sctx.getImageData.mock.calls)).toHaveLength(1);
   });
 });
