@@ -108,7 +108,8 @@ describe("MapDrawToolbar (DRAW-V15-01)", () => {
     expect(screen.getByRole("toolbar", { name: /Drawing tools/i })).toBeInTheDocument();
   });
 
-  it("T12: button order is Pan, Info, Bbox, Lasso, Circle, [Trash]", () => {
+  // Phase 158: the Radius button sits between Draw circle and Trash; the first five are unchanged.
+  it("T12: button order is Pan, Info, Bbox, Lasso, Circle, Radius, [Trash]", () => {
     const { container } = renderToolbar({ shapesCount: 1 });
     const buttons = container.querySelectorAll("button");
     const labels = Array.from(buttons).map((b) => b.getAttribute("aria-label"));
@@ -118,6 +119,7 @@ describe("MapDrawToolbar (DRAW-V15-01)", () => {
       "Draw bounding box",
       "Draw lasso",
       "Draw circle",
+      "Radius from point",
       "Clear all shapes",
     ]);
   });
