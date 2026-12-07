@@ -16,7 +16,7 @@
  *   Plus: ResizeObserver, XHR imageLoadFunction, error overlay, basemap swap
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { render, screen, fireEvent, act } from "@testing-library/react";
+import { render, screen, fireEvent, act, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { WidgetDto, DashboardLayerDto, TableDto } from "../../api/client";
 // Phase 61 GAP-61-01: real widgetActionStore (NOT mocked) — drive a runtime layer
@@ -573,6 +573,8 @@ vi.mock("./MapDrawToolbar", () => ({
           <button aria-label="Clear all shapes" onClick={props.onClearAll} />
         )}
         <button aria-label="Draw bounding box" onClick={() => props.onModeChange("bbox")} />
+        {/* Phase 158: the real toolbar's Radius button only signals onModeChange("radius"). */}
+        <button aria-label="Radius from point" onClick={() => props.onModeChange("radius")} />
       </div>
     );
   }),
@@ -752,6 +754,8 @@ import { useSpatialFilterStore } from "../../store/spatialFilterStore";
 import { useThemeStore } from "../../store/theme";
 import { useAiSessionStore } from "../../store/aiSessionStore";
 import { DashboardContextProvider } from "../DashboardContext";
+import { useRadiusPrefStore } from "../../store/radiusPrefStore";
+import { readRadiusShapeColors } from "../../lib/radiusShape";
 
 /* ------------------------------------------------------------------ */
 /*  Helpers                                                            */
@@ -7104,5 +7108,229 @@ describe("MapChartRenderer - proposal ghost layers (150)", () => {
       render(<MapChartRenderer widget={makeWidget()} tables={defaultTables} />);
     });
     expect(allImageLayerInstances.length).toBe(0);
+  });
+});
+
+/* ================================================================== */
+/*  Phase 158 radius from point (RADIUS-V23-02..05, -10)               */
+/* ================================================================== */
+
+describe("Phase 158 radius from point (RADIUS-V23)", () => {
+  const infoLayer = () =>
+    makeLayer({
+      id: 1,
+      position: 0,
+      table_id: 10,
+      info_enabled: 1,
+      config: {
+        spatialMode: "latlon",
+        latColumn: "lat",
+        lonColumn: "lon",
+        renderMode: "raster",
+        visible: true,
+        POINTOPACITY: 100,
+      },
+    });
+
+  beforeEach(() => {
+    _filterState.filters = {};
+    _filterState.filterVersion = 0;
+    _layersState.layers = [];
+    _filterViewState.views = {};
+    lastMapInstance = null;
+    lastBasemapLayerInstance = null;
+    lastResizeObserverCallback = null;
+    lastResizeObserverInstance = null;
+    lastDrawInstance = null;
+    lastVectorLayerInstance = null;
+    lastVectorSourceInstance = null;
+    allVectorLayerInstances.length = 0;
+    allVectorSourceInstances.length = 0;
+    tileLoadListeners = {};
+    allImageLayerInstances.length = 0;
+    allImageWmsInstances.length = 0;
+    lastViewportElement = null;
+    drawEventHandlers.clear();
+    vi.clearAllMocks();
+    vi.stubGlobal("ResizeObserver", MockResizeObserver);
+    _infoQueryMock.mockReset();
+    _infoQueryMock.mockResolvedValue({ rows: [], columns: [], hasMore: false, page: 0 });
+    useSpatialFilterStore.getState().clearAll();
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  const renderMap = async (widget = makeWidget()) =>
+    act(async () => render(<MapChartRenderer widget={widget} tables={defaultTables} />));
+
+  const modeOf = (container: Element) =>
+    container.querySelector("[data-testid='draw-mode-debug']")?.getAttribute("data-draw-mode");
+
+  const clickMap = async (x: number, y: number) => {
+    const handlers = lastMapInstance?._singleclickHandlers ?? [];
+    for (const h of [...handlers]) {
+      await act(async () => { await h({ coordinate: [x, y], pixel: [10, 10] }); });
+    }
+  };
+
+  const radiusButton = () => screen.getByRole("button", { name: "Radius from point" });
+  const dialog = () => screen.queryByRole("dialog", { name: "Radius from point" });
+
+  const openPrompt = async () => {
+    await act(async () => { fireEvent.click(radiusButton()); });
+  };
+
+  /** Open the popup, optionally type a value/unit, press OK. */
+  const arm = async (value?: string, unit?: "m" | "km") => {
+    await openPrompt();
+    const d = dialog()!;
+    expect(d).not.toBeNull();
+    if (value !== undefined) {
+      fireEvent.change(within(d).getByLabelText("Radius"), { target: { value } });
+    }
+    if (unit !== undefined) {
+      fireEvent.change(within(d).getByLabelText("Unit"), { target: { value: unit } });
+    }
+    await act(async () => { fireEvent.click(within(d).getByRole("button", { name: "OK" })); });
+  };
+
+  const inlineField = () => screen.queryByRole("group", { name: "Radius for next clicks" });
+
+  const escape = async () => {
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    });
+  };
+
+  it("RAD-MAP-1: the Radius button opens the popup pre-filled with 500 m; Cancel keeps the previous mode", async () => {
+    const { container } = await renderMap();
+    await openPrompt();
+    const d = dialog();
+    expect(d).not.toBeNull();
+    expect((within(d!).getByLabelText("Radius") as HTMLInputElement).value).toBe("500");
+    expect((within(d!).getByLabelText("Unit") as HTMLSelectElement).value).toBe("m");
+    expect(modeOf(container)).toBe("info");
+    await act(async () => { fireEvent.click(within(d!).getByRole("button", { name: "Cancel" })); });
+    expect(dialog()).toBeNull();
+    expect(modeOf(container)).toBe("info");
+    expect(useSpatialFilterStore.getState().shapes).toHaveLength(0);
+  });
+
+  it("RAD-MAP-2: OK arms radius mode, shows the inline field and a crosshair cursor", async () => {
+    const { container } = await renderMap();
+    await arm();
+    expect(dialog()).toBeNull();
+    expect(modeOf(container)).toBe("radius");
+    expect(inlineField()).not.toBeNull();
+    expect(lastViewportElement?.style.cursor).toBe("crosshair");
+  });
+
+  it("RAD-MAP-3: each armed click adds a radius shape at the click; mode stays radius; no info query", async () => {
+    _layersState.layers = [infoLayer()];
+    const { container } = await renderMap();
+    await arm();
+    await clickMap(-8238310, 4970072);
+    await clickMap(-8237000, 4971000);
+    const shapes = useSpatialFilterStore.getState().shapes;
+    expect(shapes).toHaveLength(2);
+    for (const s of shapes) {
+      expect(s.type).toBe("radius");
+      expect(s.circle?.radiusM).toBe(500);
+      expect(s.label.startsWith("Within 500 m of ")).toBe(true);
+    }
+    expect(shapes[0].circle!.lon).toBeCloseTo(-8238310 / 111320, 6);
+    expect(shapes[0].circle!.lat).toBeCloseTo(4970072 / 111320, 6);
+    expect(shapes[1].circle!.lon).toBeCloseTo(-8237000 / 111320, 6);
+    expect(modeOf(container)).toBe("radius");
+    expect(_infoQueryMock).not.toHaveBeenCalled();
+  });
+
+  it("RAD-MAP-4: changing the inline field changes only later clicks; earlier shapes are untouched", async () => {
+    await renderMap();
+    await arm();
+    await clickMap(-8238310, 4970072);
+    const first = { ...useSpatialFilterStore.getState().shapes[0] };
+    const field = inlineField()!;
+    await act(async () => {
+      fireEvent.change(within(field).getByLabelText("Unit"), { target: { value: "km" } });
+    });
+    await act(async () => {
+      fireEvent.change(within(field).getByLabelText("Radius"), { target: { value: "2" } });
+    });
+    await clickMap(-8237000, 4971000);
+    const shapes = useSpatialFilterStore.getState().shapes;
+    expect(shapes).toHaveLength(2);
+    expect(shapes[1].circle?.radiusM).toBe(2000);
+    expect(shapes[1].label.startsWith("Within 2 km of ")).toBe(true);
+    expect(shapes[0].circle?.radiusM).toBe(500);
+    expect(shapes[0].label).toBe(first.label);
+    expect(shapes[0].wkt).toBe(first.wkt);
+    expect(shapes[0].circle).toEqual(first.circle);
+  });
+
+  it("RAD-MAP-5: Escape leaves radius mode, hides the inline field, later clicks add nothing", async () => {
+    const { container } = await renderMap();
+    await arm();
+    expect(modeOf(container)).toBe("radius");
+    await escape();
+    expect(modeOf(container)).toBe("info");
+    expect(inlineField()).toBeNull();
+    await clickMap(-8238310, 4970072);
+    expect(useSpatialFilterStore.getState().shapes).toHaveLength(0);
+  });
+
+  it("RAD-MAP-6: the popup re-seeds from this map's last radius (popup or inline field); other maps keep 500 m", async () => {
+    await renderMap();
+    await arm("2.5", "km");
+    await escape();
+    await openPrompt();
+    let d = dialog()!;
+    expect((within(d).getByLabelText("Radius") as HTMLInputElement).value).toBe("2.5");
+    expect((within(d).getByLabelText("Unit") as HTMLSelectElement).value).toBe("km");
+    expect(useRadiusPrefStore.getState().getPref(999)).toEqual({ value: 500, unit: "m" });
+    // OK again, then change the inline field to 300 m.
+    await act(async () => { fireEvent.click(within(d).getByRole("button", { name: "OK" })); });
+    const field = inlineField()!;
+    await act(async () => {
+      fireEvent.change(within(field).getByLabelText("Unit"), { target: { value: "m" } });
+    });
+    await act(async () => {
+      fireEvent.change(within(field).getByLabelText("Radius"), { target: { value: "300" } });
+    });
+    await escape();
+    await openPrompt();
+    d = dialog()!;
+    expect((within(d).getByLabelText("Radius") as HTMLInputElement).value).toBe("300");
+    expect((within(d).getByLabelText("Unit") as HTMLSelectElement).value).toBe("m");
+  });
+
+  it("RAD-MAP-7: radius features use the theme-accent colours, circle features keep orange", async () => {
+    await renderMap();
+    const styleFn = lastVectorLayerInstance._styleFn;
+    const feat = (t: string) => ({ get: (k: string) => (k === "shapeType" ? t : undefined), getId: () => undefined });
+    const radiusStyle = styleFn(feat("radius"));
+    const accent = readRadiusShapeColors();
+    expect(radiusStyle.getStroke().getColor()).toBe(accent.stroke);
+    expect(radiusStyle.getFill().getColor()).toBe(accent.fill);
+    expect(radiusStyle.getStroke().getColor()).not.toBe("#ea580c");
+    expect(styleFn(feat("circle")).getStroke().getColor()).toBe("#ea580c");
+  });
+
+  it("RAD-MAP-8: an armed click on an existing shape places a new circle (no selection); Delete removes nothing", async () => {
+    const { container } = await renderMap();
+    await arm();
+    await clickMap(-8238310, 4970072);
+    const firstId = useSpatialFilterStore.getState().shapes[0].id;
+    lastMapInstance._hitFeature = { getId: () => firstId, get: () => "radius" };
+    await clickMap(-8238310, 4970072);
+    expect(useSpatialFilterStore.getState().shapes).toHaveLength(2);
+    const sel = container.querySelector("[data-testid='selected-shape-id']")?.getAttribute("data-selected-shape-id");
+    expect(sel ?? "").toBe("");
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Delete", bubbles: true }));
+    });
+    expect(useSpatialFilterStore.getState().shapes).toHaveLength(2);
   });
 });
