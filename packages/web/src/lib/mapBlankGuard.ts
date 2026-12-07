@@ -9,8 +9,9 @@
  * never sampled.
  *
  * Blankness is structural first (no frame, detached target, no canvas, lost 2D context), then
- * pixels: 5 one-pixel alpha reads per canvas (centre + the 25%/75% points), blank only when
- * every readable alpha is 0. Uncertain is NOT blank: a zero-area target (hidden widget/tab),
+ * pixels: 5 alpha samples per canvas (centre + the 25%/75% points), copied into one small
+ * willReadFrequently scratch canvas and read back once (never getImageData on a map canvas),
+ * blank only when every readable alpha is 0. Uncertain is NOT blank: a zero-area target (hidden widget/tab),
  * no visible layers, any unreadable canvas (CARTO XYZ tiles carry no crossOrigin, so that
  * canvas is tainted and getImageData throws), or any exception. Cost: the pixel check cannot
  * see a blank CARTO basemap canvas; the structural checks still apply.
@@ -58,35 +59,76 @@ export type MapBlankGuard = { arm(trigger: BlankGuardTrigger): void; dispose(): 
 
 type CanvasCtx = CanvasRenderingContext2D & { isContextLost?: () => boolean };
 
-/** Reads the alpha of 5 points of a canvas. null = unreadable (tainted / no context). */
-export function defaultCanvasProbe(canvas: HTMLCanvasElement): { lost: boolean; alphas: (number | null)[] } {
-  let ctx: CanvasCtx | null = null;
-  try {
-    ctx = canvas.getContext("2d") as CanvasCtx | null;
-  } catch {
-    ctx = null;
+const SAMPLE_POINTS = 5;
+
+/**
+ * Builds a probe that reads the alpha of 5 points of a canvas WITHOUT reading back from that
+ * canvas: the points are copied (drawImage, 1x1 each) into one small reused scratch canvas
+ * created with `willReadFrequently: true`, which is read back once per probed canvas.
+ * Repeated getImageData on the map's own accelerated canvases makes Chrome warn and may move
+ * them to software rendering; the scratch canvas absorbs that instead.
+ * null = unreadable: no 2D context, or a tainted (cross-origin) source, which taints the
+ * scratch copy so its readback throws. A tainted scratch stays tainted, so it is replaced.
+ */
+export function createCanvasProbe(
+  createScratch: () => HTMLCanvasElement = () => document.createElement("canvas"),
+): CanvasProbe {
+  let scratch: { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D } | null = null;
+
+  function getScratch() {
+    if (scratch) return scratch;
+    const canvas = createScratch();
+    canvas.width = SAMPLE_POINTS;
+    canvas.height = 1;
+    const ctx = canvas.getContext("2d", { willReadFrequently: true }) as CanvasRenderingContext2D | null;
+    if (!ctx) return null;
+    scratch = { canvas, ctx };
+    return scratch;
   }
-  if (!ctx) return { lost: false, alphas: [null] };
-  const lost = typeof ctx.isContextLost === "function" && ctx.isContextLost();
-  const w = canvas.width;
-  const h = canvas.height;
-  if (!w || !h) return { lost, alphas: [] };
-  const points: [number, number][] = [
-    [w / 2, h / 2],
-    [w / 4, h / 4],
-    [(3 * w) / 4, h / 4],
-    [w / 4, (3 * h) / 4],
-    [(3 * w) / 4, (3 * h) / 4],
-  ];
-  const alphas = points.map(([x, y]) => {
+
+  return (canvas: HTMLCanvasElement) => {
+    let ctx: CanvasCtx | null = null;
     try {
-      return ctx!.getImageData(Math.floor(x), Math.floor(y), 1, 1).data[3];
+      ctx = canvas.getContext("2d") as CanvasCtx | null;
     } catch {
-      return null; // tainted canvas (cross-origin tiles)
+      ctx = null;
     }
-  });
-  return { lost, alphas };
+    if (!ctx) return { lost: false, alphas: [null] };
+    const lost = typeof ctx.isContextLost === "function" && ctx.isContextLost();
+    const w = canvas.width;
+    const h = canvas.height;
+    if (!w || !h) return { lost, alphas: [] };
+    const points: [number, number][] = [
+      [w / 2, h / 2],
+      [w / 4, h / 4],
+      [(3 * w) / 4, h / 4],
+      [w / 4, (3 * h) / 4],
+      [(3 * w) / 4, (3 * h) / 4],
+    ];
+    const unreadable = points.map(() => null);
+    let s: ReturnType<typeof getScratch> = null;
+    try {
+      s = getScratch();
+    } catch {
+      s = null;
+    }
+    if (!s) return { lost, alphas: unreadable };
+    try {
+      s.ctx.clearRect(0, 0, SAMPLE_POINTS, 1);
+      points.forEach(([x, y], i) => {
+        s!.ctx.drawImage(canvas, Math.floor(x), Math.floor(y), 1, 1, i, 0, 1, 1);
+      });
+      const data = s.ctx.getImageData(0, 0, SAMPLE_POINTS, 1).data;
+      return { lost, alphas: points.map((_, i) => data[i * 4 + 3]) };
+    } catch {
+      scratch = null; // tainted (cross-origin tiles): the copy stays tainted, start fresh next time
+      return { lost, alphas: unreadable };
+    }
+  };
 }
+
+/** The guard's default probe (one lazily created scratch canvas per page). */
+export const defaultCanvasProbe: CanvasProbe = createCanvasProbe();
 
 type LayerLike = BaseLayer & {
   getSource?: () => { getState?: () => string; getParams?: () => Record<string, unknown> } | null;
