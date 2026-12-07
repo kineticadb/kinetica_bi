@@ -83,6 +83,8 @@ import { buildWmsParams, type MapWidgetConfig, coalesceTrackConfig } from "../..
 import { isLayerEffectivelyVisible } from "../../lib/layerVisibility";
 import { getSpatialTargets, isSpatialTargetEligible } from "../../lib/spatialTargets";
 import { resolveInitialView } from "../../lib/mapInitialView";
+import { createMapBlankGuard, type MapBlankGuard } from "../../lib/mapBlankGuard";
+import { useAiSessionStore } from "../../store/aiSessionStore";
 import { buildSpatialColumns } from "../../lib/spatialColumns";
 import { useEffectiveLayers } from "../../hooks/useEffectiveLayers";
 import { useThemeStore } from "../../store/theme";
@@ -936,6 +938,16 @@ export default function MapChartRenderer({ widget, tables = [] }: Props) {
   // Debounce timestamp for tile-error toast (2s burst window).
   const lastToastAtRef = useRef<number>(0);
 
+  // Phase 159 (DARKMAP-V23-03): blank-render guard + latest-value mirrors its getContext reads.
+  const blankGuardRef = useRef<MapBlankGuard | null>(null);
+  const appThemeRef = useRef<string>(appTheme);
+  appThemeRef.current = appTheme;
+  const effectiveBasemapRef = useRef<string | undefined>(effectiveBasemap);
+  effectiveBasemapRef.current = effectiveBasemap;
+  // Previous arm-trigger values: a mount is not a change (StrictMode's re-run compares equal).
+  const prevFilterArmKeyRef = useRef<string | null>(null);
+  const prevThemeArmRef = useRef<string | null>(null);
+
   // ── Local state ──────────────────────────────────────────────────────────
   const [tileLoadError, setTileLoadError] = useState<TileErrorState>(null);
   const [errorOverlayDismissed, setErrorOverlayDismissed] = useState(false);
@@ -1161,6 +1173,44 @@ export default function MapChartRenderer({ widget, tables = [] }: Props) {
       // Phase 21: abort any in-flight info request; clear ref.
       infoQueryAbortRef.current?.abort();
       infoQueryAbortRef.current = null;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // ── Phase 159 (DARKMAP-V23-03): blank-render guard ────────────────────────
+  // Declared right after Effect 1 so mapRef is set. The guard is silent unless armed (the
+  // filter/theme arm effects after Effect 4): armed, it checks the next rendercomplete (or a
+  // 10 s deadline) and, when a map with visible layers draws blank, console.warns a
+  // "[kbi-map-blank]" diagnostic and re-renders once. StrictMode's mount -> cleanup -> mount
+  // disposes the first guard with the first map and creates a new one for the new map.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    const guard = createMapBlankGuard({
+      map,
+      widgetId: widget.id,
+      ignoreLayer: (l) => l === vectorLayerRef.current,
+      getContext: () => {
+        const turns = useAiSessionStore.getState().turns ?? [];
+        let lastAiFilterTurnId: string | null = null;
+        for (let i = turns.length - 1; i >= 0; i--) {
+          if (turns[i].entries.some((e) => (e.filterDeltas?.length ?? 0) > 0)) {
+            lastAiFilterTurnId = turns[i].id;
+            break;
+          }
+        }
+        return {
+          theme: appThemeRef.current,
+          basemap: effectiveBasemapRef.current,
+          filterVersion: useFilterStore.getState().filterVersion,
+          lastAiFilterTurnId,
+        };
+      },
+    });
+    blankGuardRef.current = guard;
+    return () => {
+      guard.dispose();
+      blankGuardRef.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -1657,6 +1707,25 @@ export default function MapChartRenderer({ widget, tables = [] }: Props) {
     if (!basemapLayerRef.current) return;
     basemapLayerRef.current.setSource(basemapSourceFor(effectiveBasemap));
   }, [effectiveBasemap]);
+
+  // ── Phase 159 (DARKMAP-V23-03): arm the blank-render guard ────────────────
+  // Declared AFTER Effects 3 + 4 so, in the same commit, the arm follows updateParams /
+  // setSource. Each skips its first run (a mount is not a change) by comparing against the
+  // previous value; a repeat arm restarts the window so the check follows the LAST swap.
+  useEffect(() => {
+    const key = `${filterVersion}|${comboViewsKey}|${dvComboViewsKey}`;
+    const prev = prevFilterArmKeyRef.current;
+    prevFilterArmKeyRef.current = key;
+    if (prev === null || prev === key) return;
+    blankGuardRef.current?.arm("filter");
+  }, [filterVersion, comboViewsKey, dvComboViewsKey]);
+
+  useEffect(() => {
+    const prev = prevThemeArmRef.current;
+    prevThemeArmRef.current = appTheme;
+    if (prev === null || prev === appTheme) return;
+    blankGuardRef.current?.arm("theme");
+  }, [appTheme]);
 
   // ── Retry tile load ───────────────────────────────────────────────────────
   const onRetryTiles = useCallback(() => {
