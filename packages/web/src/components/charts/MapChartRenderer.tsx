@@ -115,7 +115,7 @@ import {
 } from "../../lib/shapeDraw";
 import { useSpatialFilterStore } from "../../store/spatialFilterStore";
 import { ShapeEditInteraction } from "../../lib/shapeEditInteraction";
-import { editHandles } from "../../lib/shapeEdit";
+import { editHandles, resizeRadiusShape, unitFromLabel } from "../../lib/shapeEdit";
 import MapDrawToolbar from "./MapDrawToolbar";
 import RadiusPrompt, { type RadiusChoice } from "./RadiusPrompt";
 import RadiusInlineField from "./RadiusInlineField";
@@ -437,6 +437,11 @@ export function pickPopupAnchor(
 /* ------------------------------------------------------------------ */
 /*  Component                                                           */
 /* ------------------------------------------------------------------ */
+
+/** Phase 161: the selected circle's radius in its label unit (same rounding as formatRadiusValue). */
+function selectedRadiusValue(radiusM: number, unit: "m" | "km"): number {
+  return unit === "km" ? Number((radiusM / 1000).toFixed(3)) : Number(radiusM.toFixed(1));
+}
 
 export default function MapChartRenderer({ widget, tables = [] }: Props) {
   const widgetConfig = (widget.config ?? {}) as Record<string, unknown>;
@@ -942,6 +947,10 @@ export default function MapChartRenderer({ widget, tables = [] }: Props) {
   // without re-running the entire Effect 1 setup on every selection change.
   const [selectedShapeId, setSelectedShapeId] = useState<string | null>(null);
   const selectedShapeIdRef = useRef<string | null>(null);
+  // Phase 161 (EDIT-V24-05): the selected shape itself (re-renders when it is edited).
+  const selectedShape = useSpatialFilterStore((s) =>
+    selectedShapeId ? s.shapes.find((sh) => sh.id === selectedShapeId) : undefined,
+  );
 
   // ── Phase 21 Info Popup refs ─────────────────────────────────────────────
   // popupContainerRef: rendered in JSX so it exists in DOM before map.addOverlay() (Pitfall 1).
@@ -2440,6 +2449,25 @@ export default function MapChartRenderer({ widget, tables = [] }: Props) {
   // Esc inside the inline field (its keydown never reaches the window listener in Effect 8b).
   const handleRadiusInlineEscape = useCallback(() => setDrawMode(previousModeRef.current), []);
 
+  // ── Phase 161 (EDIT-V24-05): typed radius for the selected radius circle ──
+  // One updateShape per commit (Enter / focus leaving the field): same id and centre, new
+  // metres, wkt + circle + label + measurement rebuilt, so one re-filter. The radius remembered
+  // for NEW circles (useRadiusPrefStore) is deliberately not touched here.
+  const handleEditRadius = useCallback((r: RadiusChoice) => {
+    const id = selectedShapeIdRef.current;
+    const shape = id ? useSpatialFilterStore.getState().shapes.find((s) => s.id === id) : undefined;
+    if (!shape || shape.type !== "radius" || !shape.circle) return;
+    useSpatialFilterStore
+      .getState()
+      .updateShape(shape.id, resizeRadiusShape({ ...shape, circle: shape.circle }, r.radiusM, r.unit));
+  }, []);
+
+  // Esc inside the edit radius field: same as Esc in edit mode (its keydown never reaches window).
+  const handleEditRadiusEscape = useCallback(() => {
+    editRef.current?.abort();
+    setDrawMode(previousModeRef.current);
+  }, []);
+
   // ── Phase 29 (SHAPE-V15-04): selection-click listener ────────────────────
   // Mode-gated to bbox/lasso/circle (NOT info — would conflict with v1.4 popup;
   // NOT pan — Pan has no shape-interaction surface).
@@ -2734,6 +2762,22 @@ export default function MapChartRenderer({ widget, tables = [] }: Props) {
           unit={armedRadius.unit}
           onChange={handleRadiusInlineChange}
           onEscape={handleRadiusInlineEscape}
+        />
+      )}
+
+      {/* Phase 161 (EDIT-V24-05): typed radius of the selected radius circle, beside the Edit
+          shapes button. Applies on Enter / blur only (one updateShape, one re-filter). */}
+      {drawMode === "edit" && selectedShape?.type === "radius" && selectedShape.circle && (
+        <RadiusInlineField
+          key={selectedShape.id}
+          commitOnEnter
+          className="map-radius-inline-edit"
+          groupLabel="Radius of the selected circle"
+          hint="Radius of the selected circle. Press Enter to apply."
+          value={selectedRadiusValue(selectedShape.circle.radiusM, unitFromLabel(selectedShape.label))}
+          unit={unitFromLabel(selectedShape.label)}
+          onChange={handleEditRadius}
+          onEscape={handleEditRadiusEscape}
         />
       )}
 

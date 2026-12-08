@@ -2610,6 +2610,12 @@ input[type="checkbox"],
   pointer-events: auto;
 }
 
+/* Phase 161 (EDIT-V24-05): the typed radius of a selected circle sits beside the 7th toolbar
+   button (Edit shapes). */
+.map-radius-inline.map-radius-inline-edit {
+  top: calc(72px + 6 * 28px);
+}
+
 /* Overrides .ds-input's width: 100% so the field stays compact. */
 .map-radius-inline .ds-input {
   width: 5em;
