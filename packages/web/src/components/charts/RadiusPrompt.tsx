@@ -1,5 +1,6 @@
 /**
- * Phase 158 (RADIUS-V23-02/03): "Radius from point" arming popup.
+ * Phase 158 (RADIUS-V23-02/03): "Radius filter" arming popup (renamed in 158-06; ~360px wide,
+ * radius and unit on one row).
  *
  * Portalled to <body>: the map sits inside a grid widget whose CSS transform traps
  * position:fixed. Focus goes to the number input via a ref in an effect (not the JSX auto-focus prop:
@@ -49,7 +50,7 @@ function RadiusPromptDialog({ initialValue, initialUnit, onConfirm, onCancel }: 
   return (
     <div className="modal-overlay" onClick={onCancel}>
       <div
-        className="modal-content"
+        className="modal-content radius-prompt-modal"
         role="dialog"
         aria-modal="true"
         aria-labelledby="radius-prompt-title"
@@ -63,7 +64,7 @@ function RadiusPromptDialog({ initialValue, initialUnit, onConfirm, onCancel }: 
       >
         <div className="modal-header">
           <div className="modal-title" id="radius-prompt-title">
-            Radius from point
+            Radius filter
           </div>
         </div>
         <div className="modal-body">
@@ -74,33 +75,40 @@ function RadiusPromptDialog({ initialValue, initialUnit, onConfirm, onCancel }: 
               confirm();
             }}
           >
-            <label className="ds-field">
-              <span className="ds-field-label">Radius</span>
-              <input
-                ref={inputRef}
-                type="text"
-                inputMode="decimal"
-                className="ds-input"
-                value={text}
-                aria-invalid={!parsed.ok || undefined}
-                onChange={(e) => setText(e.target.value)}
-                onKeyDown={(e) => {
-                  // Explicit Enter handling: implicit form submission is not guaranteed
-                  // (and preventDefault stops a second, implicit submit).
-                  if (e.key === "Enter") {
-                    e.preventDefault();
-                    confirm();
-                  }
-                }}
-              />
-            </label>
-            <label className="ds-field">
-              <span className="ds-field-label">Unit</span>
-              <select className="ds-select" value={unit} onChange={(e) => setUnit(e.target.value as RadiusUnit)}>
-                <option value="m">m</option>
-                <option value="km">km</option>
-              </select>
-            </label>
+            <div className="ds-field">
+              <span className="ds-field-label" id="radius-prompt-label">
+                Radius
+              </span>
+              <div className="radius-prompt-row">
+                <input
+                  ref={inputRef}
+                  type="text"
+                  inputMode="decimal"
+                  className="ds-input"
+                  aria-labelledby="radius-prompt-label"
+                  value={text}
+                  aria-invalid={!parsed.ok || undefined}
+                  onChange={(e) => setText(e.target.value)}
+                  onKeyDown={(e) => {
+                    // Explicit Enter handling: implicit form submission is not guaranteed
+                    // (and preventDefault stops a second, implicit submit).
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      confirm();
+                    }
+                  }}
+                />
+                <select
+                  className="ds-select"
+                  aria-label="Unit"
+                  value={unit}
+                  onChange={(e) => setUnit(e.target.value as RadiusUnit)}
+                >
+                  <option value="m">m</option>
+                  <option value="km">km</option>
+                </select>
+              </div>
+            </div>
             {!parsed.ok && (
               <div className="error" role="alert">
                 {parsed.reason}

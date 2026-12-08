@@ -2615,6 +2615,27 @@ input[type="checkbox"],
   width: 5em;
 }
 
+/* Phase 158-06: the "Radius filter" popup is a narrow .modal-content (compound selector so it
+   beats .modal-content's 600px regardless of source order). */
+.modal-content.radius-prompt-modal {
+  max-width: 360px;
+}
+
+/* Radius number and unit select on one row: the number grows, the unit stays ~80px. */
+.radius-prompt-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.radius-prompt-row .ds-input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.radius-prompt-row .ds-select {
+  flex: 0 0 80px;
+  width: 80px;
+}
+
 /* Invalid radius text (inline field and the RadiusPrompt popup input). */
 .ds-input[aria-invalid="true"],
 .map-radius-inline .ds-input[aria-invalid="true"] {
