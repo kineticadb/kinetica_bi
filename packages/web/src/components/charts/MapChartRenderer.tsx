@@ -114,7 +114,7 @@ import { useSpatialFilterStore } from "../../store/spatialFilterStore";
 import MapDrawToolbar from "./MapDrawToolbar";
 import RadiusPrompt, { type RadiusChoice } from "./RadiusPrompt";
 import RadiusInlineField from "./RadiusInlineField";
-import { buildRadiusShape, readRadiusShapeColors, RADIUS_DEFAULT } from "../../lib/radiusShape";
+import { buildRadiusShape, readShapeColors, RADIUS_DEFAULT } from "../../lib/radiusShape";
 import { useRadiusPrefStore } from "../../store/radiusPrefStore";
 import MapZoomToolbar from "./MapZoomToolbar";
 import { LayersLegendPanel } from "../LayersLegendPanel";
@@ -151,18 +151,6 @@ type TileErrorState = { count: number; lastAt: number } | null;
  * Image layer zIndex = LAYER_Z_BASE - position, so position 0 paints on top.
  */
 const LAYER_Z_BASE = 1000;
-
-/**
- * Phase 29 (SHAPE-V15-01): Per-type fixed color palette — locked by Phase 29 UI spec.
- * Bbox = blue, Lasso = green, Circle = orange. Fill = 10% opacity of the stroke color.
- * Overlap-additive fills produce darker areas on multi-shape overlap (semantically correct
- * for OR-composed spatial filters).
- */
-const SHAPE_COLORS: Record<"bbox" | "lasso" | "circle", { fill: string; stroke: string }> = {
-  bbox:   { fill: "rgba(37, 99, 235, 0.10)",  stroke: "#2563eb" },
-  lasso:  { fill: "rgba(22, 163, 74, 0.10)",  stroke: "#16a34a" },
-  circle: { fill: "rgba(234, 88, 12, 0.10)",  stroke: "#ea580c" },
-};
 
 /**
  * Determine if a layer config has enough spatial information to build an ImageWMS source.
@@ -1092,32 +1080,28 @@ export default function MapChartRenderer({ widget, tables = [] }: Props) {
 
     // ── Phase 29 (SHAPE-V15-01): VectorLayer + VectorSource for committed shapes ─
     // Pitfall 6 lock: zIndex 10000 puts shapes above all WMS image layers (max ~1000).
-    // The style function reads feature.get("shapeType") for per-type color (Phase 29 UI spec).
-    // selectedShapeIdRef is added by Plan 05; in this plan all features render unselected (width 2).
+    // The style function uses one token palette for every shape type (158-06) and reads
+    // selectedShapeIdRef for the selected widths.
     const vectorSource = new VectorSource();
     vectorSourceRef.current = vectorSource;
     const vectorLayer = new VectorLayer({
       source: vectorSource,
       zIndex: 10000,
       style: (feature) => {
-        const type = feature.get("shapeType") as "bbox" | "lasso" | "circle" | "radius";
-        // Phase 158 (RADIUS-V23-10): radius circles follow the theme accent, not a fixed palette.
-        const palette =
-          type === "radius"
-            ? readRadiusShapeColors()
-            : SHAPE_COLORS[type as "bbox" | "lasso" | "circle"] ?? SHAPE_COLORS.bbox;
+        // 158-06 (operator review): every shape type shares one palette from the theme tokens
+        // (--accent-2 outline over a --bg edge). Read per call so theme/brand changes apply on
+        // the next render (see the token observer effect below).
+        const colors = readShapeColors();
         const isSelected = feature.getId() === selectedShapeIdRef.current;
-        const baseStyle = new Style({
-          fill: new Fill({ color: palette.fill }),
-          stroke: new Stroke({ color: palette.stroke, width: isSelected ? 4 : 2 }),
+        // OL paints Style[] in order: the wider edge (with the fill) first, the outline on top.
+        const edgeStyle = new Style({
+          fill: new Fill({ color: isSelected ? colors.fillSelected : colors.fill }),
+          stroke: new Stroke({ color: colors.edge, width: isSelected ? 7 : 5 }),
         });
-        if (!isSelected) return baseStyle;
-        // Selection halo (Phase 29 UI spec): inner white halo over the per-type stroke.
-        // Returning Style[] layers strokes — OL paints in order.
-        const haloStyle = new Style({
-          stroke: new Stroke({ color: "rgba(255,255,255,0.6)", width: 1 }),
+        const outlineStyle = new Style({
+          stroke: new Stroke({ color: colors.stroke, width: isSelected ? 5 : 3 }),
         });
-        return [baseStyle, haloStyle];
+        return [edgeStyle, outlineStyle];
       },
     });
     vectorLayerRef.current = vectorLayer;
@@ -1231,6 +1215,18 @@ export default function MapChartRenderer({ widget, tables = [] }: Props) {
     selectedShapeIdRef.current = selectedShapeId;
     vectorLayerRef.current?.changed();
   }, [selectedShapeId]);
+
+  // ── 158-06: re-style drawn shapes when the theme or brand tokens change ──
+  // The style function reads --accent-2 / --bg per call; the theme toggle flips data-theme and
+  // applyBrandTokens rewrites inline tokens on <html>, so watch both and force a re-render.
+  useEffect(() => {
+    if (typeof MutationObserver === "undefined") return;
+    const observer = new MutationObserver(() => {
+      vectorLayerRef.current?.changed();
+    });
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme", "style"] });
+    return () => observer.disconnect();
+  }, []);
 
   // ── Phase 29: test seam — setdrawmode custom event ─────────────────────
   // Allows vitest specs to drive drawMode without a real toolbar (Plan 02 adds that).

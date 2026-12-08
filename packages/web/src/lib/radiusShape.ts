@@ -87,15 +87,46 @@ export function shapeChipText(shape: Pick<Shape, "label" | "measurement"> & { ci
   return `${shape.label} (${shape.measurement})`;
 }
 
+export type ShapeColors = {
+  /** Outline colour (--accent-2). */
+  stroke: string;
+  /** Unselected fill: the stroke colour at 10%. */
+  fill: string;
+  /** Selected fill: the stroke colour at 25%. */
+  fillSelected: string;
+  /** Contrasting edge drawn under the outline (--bg: dark edge in dark theme, light in light). */
+  edge: string;
+};
+
+/** A token value: inline first (applyBrandTokens sets brand tokens inline; jsdom shadowing), then computed. */
+function readToken(el: HTMLElement, name: string): string {
+  return (el.style.getPropertyValue(name) || getComputedStyle(el).getPropertyValue(name)).trim();
+}
+
+function parseColor(raw: string) {
+  if (!raw) return null;
+  const c = colord(raw);
+  return c.isValid() ? c : null;
+}
+
 /**
- * RADIUS-V23-10: radius circle colours from the theme accent. `--accent` is the same in light and
- * dark (global.css :root and [data-theme="light"]), so one read per style call is enough. Reads the
- * inline value first like accentArgb.ts (applyBrandTokens sets it inline; jsdom shadowing).
+ * 158-06 (RADIUS-V23-10, operator review): ONE palette for every drawn shape (bbox, lasso, circle,
+ * radius). Stroke is the brand secondary `--accent-2` (fallback `--accent`, then the AI accent);
+ * the edge underneath comes from `--bg` so the outline reads on any basemap in both themes.
+ * Read per style call, so a theme or brand change only needs a layer re-render.
  */
-export function readRadiusShapeColors(root?: HTMLElement): { stroke: string; fill: string } {
+export function readShapeColors(root?: HTMLElement): ShapeColors {
   const el = root ?? document.documentElement;
-  const raw = (el.style.getPropertyValue("--accent") || getComputedStyle(el).getPropertyValue("--accent")).trim();
-  let c = raw ? colord(raw) : null;
-  if (!c || !c.isValid()) c = colord(`#${AI_ACCENT_FALLBACK_ARGB.slice(2)}`);
-  return { stroke: c.toRgbString(), fill: c.alpha(0.12).toRgbString() };
+  const c =
+    parseColor(readToken(el, "--accent-2")) ??
+    parseColor(readToken(el, "--accent")) ??
+    colord(`#${AI_ACCENT_FALLBACK_ARGB.slice(2)}`);
+  // No --bg (bare element / tests): a neutral dark edge, half-transparent so it never dominates.
+  const edge = parseColor(readToken(el, "--bg")) ?? colord({ r: 0, g: 0, b: 0, a: 0.5 });
+  return {
+    stroke: c.toRgbString(),
+    fill: c.alpha(0.1).toRgbString(),
+    fillSelected: c.alpha(0.25).toRgbString(),
+    edge: edge.toRgbString(),
+  };
 }

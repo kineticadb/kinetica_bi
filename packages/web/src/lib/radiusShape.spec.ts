@@ -1,5 +1,5 @@
 // Phase 158 (RADIUS-V23-02/05/08/10): pure radius-circle helpers. Real OL geometry, no mocks.
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi, onTestFinished } from "vitest";
 import { colord } from "colord";
 import {
   parseRadiusInput,
@@ -124,6 +124,11 @@ describe("radiusShape — Phase 158", () => {
   });
 
   it("R6-COLORS-FALLBACK: empty --accent-2 falls back to --accent, then to the AI accent", () => {
+    // The test setup stubs computed tokens (incl. --accent-2); blank them so only inline values count.
+    const spy = vi
+      .spyOn(globalThis, "getComputedStyle")
+      .mockReturnValue({ getPropertyValue: () => "" } as unknown as CSSStyleDeclaration);
+    onTestFinished(() => spy.mockRestore());
     const el = document.createElement("div");
     el.style.setProperty("--accent-2", "");
     el.style.setProperty("--accent", "#654321");
