@@ -794,7 +794,7 @@ import { useThemeStore } from "../../store/theme";
 import { useAiSessionStore } from "../../store/aiSessionStore";
 import { DashboardContextProvider } from "../DashboardContext";
 import { useRadiusPrefStore } from "../../store/radiusPrefStore";
-import { readShapeColors } from "../../lib/radiusShape";
+import { readShapeColors, buildRadiusShape } from "../../lib/radiusShape";
 
 /* ------------------------------------------------------------------ */
 /*  Helpers                                                            */
@@ -7792,5 +7792,109 @@ describe("Phase 161 edit shapes (EDIT-V24)", () => {
     await act(async () => { edit()._opts.onPreview(id, geom); });
     expect(pill.setPosition).toHaveBeenCalledWith([7, 8]);
     expect(version()).toBe(v0);
+  });
+
+  // ── 161-04 (EDIT-V24-05): typed radius for a selected radius circle ──────
+  const editField = () => screen.queryByRole("group", { name: "Radius of the selected circle" });
+  const addNyRadius = (radiusM = 500, unit: "m" | "km" = "m") =>
+    addShape(buildRadiusShape({ lon: -73.9855, lat: 40.758, radiusM, unit }));
+
+  it("EDIT-RAD-7: a selected radius circle in edit mode shows the typed-radius field, pre-filled in its label's unit", async () => {
+    const { container } = await renderMap();
+    const mId = await addNyRadius(500, "m");
+    const kmId = await addNyRadius(1500, "km");
+    await setMode(container, "edit");
+    expect(editField()).toBeNull();
+
+    await clickShape(mId);
+    const g = editField();
+    expect(g).not.toBeNull();
+    expect((within(g!).getByLabelText("Radius") as HTMLInputElement).value).toBe("500");
+    expect((within(g!).getByLabelText("Unit") as HTMLSelectElement).value).toBe("m");
+
+    await clickShape(kmId);
+    const g2 = editField()!;
+    expect((within(g2).getByLabelText("Radius") as HTMLInputElement).value).toBe("1.5");
+    expect((within(g2).getByLabelText("Unit") as HTMLSelectElement).value).toBe("km");
+  });
+
+  it("EDIT-RAD-8: Enter applies one in-place update (same centre and id, new metres/label/measurement); typing alone changes nothing", async () => {
+    const { container } = await renderMap();
+    const id = await addNyRadius(500, "m");
+    await setMode(container, "edit");
+    await clickShape(id);
+    const v0 = version();
+    const field = within(editField()!).getByLabelText("Radius") as HTMLInputElement;
+
+    await act(async () => { fireEvent.change(field, { target: { value: "750" } }); });
+    expect(version()).toBe(v0);
+    expect(useSpatialFilterStore.getState().shapes[0].circle?.radiusM).toBe(500);
+
+    await act(async () => { fireEvent.keyDown(field, { key: "Enter" }); });
+    const shapes = useSpatialFilterStore.getState().shapes;
+    expect(shapes).toHaveLength(1);
+    expect(shapes[0].id).toBe(id);
+    expect(shapes[0].circle).toEqual({ lon: -73.9855, lat: 40.758, radiusM: 750 });
+    expect(shapes[0].label).toBe("Within 750 m of 40.7580, -73.9855");
+    expect(shapes[0].measurement).toBe("750 m");
+    expect(version()).toBe(v0 + 1);
+  });
+
+  it("EDIT-RAD-9: a typed-radius commit never changes the remembered radius for new circles", async () => {
+    const widget = makeWidget();
+    useRadiusPrefStore.getState().setPref(widget.id, { value: 2, unit: "km" });
+    const before = useRadiusPrefStore.getState().byWidget[widget.id];
+    const { container } = await renderMap(widget);
+    const id = await addNyRadius(500, "m");
+    await setMode(container, "edit");
+    await clickShape(id);
+    const field = within(editField()!).getByLabelText("Radius") as HTMLInputElement;
+    await act(async () => { fireEvent.change(field, { target: { value: "750" } }); });
+    await act(async () => { fireEvent.keyDown(field, { key: "Enter" }); });
+    expect(useSpatialFilterStore.getState().shapes[0].circle?.radiusM).toBe(750);
+    expect(useRadiusPrefStore.getState().byWidget[widget.id]).toEqual(before);
+    expect(useRadiusPrefStore.getState().byWidget[widget.id]).toEqual({ value: 2, unit: "km" });
+    useRadiusPrefStore.setState({ byWidget: {} });
+  });
+
+  it("EDIT-RAD-10: no typed-radius field for a bbox selection or outside edit mode; never the armed field in edit mode", async () => {
+    const { container } = await renderMap();
+    const bboxId = await addBbox();
+    const radId = await addNyRadius(500, "m");
+    await setMode(container, "edit");
+    await clickShape(bboxId);
+    expect(editField()).toBeNull();
+    expect(screen.queryByRole("group", { name: "Radius for next clicks" })).toBeNull();
+
+    await clickShape(radId);
+    expect(editField()).not.toBeNull();
+    expect(screen.queryByRole("group", { name: "Radius for next clicks" })).toBeNull();
+
+    await setMode(container, "bbox");
+    expect(selectedOf(container)).toBe(radId);
+    expect(editField()).toBeNull();
+  });
+
+  it("EDIT-RAD-11: Backspace typed in the field never deletes the selected circle", async () => {
+    const { container } = await renderMap();
+    const id = await addNyRadius(500, "m");
+    await setMode(container, "edit");
+    await clickShape(id);
+    const field = within(editField()!).getByLabelText("Radius");
+    await key("Backspace", field);
+    await key("Delete", field);
+    expect(useSpatialFilterStore.getState().shapes).toHaveLength(1);
+    expect(selectedOf(container)).toBe(id);
+  });
+
+  it("EDIT-RAD-12: Escape in the field leaves edit mode (back to info) and hides the field", async () => {
+    const { container } = await renderMap();
+    const id = await addNyRadius(500, "m");
+    await setMode(container, "edit");
+    await clickShape(id);
+    const field = within(editField()!).getByLabelText("Radius");
+    await act(async () => { fireEvent.keyDown(field, { key: "Escape" }); });
+    expect(modeOf(container)).toBe("info");
+    expect(editField()).toBeNull();
   });
 });
