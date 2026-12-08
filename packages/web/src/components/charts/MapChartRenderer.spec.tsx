@@ -3586,7 +3586,7 @@ describe("Phase 29 VectorLayer + Effect 7 shape sync (SHAPE-V15-01..03)", () => 
   });
 
   // ── V11 (158-06): one palette for every drawn shape type ─────────────────
-  it("V11 (R6 one palette): bbox, lasso, circle and radius all use readShapeColors (accent-2 stroke 3px, bg edge 5px, 10% fill)", async () => {
+  it("V11 (R6 one palette): bbox, lasso, circle and radius all use readShapeColors (accent-2 stroke 2px, bg edge 4px, 10% fill)", async () => {
     const root = document.documentElement;
     root.style.setProperty("--accent-2", "#123456");
     root.style.setProperty("--bg", "#0a0a12");
@@ -3603,10 +3603,10 @@ describe("Phase 29 VectorLayer + Effect 7 shape sync (SHAPE-V15-01..03)", () => 
         expect(Array.isArray(result)).toBe(true);
         const [edge, main] = result;
         expect(edge.getStroke().getColor()).toBe(colors.edge);
-        expect(edge.getStroke().getWidth()).toBe(5);
+        expect(edge.getStroke().getWidth()).toBe(4);
         expect(edge.getFill().getColor()).toBe(colors.fill);
         expect(main.getStroke().getColor()).toBe(colors.stroke);
-        expect(main.getStroke().getWidth()).toBe(3);
+        expect(main.getStroke().getWidth()).toBe(2);
       }
     } finally {
       root.style.removeProperty("--accent-2");
@@ -4416,7 +4416,7 @@ describe("Phase 29 Selection + Delete (SHAPE-V15-04)", () => {
   });
 
   // ── V1: selected shape renders with stroke width 4 ─────────────────────────
-  it("V1: after selecting a shape in bbox mode, the style is a 5px accent-2 stroke over a 7px edge, 25% fill, no white halo", async () => {
+  it("V1: after selecting a shape in bbox mode, the style is a 3px accent-2 stroke over a 5px edge, 25% fill, no white halo", async () => {
     const { container } = await act(async () =>
       render(<MapChartRenderer widget={makeWidget()} tables={defaultTables} />)
     );
@@ -4439,17 +4439,17 @@ describe("Phase 29 Selection + Delete (SHAPE-V15-04)", () => {
     expect(Array.isArray(result)).toBe(true);
     const [edge, main] = result;
     const colors = readShapeColors();
-    expect(edge._stroke._width).toBe(7);
+    expect(edge._stroke._width).toBe(5);
     expect(edge._stroke._color).toBe(colors.edge);
     expect(edge._fill._color).toBe(colors.fillSelected);
-    expect(main._stroke._width).toBe(5);
+    expect(main._stroke._width).toBe(3);
     expect(main._stroke._color).toBe(colors.stroke);
     expect(result.some((st: any) => st._stroke?._color === "rgba(255,255,255,0.6)")).toBe(false);
     expect(result).toHaveLength(2);
   });
 
   // ── V2: unselected features still use stroke width 2 ──────────────────────
-  it("V2: unselected features render a 3px stroke over a 5px edge with 10% fill", async () => {
+  it("V2: unselected features render a 2px stroke over a 4px edge with 10% fill", async () => {
     await act(async () => {
       render(<MapChartRenderer widget={makeWidget()} tables={defaultTables} />);
     });
@@ -4462,8 +4462,8 @@ describe("Phase 29 Selection + Delete (SHAPE-V15-04)", () => {
     };
     const result = styleFn!(unselectedFeature);
     const [edge, main] = result;
-    expect(edge._stroke._width).toBe(5);
-    expect(main._stroke._width).toBe(3);
+    expect(edge._stroke._width).toBe(4);
+    expect(main._stroke._width).toBe(2);
     expect(edge._fill._color).toBe(readShapeColors().fill);
   });
 
