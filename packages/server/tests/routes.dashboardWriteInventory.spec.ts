@@ -66,6 +66,7 @@ export const DASHBOARD_WRITE_ACCESS: Record<string, string> = {
   "POST /api/top-values": READ_ONLY_QUERY,
   "POST /api/column-stats": READ_ONLY_QUERY,
   "POST /api/info/query": READ_ONLY_QUERY,
+  "POST /api/map/layer-extent": READ_ONLY_QUERY,
   "POST /api/sql": READ_ONLY_QUERY,
   "POST /api/exports": "exempt: export job; start already 404s via canViewDashboard",
   "POST /api/exports/:id/cancel": "exempt: export job; start already 404s via canViewDashboard",
