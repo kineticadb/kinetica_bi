@@ -83,6 +83,9 @@ const _infoQueryMock: any = vi.fn(() =>
   Promise.resolve({ rows: [] as Record<string, unknown>[], columns: [] as string[], hasMore: false, page: 0 })
 );
 const _toastMock = vi.fn();
+// Phase 160 (ZOOM-V24-01): layerExtent mock for the "Zoom to layer" button; reset per describe.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const _layerExtentMock: any = vi.fn(() => Promise.resolve({ bounds: null, count: 0 }));
 
 // Phase 21: per-test infoSelectionStore state (replaced by tests as needed)
 const _infoSelectionState = {
@@ -463,6 +466,9 @@ vi.mock("../../api/client", () => ({
   // Phase 21 POPUP-V14: infoQuery mock — reset in each describe block beforeEach
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   infoQuery: (req: any, signal?: any) => _infoQueryMock(req, signal),
+  // Phase 160: POST /api/map/layer-extent client
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  layerExtent: (req: any, signal?: any) => _layerExtentMock(req, signal),
 }));
 
 // Phase 21: useInfoSelectionStore mock — imperative getState() pattern (PITFALL S-02)
@@ -771,6 +777,7 @@ import { useAiSessionStore } from "../../store/aiSessionStore";
 import { DashboardContextProvider } from "../DashboardContext";
 import { useRadiusPrefStore } from "../../store/radiusPrefStore";
 import { readShapeColors } from "../../lib/radiusShape";
+import { lonLatToMercator as lonLatToMercatorForZtl } from "@kinetica-bi/shared";
 
 /* ------------------------------------------------------------------ */
 /*  Helpers                                                            */
@@ -7452,5 +7459,145 @@ describe("Phase 158 radius from point (RADIUS-V23)", () => {
     expect(inlineField()).toBeNull();
     await clickMap(-8238310, 4970072);
     expect(useSpatialFilterStore.getState().shapes).toHaveLength(0);
+  });
+});
+
+describe("ZTL zoom to layer (Phase 160)", () => {
+  const DASHBOARD_ID = 42;
+  const NYC_BOUNDS = { minLon: -74.1, maxLon: -73.7, minLat: 40.5, maxLat: 40.9 };
+  const NYC_EXTENT = [...lonLatToMercatorForZtl(-74.1, 40.5), ...lonLatToMercatorForZtl(-73.7, 40.9)];
+
+  beforeEach(() => {
+    _filterState.filters = {};
+    _filterState.filterVersion = 0;
+    _layersState.layers = [];
+    _filterViewState.views = {};
+    _comboVizToHash = {};
+    _comboRegistry = {};
+    _dynamicViewState.views = {};
+    _dynamicViewState.dynamicViewVersion = 0;
+    lastMapInstance = null;
+    lastMockView = null;
+    capturedMoveendHandlers = [];
+    _currentViewState.views = {};
+    _syncStoreState.viewports = {};
+    allImageLayerInstances.length = 0;
+    allImageWmsInstances.length = 0;
+    tileLoadListeners = {};
+    vi.clearAllMocks();
+    _layerExtentMock.mockReset();
+    _layerExtentMock.mockImplementation(() => Promise.resolve({ bounds: null, count: 0 }));
+    vi.stubGlobal("ResizeObserver", MockResizeObserver);
+  });
+
+  const renderMap = async (configOverride: Record<string, unknown> = {}, layerOverrides: Partial<DashboardLayerDto> = {}) => {
+    _layersState.layers = [makeLayer({ id: 1, table_id: 10, ...layerOverrides })];
+    const widget = makeWidget({ legendPanelEnabled: true, ...configOverride });
+    await act(async () => {
+      render(
+        <DashboardContextProvider dashboardId={DASHBOARD_ID} widgets={[]} dynamicViews={[]} retryDynamicView={() => {}}>
+          <MapChartRenderer widget={widget} tables={defaultTables} />
+        </DashboardContextProvider>,
+      );
+    });
+    return widget;
+  };
+
+  const clickZoom = async () => {
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Zoom to layer" }));
+    });
+    // let the mocked request settle
+    await act(async () => { await Promise.resolve(); });
+  };
+
+  it("ZTL-MAP-1: the button asks for the layer's extent and fits the map to it (padding, cap 16, animated)", async () => {
+    _layerExtentMock.mockImplementation(() => Promise.resolve({ bounds: NYC_BOUNDS, count: 5 }));
+    await renderMap();
+    expect(lastMockView.fit).not.toHaveBeenCalled();
+    await clickZoom();
+
+    expect(_layerExtentMock).toHaveBeenCalledTimes(1);
+    const [req, signal] = _layerExtentMock.mock.calls[0];
+    expect(req).toEqual({ tableId: 10, spatialMode: "latlon", spatialColumns: { lonCol: "lon", latCol: "lat" } });
+    expect(req.viewName).toBeUndefined();
+    expect(signal).toBeInstanceOf(AbortSignal);
+
+    expect(lastMockView.fit).toHaveBeenCalledTimes(1);
+    const [extent, opts] = lastMockView.fit.mock.calls[0];
+    expect(extent).toEqual(NYC_EXTENT);
+    expect(opts).toEqual({ size: [800, 600], padding: [48, 48, 48, 48], maxZoom: 16, duration: 400 });
+  });
+
+  it("ZTL-MAP-2: a filtered layer asks for the extent of its combination view (the view its tiles read)", async () => {
+    _comboVizToHash["l:1"] = "h1";
+    _comboRegistry.h1 = {
+      viewName: "v_combo",
+      materializing: false,
+      materializeVersion: 2,
+      expiresAt: Date.now() + 60_000,
+      refCount: 1,
+      dashboardId: DASHBOARD_ID,
+      sourceType: "table",
+      sourceId: 10,
+    };
+    _layerExtentMock.mockImplementation(() => Promise.resolve({ bounds: NYC_BOUNDS, count: 5 }));
+    await renderMap();
+    await clickZoom();
+    expect(_layerExtentMock).toHaveBeenCalledTimes(1);
+    expect(_layerExtentMock.mock.calls[0][0].viewName).toBe("v_combo");
+  });
+
+  it("ZTL-MAP-3: no rows -> 'No data to zoom to' info toast, the map does not move", async () => {
+    _layerExtentMock.mockImplementation(() => Promise.resolve({ bounds: null, count: 0 }));
+    await renderMap();
+    await clickZoom();
+    expect(_layerExtentMock).toHaveBeenCalledTimes(1);
+    expect(_toastMock).toHaveBeenCalledWith("No data to zoom to", "info");
+    expect(lastMockView.fit).not.toHaveBeenCalled();
+  });
+
+  it("ZTL-MAP-4: an error -> error toast and no move; an aborted request -> silent, no move", async () => {
+    _layerExtentMock.mockImplementation(() => Promise.reject(new Error("boom")));
+    await renderMap();
+    await clickZoom();
+    expect(_layerExtentMock).toHaveBeenCalledTimes(1);
+    expect(_toastMock).toHaveBeenCalledWith("Couldn't zoom to this layer.", "error");
+    expect(lastMockView.fit).not.toHaveBeenCalled();
+
+    _toastMock.mockClear();
+    _layerExtentMock.mockImplementation(() => Promise.reject(new DOMException("aborted", "AbortError")));
+    await clickZoom();
+    expect(_layerExtentMock).toHaveBeenCalledTimes(2);
+    expect(_toastMock).not.toHaveBeenCalled();
+    expect(lastMockView.fit).not.toHaveBeenCalled();
+  });
+
+  it("ZTL-MAP-5: a layer with its own max zoom 12 caps the fit at 12", async () => {
+    _layerExtentMock.mockImplementation(() => Promise.resolve({ bounds: NYC_BOUNDS, count: 5 }));
+    await renderMap({}, {
+      config: { spatialMode: "latlon", latColumn: "lat", lonColumn: "lon", renderMode: "raster", visible: true, maxZoom: 12 },
+    });
+    await clickZoom();
+    expect(lastMockView.fit).toHaveBeenCalledTimes(1);
+    expect(lastMockView.fit.mock.calls[0][1].maxZoom).toBe(12);
+  });
+
+  it("ZTL-MAP-6: the fit is an ordinary move: its moveend publishes to viewport sync; defaultView is untouched", async () => {
+    const savedDefault = { center: [-8237642.318, 4970241.327] as [number, number], zoom: 12.437 };
+    _layerExtentMock.mockImplementation(() => Promise.resolve({ bounds: NYC_BOUNDS, count: 5 }));
+    const widget = await renderMap({ syncViewport: true, defaultView: savedDefault });
+    expect(lastMockView.fit).not.toHaveBeenCalled();
+    expect(_syncStoreState.publish).not.toHaveBeenCalled();
+
+    await clickZoom();
+    expect(lastMockView.fit).toHaveBeenCalledTimes(1);
+    act(() => { fireAllMoveend(); });
+
+    expect(_syncStoreState.publish).toHaveBeenCalledTimes(1);
+    const [dashId, snap] = _syncStoreState.publish.mock.calls[0];
+    expect(dashId).toBe(DASHBOARD_ID);
+    expect(snap.originWidgetId).toBe(widget.id);
+    expect((widget.config as { defaultView?: unknown }).defaultView).toEqual(savedDefault);
   });
 });

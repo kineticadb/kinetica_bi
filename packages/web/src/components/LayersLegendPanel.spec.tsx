@@ -703,3 +703,63 @@ describe("DVCOMBO legend badge — reason-aware dv status", () => {
     expect(badgeFor("exceeds_max_records").className).toBe(expected);
   });
 });
+
+// ── Phase 160 (ZOOM-V24-01): per-row "Zoom to layer" button ───────────────────────────────────
+
+describe("ZTL zoom to layer button", () => {
+  it("ZTL-PANEL-1: with onZoomToLayer, every layer row has a 'Zoom to layer' button with a matching hover title", () => {
+    const layers = [makeResolvedLayer({ id: 301 }), makeResolvedLayer({ id: 302 })];
+    render(<LayersLegendPanel {...defaultProps()} layers={layers} onZoomToLayer={vi.fn()} />);
+    const buttons = screen.getAllByRole("button", { name: "Zoom to layer" });
+    expect(buttons).toHaveLength(2);
+    for (const b of buttons) expect(b.getAttribute("title")).toBe("Zoom to layer");
+  });
+
+  it("ZTL-PANEL-2: without onZoomToLayer (standalone Legend widget) there is no zoom button", () => {
+    const layers = [makeResolvedLayer({ id: 303 })];
+    render(<LayersLegendPanel {...defaultProps()} layers={layers} onToggleVisible={vi.fn()} />);
+    expect(screen.queryAllByRole("button", { name: "Zoom to layer" })).toHaveLength(0);
+  });
+
+  it("ZTL-PANEL-3: clicking a row's button reports that layer's id and does not toggle the panel", async () => {
+    const onZoomToLayer = vi.fn();
+    const onToggleCollapse = vi.fn();
+    const layers = [makeResolvedLayer({ id: 304 }), makeResolvedLayer({ id: 305 })];
+    render(
+      <LayersLegendPanel
+        {...defaultProps()}
+        onToggleCollapse={onToggleCollapse}
+        layers={layers}
+        onZoomToLayer={onZoomToLayer}
+      />,
+    );
+    await userEvent.click(screen.getAllByRole("button", { name: "Zoom to layer" })[1]);
+    expect(onZoomToLayer).toHaveBeenCalledTimes(1);
+    expect(onZoomToLayer).toHaveBeenCalledWith(305);
+    expect(onToggleCollapse).not.toHaveBeenCalled();
+  });
+
+  it("ZTL-PANEL-4: a dynamic-view layer that is not ready has a disabled zoom button", async () => {
+    const onZoomToLayer = vi.fn();
+    const layers: ResolvedLegendLayer[] = [
+      { layer: makeLayer({ id: 306, dynamic_view_id: 9 }), visible: true, dvStatus: "pending" },
+    ];
+    render(<LayersLegendPanel {...defaultProps()} layers={layers} onZoomToLayer={onZoomToLayer} />);
+    const btn = screen.getByRole("button", { name: "Zoom to layer" }) as HTMLButtonElement;
+    expect(btn.disabled).toBe(true);
+    fireEvent.click(btn);
+    expect(onZoomToLayer).not.toHaveBeenCalled();
+  });
+
+  it("ZTL-PANEL-5: the zoom button is the last button of the row and reuses the eye button class", () => {
+    const layers = [makeResolvedLayer({ id: 307 })];
+    const { container } = render(
+      <LayersLegendPanel {...defaultProps()} layers={layers} onToggleVisible={vi.fn()} onZoomToLayer={vi.fn()} />,
+    );
+    const row = container.querySelector(".layers-legend-panel-layer") as HTMLElement;
+    const buttons = row.querySelectorAll("button");
+    const last = buttons[buttons.length - 1];
+    expect(last.getAttribute("aria-label")).toBe("Zoom to layer");
+    expect(last.className).toBe("layers-legend-panel-eye");
+  });
+});
