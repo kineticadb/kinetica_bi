@@ -12,11 +12,12 @@
  *     measurement string passed to addShape.
  */
 
-/** Locked tuple ordering — matches MapDrawToolbar render order (Pan / Info / Bbox / Lasso / Circle / Radius).
- *  Phase 158: "radius" = click-to-place circle of a typed radius; it has no OL Draw interaction. */
-export const DRAW_MODES = ["pan", "info", "bbox", "lasso", "circle", "radius"] as const;
+/** Locked tuple ordering — matches MapDrawToolbar render order (Pan / Info / Bbox / Lasso / Circle / Radius / Edit).
+ *  Phase 158: "radius" = click-to-place circle of a typed radius; it has no OL Draw interaction.
+ *  Phase 161: edit = select + reshape existing shapes; no Draw interaction. */
+export const DRAW_MODES = ["pan", "info", "bbox", "lasso", "circle", "radius", "edit"] as const;
 
-/** Union of all six interaction modes for a map widget. Shape["type"] is the bbox/lasso/circle/radius subset. */
+/** Union of all seven interaction modes for a map widget. Shape["type"] is the bbox/lasso/circle/radius subset. */
 export type DrawMode = (typeof DRAW_MODES)[number];
 
 /**
@@ -61,6 +62,7 @@ import { transform } from "ol/proj";
  *   - circle → type:'Circle' + geometryFunction:createRegularPolygon(64) → Polygon at drawend
  *   - pan/info → null (no Draw interaction; caller must handle)
  *   - radius   → null (Phase 158: click-to-place, handled by the map's singleclick listener)
+ *   - edit     → null (Phase 161: ShapeEditInteraction, mounted by the renderer)
  *
  * Note: stopClick is intentionally NOT set — unreliable across OL versions (V15-P-01 PITFALLS).
  * Mode-guard in Effect 6 (Plan 01) is the correct singleclick mitigation.
@@ -75,6 +77,9 @@ export function buildDrawInteraction(mode: DrawMode, source: VectorSource): Draw
       return new Draw({ source, type: "Circle", geometryFunction: createRegularPolygon(64) });
     case "radius":
       // Phase 158: radius circles are placed by a singleclick listener (158-04), not an OL Draw.
+      return null;
+    case "edit":
+      // Phase 161: the renderer mounts ShapeEditInteraction for edit mode (161-03), not a Draw.
       return null;
     case "pan":
     case "info":

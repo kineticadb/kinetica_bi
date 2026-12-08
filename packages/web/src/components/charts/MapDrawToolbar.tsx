@@ -1,11 +1,15 @@
 /**
  * Phase 29 (DRAW-V15-01): MapDrawToolbar — React-rendered absolutely-positioned overlay
- * with 6 mutually-exclusive mode buttons (Pan / Info / Bbox / Lasso / Circle / Radius) and a
+ * with 7 mutually-exclusive mode buttons (Pan / Info / Bbox / Lasso / Circle / Radius / Edit) and a
  * conditional Trash "Clear all" button.
  *
  * Phase 158 (RADIUS-V23-01/09): "Radius from point" is the 6th button (location-crosshairs icon,
  * 158-06). It shares the drawing buttons' disable rule and targets tooltip; arming it is just onModeChange("radius") — the
  * parent (MapChartRenderer, 158-04) opens the radius popup from that handler.
+ *
+ * Phase 161 (EDIT-V24-01): "Edit shapes" is the 7th button (pen-to-square icon), after Radius and
+ * before the trash. Same disable rule as the drawing buttons; its title is just "Edit shapes"
+ * (or the no-tables warning) because it filters nothing by itself.
  *
  * Anti-pattern lock (Phase 29 context / the project state notes): NEVER subclass ol/control/Control.
  * Root-cause family of GAP-24-01-A / GAP-24-02-A. This is a pure React component;
@@ -25,6 +29,7 @@ import {
   faDrawPolygon,
   faCircle,
   faLocationCrosshairs,
+  faPenToSquare,
   faTrash,
 } from "@fortawesome/free-solid-svg-icons";
 // Note: faVectorSquare is not in @fortawesome/free-solid-svg-icons at this version.
@@ -43,8 +48,8 @@ type Props = {
   eligibleTargetTableNames: string[];
 };
 
-// Bbox/lasso/circle/radius buttons get the spatial-target tooltip; pan/info get a mode-only title.
-const DRAWING_MODES = new Set<DrawMode>(["bbox", "lasso", "circle", "radius"]);
+// Bbox/lasso/circle/radius/edit share the no-tables disable rule; pan/info are always enabled.
+const DRAWING_MODES = new Set<DrawMode>(["bbox", "lasso", "circle", "radius", "edit"]);
 
 // Render order locked by Phase 29 UI spec Component Inventory.
 // `hint` is the hover name: drawing modes append their tables (buildDrawTooltip), Pan/Info use
@@ -56,6 +61,7 @@ const MODE_BUTTONS: Array<{ mode: DrawMode; icon: IconDefinition; label: string;
   { mode: "lasso",  icon: faDrawPolygon,        label: "Draw lasso",        hint: "Lasso" },
   { mode: "circle", icon: faCircle,             label: "Draw circle",       hint: "Circle" },
   { mode: "radius", icon: faLocationCrosshairs, label: "Radius from point", hint: "Radius" },
+  { mode: "edit",   icon: faPenToSquare,        label: "Edit shapes",       hint: "Edit shapes" },
 ];
 
 /** "<Tool> filter on t1, t2", or the no-tables warning naming the tool. */
@@ -65,6 +71,14 @@ function buildDrawTooltip(tool: string, names: string[]): string {
     : `${tool} filter on ${names.join(", ")}`;
 }
 
+/** Hover title: pan/info use the hint; Edit shapes names no tables (it filters nothing itself). */
+function titleFor(mode: DrawMode, hint: string, names: string[]): string {
+  if (mode === "edit") {
+    return names.length === 0 ? `${hint}: no tables configured; add targets in widget config.` : hint;
+  }
+  return DRAWING_MODES.has(mode) ? buildDrawTooltip(hint, names) : hint;
+}
+
 export default function MapDrawToolbar({
   drawMode,
   onModeChange,
@@ -72,7 +86,7 @@ export default function MapDrawToolbar({
   onClearAll,
   eligibleTargetTableNames,
 }: Props) {
-  // Bbox/lasso/circle/radius are disabled when this map has no eligible spatial targets —
+  // Bbox/lasso/circle/radius/edit are disabled when this map has no eligible spatial targets —
   // drawing a shape would silently produce no chip and no materialize (orphan-shape UX).
   // The button stays focusable so the title-attribute tooltip still surfaces on hover.
   const drawingDisabled = eligibleTargetTableNames.length === 0;
@@ -91,7 +105,7 @@ export default function MapDrawToolbar({
             aria-pressed={isActive}
             aria-disabled={disabled || undefined}
             disabled={disabled}
-            title={isDrawing ? buildDrawTooltip(hint, eligibleTargetTableNames) : hint}
+            title={titleFor(mode, hint, eligibleTargetTableNames)}
             onClick={() => {
               // Phase 29 context re-click lock: clicking the already-active mode is a no-op.
               if (isActive) return;
