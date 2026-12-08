@@ -56,16 +56,21 @@ describe("formatArea — km²/m² switchover (DRAW-V15-05)", () => {
 });
 
 describe("DRAW_MODES — readonly tuple ordering (matches toolbar render order)", () => {
-  it("DRAW_MODES is the readonly tuple ['pan','info','bbox','lasso','circle','radius'] in exact order", () => {
-    expect(DRAW_MODES).toEqual(["pan", "info", "bbox", "lasso", "circle", "radius"]);
+  it("DRAW_MODES is the readonly tuple ['pan','info','bbox','lasso','circle','radius','edit'] in exact order", () => {
+    expect(DRAW_MODES).toEqual(["pan", "info", "bbox", "lasso", "circle", "radius", "edit"]);
   });
 
-  it("DRAW_MODES has exactly 6 entries", () => {
-    expect(DRAW_MODES.length).toBe(6);
+  it("DRAW_MODES has exactly 7 entries (Phase 161 adds edit)", () => {
+    expect(DRAW_MODES.length).toBe(7);
   });
 
   it("RAD-LIB-9: radius has no OL Draw interaction (clicks place circles instead)", () => {
     expect(buildDrawInteraction("radius" as DrawMode, new VectorSource())).toBeNull();
+  });
+
+  it("EDIT-TB-1: edit has no OL Draw interaction (the renderer mounts ShapeEditInteraction)", () => {
+    expect(buildDrawInteraction("edit" as DrawMode, new VectorSource())).toBeNull();
+    expect(DRAW_MODES).toContain("edit");
   });
 });
 
