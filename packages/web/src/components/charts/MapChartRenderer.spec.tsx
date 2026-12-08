@@ -7794,6 +7794,41 @@ describe("Phase 161 edit shapes (EDIT-V24)", () => {
     expect(version()).toBe(v0);
   });
 
+  // 161-05 live defect D1: a refused edit put the shape back but left its pill on the preview
+  // text and position ("14 m × 15 m" next to a 1.3 km box). The store does not change, so
+  // Effect 7 never re-syncs it; the refusal/abort path must.
+  it("EDIT-UI-13: a refused edit puts the selected shape's pill back (store text, restored-geometry position)", async () => {
+    const { container } = await renderMap();
+    const id = await addBbox();
+    await setMode(container, "edit");
+    await clickShape(id);
+    const [pill] = pillOverlays();
+    const geom = { getInteriorPoint: () => ({ getCoordinates: () => [7, 8] }) };
+    await act(async () => { edit()._opts.onPreview(id, geom); });
+    pill._opts.element.textContent = "14 m × 15 m"; // what the live preview showed
+    pill.setPosition.mockClear();
+    const v0 = version();
+    await act(async () => { edit()._opts.onReject("Shape too small — try again"); });
+    expect(pill._opts.element.textContent).toBe("5 km × 3 km");
+    expect(pill.setPosition).toHaveBeenLastCalledWith([MOCK_INTERIOR_COORDS[0], MOCK_INTERIOR_COORDS[1]]);
+    expect(version()).toBe(v0);
+  });
+
+  it("EDIT-UI-14: Escape during a drag aborts it and puts the selected shape's pill back", async () => {
+    const { container } = await renderMap();
+    const id = await addBbox();
+    await setMode(container, "edit");
+    await clickShape(id);
+    const [pill] = pillOverlays();
+    const inst = edit();
+    pill._opts.element.textContent = "14 m × 15 m";
+    pill.setPosition.mockClear();
+    await key("Escape");
+    expect(inst.abort).toHaveBeenCalled();
+    expect(pill._opts.element.textContent).toBe("5 km × 3 km");
+    expect(pill.setPosition).toHaveBeenLastCalledWith([MOCK_INTERIOR_COORDS[0], MOCK_INTERIOR_COORDS[1]]);
+  });
+
   // ── 161-04 (EDIT-V24-05): typed radius for a selected radius circle ──────
   const editField = () => screen.queryByRole("group", { name: "Radius of the selected circle" });
   const addNyRadius = (radiusM = 500, unit: "m" | "km" = "m") =>
