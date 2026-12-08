@@ -1,5 +1,6 @@
 // Phase 131 (EXPRT-V126-05): mirrors useCombinationOrchestrator.ts:200-262/280-310 so the export uses the exact filter set the records table's view was built from. Read store state at click time (S-02), never subscribe.
 import type { StartExportBody, ExportStartOptions, WidgetDto } from "../api/client";
+import { toSpatialFilter } from "../api/client";
 import type { ActiveFilter } from "../store/filterStore";
 import type { Shape } from "../store/spatialFilterStore";
 import type { FilterSelectionConfig } from "../types/filterSelection";
@@ -34,7 +35,7 @@ export function buildExportRequest(i: ExportRequestInput): StartExportBody {
     const shapes = resolveSpatialShapes(sel, i.shapes);
     const target = aggregateSpatialTargetsByTable(i.dashboardWidgets).get(tableId);
     if (shapes.length > 0 && target) {
-      spatial = { spatialFilters: shapes.map((s) => ({ id: s.id, wkt: s.wkt })), spatialTarget: target };
+      spatial = { spatialFilters: shapes.map(toSpatialFilter), spatialTarget: target };
     }
   }
   return {

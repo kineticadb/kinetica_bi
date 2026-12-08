@@ -28,7 +28,7 @@ import { useFilterStore } from "../store/filterStore";
 import { useFilterCombinationStore } from "../store/filterCombinationStore";
 import { useAuthStore } from "../store/auth";
 import { useToastStore } from "../store/toast";
-import { useSpatialFilterStore } from "../store/spatialFilterStore";
+import { useSpatialFilterStore, type Shape } from "../store/spatialFilterStore";
 import { stableComboHash } from "../lib/stableComboHash";
 import { SPATIAL_DRAWS_SENTINEL } from "../components/charts/filterSourceTypes";
 import type { WidgetDto, DashboardLayerDto, DynamicViewRow } from "../api/client";
@@ -144,7 +144,7 @@ function bumpSpatialFilterVersion() {
 }
 
 // Set shapes + bump spatialFilterVersion atomically
-function setShapes(shapes: { id: string; type: "bbox" | "lasso" | "circle"; wkt: string; label: string; measurement: string; addedAt: number }[]) {
+function setShapes(shapes: Shape[]) {
   act(() => {
     useSpatialFilterStore.setState({ shapes, spatialFilterVersion: shapes.length > 0 ? 1 : 0 });
   });
@@ -962,6 +962,52 @@ describe("Phase 93.5 — spatial in combination model (SPATIAL-V118-01)", () => 
       expect(state.vizToHash["w:11"]).toBe(expectedHash);
       expect(state.vizToHash["l:20"]).toBe(expectedHash);
     });
+  });
+
+  // -------------------------------------------------------------------------
+  // Phase 158 (RADIUS-V23-06): a radius shape carries its circle to materialize.
+  // The layer path (l:<id>) is the view both MapChartRenderer WMS sites FROM-swap to.
+  // -------------------------------------------------------------------------
+  it("RAD-WIRE-1: a radius shape reaches materialize with its circle (map layer path)", async () => {
+    const mapWidget = makeMapWidgetWithTarget(10, TABLE_A);
+    const layer = makeLayer({ id: 20, tableId: TABLE_A });
+    const circle = { lon: -74.006, lat: 40.7128, radiusM: 500 };
+    const radius = {
+      id: "shape-r",
+      type: "radius",
+      wkt: "POLYGON((-74 40,-74.01 40,-74.01 41,-74 40))",
+      label: "Within 500 m of 40.7128, -74.0060",
+      measurement: "500 m",
+      addedAt: 7000,
+      circle,
+    } as Shape;
+    setShapes([radius]);
+
+    renderHook(() => useCombinationOrchestrator(DASH_ID, [mapWidget], [layer]));
+    bumpFilterVersion();
+    advanceDebounce();
+
+    await waitFor(() => {
+      expect(materializeFilter).toHaveBeenCalledTimes(1);
+    });
+    const call = (materializeFilter as Mock).mock.calls[0][0];
+    expect(call.spatialFilters[0]).toEqual({ id: "shape-r", wkt: radius.wkt, circle });
+  });
+
+  it("RAD-WIRE-2: a bbox shape is sent exactly as {id, wkt} (no circle key)", async () => {
+    const mapWidget = makeMapWidgetWithTarget(10, TABLE_A);
+    const layer = makeLayer({ id: 20, tableId: TABLE_A });
+    setShapes([SHAPE_1]);
+
+    renderHook(() => useCombinationOrchestrator(DASH_ID, [mapWidget], [layer]));
+    bumpFilterVersion();
+    advanceDebounce();
+
+    await waitFor(() => {
+      expect(materializeFilter).toHaveBeenCalledTimes(1);
+    });
+    const call = (materializeFilter as Mock).mock.calls[0][0];
+    expect(Object.keys(call.spatialFilters[0]).sort()).toEqual(["id", "wkt"]);
   });
 
   // -------------------------------------------------------------------------

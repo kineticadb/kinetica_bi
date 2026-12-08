@@ -44,9 +44,6 @@ const ALLOWLIST: ReadonlyArray<string> = [
   // Color tooling: the <input type="color"> default value + new color-rule default
   // (a color picker — its whole purpose is to author literal colors).
   "charts/ChartConfigPanel.tsx",
-  // Draw-overlay data-viz: bbox/lasso/circle selection-shape fill+stroke colors
-  // painted onto the OpenLayers map (data marks, not app chrome).
-  "charts/MapChartRenderer.tsx",
   // Color tooling: AARRGGBB<->#RRGGBB conversion helpers; hex appears only in
   // explanatory comments describing the canonical color-storage format.
   "charts/TimelineConfigPanel.tsx",

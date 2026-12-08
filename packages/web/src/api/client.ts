@@ -5,6 +5,7 @@ import { useToastStore } from "../store/toast";
 import type { FormatSpec } from "../lib/columnFormatter";
 import { comboShortHash } from "../lib/stableComboHash";
 import type { ExportJobStatus } from "../lib/exportFormat";
+import type { RadiusCircle } from "@kinetica-bi/shared";
 import type { ViewerAiMode, AskRequest, AiDvSpec, AiDvMaterializeRequest, AiDvMaterializeResponse, AiDvDropRequest, AiKeepRequest, AiKeepResponse, AiOp } from "@kinetica-bi/shared";
 import {
   DASHBOARD_VERSION_HEADER,
@@ -994,14 +995,24 @@ export async function fetchWmsCapabilities(
  *
  * BYTE-PARITY with server `packages/server/src/lib/spatialWhereClause.ts` (SpatialFilter).
  * Note this is intentionally MINIMAL — the client useSpatialFilterStore Shape carries
- * richer fields (type, label, measurement, addedAt) for UI use; only id + wkt cross the wire.
- * The Shape → SpatialFilter projection happens at the Plan 30-02 AggregatedWidgetRenderer
- * call site (NOT inside this helper) — keeping the helper UI-state-agnostic.
+ * richer fields (type, label, measurement, addedAt) for UI use; only id + wkt (+ circle for
+ * radius shapes, Phase 158) cross the wire. Project Shapes with toSpatialFilter below.
  */
 export type SpatialFilter = {
   id: string;
   wkt: string;
+  /** Phase 158: radius shapes only; the server filters exactly with ST_DWITHIN (same optional
+   *  field as the server SpatialFilter since 158-01). An invalid circle falls back to `wkt`. */
+  circle?: RadiusCircle;
 };
+
+/**
+ * Phase 158: the single Shape → SpatialFilter projection (materialize + export). Carries `circle`
+ * only when present, so other shapes stay exactly `{ id, wkt }` (no `circle: undefined` key).
+ */
+export function toSpatialFilter(s: { id: string; wkt: string; circle?: RadiusCircle }): SpatialFilter {
+  return s.circle ? { id: s.id, wkt: s.wkt, circle: s.circle } : { id: s.id, wkt: s.wkt };
+}
 
 // Re-export SpatialTarget from lib/spatialTargets so client-side callers have a single
 // import path for materialize args. Type is BYTE-PARITY with server (see lib/spatialTargets.ts header).
@@ -2112,7 +2123,7 @@ export type ExportStartOptions = { compress: boolean; format: ExportFormat; name
 export type StartExportBody = {
   widgetId: number;
   filters: ActiveFilter[];
-  spatialFilters?: { id: string; wkt: string }[];
+  spatialFilters?: SpatialFilter[];
   spatialTarget?: SpatialTarget;
   sortField?: string;
   sortDir?: "asc" | "desc";
