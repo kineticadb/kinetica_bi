@@ -2361,6 +2361,26 @@ export default function MapChartRenderer({ widget, tables = [] }: Props) {
     if (!map) return;
     if (drawMode !== "edit") return;
 
+    // 161-05 (D1): a refused or aborted edit puts the feature's geometry back, but the store does
+    // not change, so Effect 7 never re-syncs the pill. Put the selected shape's pill back here:
+    // text from the store, position from the restored geometry.
+    const resyncEditPill = () => {
+      const id = selectedShapeIdRef.current;
+      if (!id) return;
+      const overlay = shapeOverlaysRef.current.get(id);
+      const shape = useSpatialFilterStore.getState().shapes.find((s) => s.id === id);
+      const geom = vectorSourceRef.current?.getFeatures().find((f) => f.getId() === id)?.getGeometry() as
+        | Polygon
+        | undefined;
+      if (!overlay || !shape || !geom) return;
+      const el = overlay.getElement() as HTMLElement | null;
+      if (el) el.textContent = shape.measurement;
+      try {
+        const interior = geom.getInteriorPoint().getCoordinates();
+        overlay.setPosition([interior[0], interior[1]]);
+      } catch { /* keep the current position */ }
+    };
+
     const edit = new ShapeEditInteraction({
       getTarget: () => {
         const id = selectedShapeIdRef.current;
@@ -2373,7 +2393,10 @@ export default function MapChartRenderer({ widget, tables = [] }: Props) {
         if (!mountedRef.current) return;
         useSpatialFilterStore.getState().updateShape(id, patch);
       },
-      onReject: (message) => useToastStore.getState().showToast(message, "info"),
+      onReject: (message) => {
+        useToastStore.getState().showToast(message, "info");
+        resyncEditPill();
+      },
       onPreview: (id, geom) => {
         // Live pill: follow the shape and re-measure bbox/lasso/circle. A radius circle keeps
         // its label text until the commit (its exact radius comes from the circle metadata).
@@ -2400,6 +2423,7 @@ export default function MapChartRenderer({ widget, tables = [] }: Props) {
     const escHandler = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
       edit.abort();
+      resyncEditPill();
       setDrawMode(previousModeRef.current);
     };
     window.addEventListener("keydown", escHandler);
@@ -2407,6 +2431,7 @@ export default function MapChartRenderer({ widget, tables = [] }: Props) {
     return () => {
       window.removeEventListener("keydown", escHandler);
       edit.abort();
+      resyncEditPill();
       try { map.removeInteraction(edit); } catch { /* ignore */ }
       editRef.current = null;
     };
