@@ -80,4 +80,18 @@ describe("RadiusInlineField (RADIUS-V23-05)", () => {
       window.removeEventListener("keydown", spy);
     }
   });
+  // Phase 158-06 (operator review): small muted "Radius" label before the number + a hover hint.
+  it("R6-INLINE: muted Radius label precedes the number; the group explains next-circle-only", () => {
+    render(<RadiusInlineField value={500} unit="m" onChange={vi.fn()} />);
+    const group = screen.getByRole("group", { name: "Radius for next clicks" });
+    expect(group.getAttribute("title")).toBe(
+      "Radius for the next circle. Circles already placed keep their size.",
+    );
+    const label = group.firstElementChild as HTMLElement;
+    expect(label.tagName).toBe("SPAN");
+    expect(label.textContent).toBe("Radius");
+    // Reuses the existing muted small-label class (global.css .ds-field-label).
+    expect(label.classList.contains("ds-field-label")).toBe(true);
+    expect(label.nextElementSibling).toBe(input());
+  });
 });
