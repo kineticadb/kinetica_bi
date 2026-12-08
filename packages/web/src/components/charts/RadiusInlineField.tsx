@@ -49,6 +49,7 @@ export default function RadiusInlineField({ value, unit, onChange, onEscape }: P
       className="map-radius-inline"
       role="group"
       aria-label="Radius for next clicks"
+      title="Radius for the next circle. Circles already placed keep their size."
       onPointerDown={stop}
       onClick={stop}
       onDoubleClick={stop}
@@ -57,6 +58,10 @@ export default function RadiusInlineField({ value, unit, onChange, onEscape }: P
         if (e.key === "Escape") onEscape?.();
       }}
     >
+      {/* 158-06: visible small muted label (the input keeps its own aria-label). */}
+      <span className="ds-field-label" aria-hidden="true">
+        Radius
+      </span>
       <input
         type="text"
         inputMode="decimal"
