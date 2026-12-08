@@ -297,4 +297,26 @@ describe("ShapeEditInteraction — Phase 161", () => {
     expect(previewed[0]).toBe(previewed[1]);
     near(previewed[1].getCoordinates()[0][0], [300, 150]);
   });
+
+  it("EDIT-INT-13: OL routing via handleEvent: a press on a handle stops the down (DragPan never starts), a press off it falls through", () => {
+    // ol/Map.handleMapBrowserEvent walks interactions last-added first and stops at the first
+    // handleEvent() that returns false. The renderer adds this interaction after the default
+    // DragPan, so a false here means the pan never sees the pointerdown.
+    const t = target(makeShape("bbox", BOX()), BOX());
+    const s = setup(t);
+    const e = (type: string, c: XY) => ({ ...ev(type, c), originalEvent: { altKey: false, pointerId: 1, preventDefault() {} } });
+
+    expect(s.i.handleEvent(e("pointerdown", [50000, 50000]) as any)).toBe(true); // off the shape: map pans
+    expect(s.onGestureEnd).not.toHaveBeenCalled();
+
+    expect(s.i.handleEvent(e("pointerdown", [500, 250]) as any)).toBe(false); // on the shape: stopped
+    s.i.handleEvent(e("pointerdrag", [600, 300]) as any);
+    expect(s.onPreview).toHaveBeenCalledTimes(1);
+    s.i.handleEvent(e("pointerup", [600, 300]) as any);
+    expect(s.onCommit).toHaveBeenCalledTimes(1);
+    expect(s.onGestureEnd).toHaveBeenCalledTimes(1);
+
+    // The sequence is over: the next press off the shape falls through again.
+    expect(s.i.handleEvent(e("pointerdown", [50000, 50000]) as any)).toBe(true);
+  });
 });
