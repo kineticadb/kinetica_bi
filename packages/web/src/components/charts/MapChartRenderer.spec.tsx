@@ -16,7 +16,7 @@
  *   Plus: ResizeObserver, XHR imageLoadFunction, error overlay, basemap swap
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { render, screen, fireEvent, act } from "@testing-library/react";
+import { render, screen, fireEvent, act, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { WidgetDto, DashboardLayerDto, TableDto } from "../../api/client";
 // Phase 61 GAP-61-01: real widgetActionStore (NOT mocked) — drive a runtime layer
@@ -573,6 +573,8 @@ vi.mock("./MapDrawToolbar", () => ({
           <button aria-label="Clear all shapes" onClick={props.onClearAll} />
         )}
         <button aria-label="Draw bounding box" onClick={() => props.onModeChange("bbox")} />
+        {/* Phase 158: the real toolbar's Radius button only signals onModeChange("radius"). */}
+        <button aria-label="Radius from point" onClick={() => props.onModeChange("radius")} />
       </div>
     );
   }),
@@ -767,6 +769,8 @@ import { useSpatialFilterStore } from "../../store/spatialFilterStore";
 import { useThemeStore } from "../../store/theme";
 import { useAiSessionStore } from "../../store/aiSessionStore";
 import { DashboardContextProvider } from "../DashboardContext";
+import { useRadiusPrefStore } from "../../store/radiusPrefStore";
+import { readShapeColors } from "../../lib/radiusShape";
 
 /* ------------------------------------------------------------------ */
 /*  Helpers                                                            */
@@ -3596,47 +3600,65 @@ describe("Phase 29 VectorLayer + Effect 7 shape sync (SHAPE-V15-01..03)", () => 
     expect(lastMapInstance.removeOverlay).toHaveBeenCalled();
   });
 
-  // ── V11: style function selects per-type color for bbox ─────────────────
-  it("V11 (style bbox): style function with shapeType=bbox returns Stroke color #2563eb, width 2", async () => {
-    _layersState.layers = [];
-    await act(async () => {
-      render(<MapChartRenderer widget={makeWidget()} tables={defaultTables} />);
-    });
-    expect(lastVectorLayerInstance).not.toBeNull();
-    const styleFn = lastVectorLayerInstance._styleFn;
-    expect(styleFn).toBeDefined();
-    // Create a mock feature with shapeType=bbox (getId returns undefined → unselected)
-    const mockFeat = { get: (k: string) => k === "shapeType" ? "bbox" : undefined, getId: () => undefined };
-    const style = styleFn(mockFeat);
-    expect(style).not.toBeNull();
-    expect(style.getStroke().getColor()).toBe("#2563eb");
-    expect(style.getStroke().getWidth()).toBe(2);
+  // ── V11 (158-06): one palette for every drawn shape type ─────────────────
+  it("V11 (R6 one palette): bbox, lasso, circle and radius all use readShapeColors (accent-2 stroke 2px, bg edge 4px, 10% fill)", async () => {
+    const root = document.documentElement;
+    root.style.setProperty("--accent-2", "#123456");
+    root.style.setProperty("--bg", "#0a0a12");
+    try {
+      _layersState.layers = [];
+      await act(async () => {
+        render(<MapChartRenderer widget={makeWidget()} tables={defaultTables} />);
+      });
+      const styleFn = lastVectorLayerInstance._styleFn;
+      const colors = readShapeColors();
+      expect(colors.stroke).toBe("rgb(18, 52, 86)");
+      for (const t of ["bbox", "lasso", "circle", "radius"]) {
+        const result = styleFn({ get: (k: string) => (k === "shapeType" ? t : undefined), getId: () => undefined });
+        expect(Array.isArray(result)).toBe(true);
+        const [edge, main] = result;
+        expect(edge.getStroke().getColor()).toBe(colors.edge);
+        expect(edge.getStroke().getWidth()).toBe(4);
+        expect(edge.getFill().getColor()).toBe(colors.fill);
+        expect(main.getStroke().getColor()).toBe(colors.stroke);
+        expect(main.getStroke().getWidth()).toBe(2);
+      }
+    } finally {
+      root.style.removeProperty("--accent-2");
+      root.style.removeProperty("--bg");
+    }
   });
 
-  // ── V12: style function for lasso ───────────────────────────────────────
-  it("V12 (style lasso): style function with shapeType=lasso returns Stroke color #16a34a, width 2", async () => {
-    _layersState.layers = [];
-    await act(async () => {
-      render(<MapChartRenderer widget={makeWidget()} tables={defaultTables} />);
-    });
-    const styleFn = lastVectorLayerInstance._styleFn;
-    const mockFeat = { get: (k: string) => k === "shapeType" ? "lasso" : undefined, getId: () => undefined };
-    const style = styleFn(mockFeat);
-    expect(style.getStroke().getColor()).toBe("#16a34a");
-    expect(style.getStroke().getWidth()).toBe(2);
+  // ── V12 (158-06): the fixed blue/green/orange palette is gone ─────────────
+  it("V12 (R6 no fixed palette): MapChartRenderer.tsx has no SHAPE_COLORS and no blue/green/orange literals", async () => {
+    const fs = await import("fs");
+    const path = await import("path");
+    const src = fs.readFileSync(path.resolve(__dirname, "MapChartRenderer.tsx"), "utf-8");
+    expect(src).not.toMatch(/#2563eb|#16a34a|#ea580c/i);
+    expect(src).not.toMatch(/SHAPE_COLORS/);
+    expect(src).not.toMatch(/255,\s*255,\s*255,\s*0\.6/);
   });
 
-  // ── V13: style function for circle ──────────────────────────────────────
-  it("V13 (style circle): style function with shapeType=circle returns Stroke color #ea580c, width 2", async () => {
+  // ── V13 (158-06): a theme toggle re-styles the drawn shapes ───────────────
+  it("V13 (R6 theme re-style): changing data-theme on <html> calls vectorLayer.changed()", async () => {
     _layersState.layers = [];
     await act(async () => {
       render(<MapChartRenderer widget={makeWidget()} tables={defaultTables} />);
     });
-    const styleFn = lastVectorLayerInstance._styleFn;
-    const mockFeat = { get: (k: string) => k === "shapeType" ? "circle" : undefined, getId: () => undefined };
-    const style = styleFn(mockFeat);
-    expect(style.getStroke().getColor()).toBe("#ea580c");
-    expect(style.getStroke().getWidth()).toBe(2);
+    const layer = lastVectorLayerInstance;
+    layer.changed.mockClear();
+    const root = document.documentElement;
+    const before = root.getAttribute("data-theme");
+    try {
+      await act(async () => {
+        root.setAttribute("data-theme", before === "light" ? "dark" : "light");
+        await Promise.resolve();
+      });
+      expect(layer.changed).toHaveBeenCalled();
+    } finally {
+      if (before === null) root.removeAttribute("data-theme");
+      else root.setAttribute("data-theme", before);
+    }
   });
 
   // ── V14: cross-map rendering ─────────────────────────────────────────────
@@ -4409,7 +4431,7 @@ describe("Phase 29 Selection + Delete (SHAPE-V15-04)", () => {
   });
 
   // ── V1: selected shape renders with stroke width 4 ─────────────────────────
-  it("V1: after selecting a shape in bbox mode, VectorLayer style function returns stroke width 4 for that feature", async () => {
+  it("V1: after selecting a shape in bbox mode, the style is a 3px accent-2 stroke over a 5px edge, 25% fill, no white halo", async () => {
     const { container } = await act(async () =>
       render(<MapChartRenderer widget={makeWidget()} tables={defaultTables} />)
     );
@@ -4425,18 +4447,24 @@ describe("Phase 29 Selection + Delete (SHAPE-V15-04)", () => {
     lastMapInstance._hitFeature = mockFeature;
     await fireSingleclick();
 
-    // After selecting, the style function should return width 4 for the selected feature
+    // 158-06: selected = [edge width 7 with 25% fill, accent-2 stroke width 5]; no white halo.
     const styleFn = lastVectorLayerInstance?._styleFn;
     expect(styleFn).toBeDefined();
-    // Simulate what the style function does with the selected feature
     const result = styleFn!(mockFeature);
-    // result may be a Style or Style[] — get the first element's stroke width
-    const primaryStyle = Array.isArray(result) ? result[0] : result;
-    expect(primaryStyle._stroke._width).toBe(4);
+    expect(Array.isArray(result)).toBe(true);
+    const [edge, main] = result;
+    const colors = readShapeColors();
+    expect(edge._stroke._width).toBe(5);
+    expect(edge._stroke._color).toBe(colors.edge);
+    expect(edge._fill._color).toBe(colors.fillSelected);
+    expect(main._stroke._width).toBe(3);
+    expect(main._stroke._color).toBe(colors.stroke);
+    expect(result.some((st: any) => st._stroke?._color === "rgba(255,255,255,0.6)")).toBe(false);
+    expect(result).toHaveLength(2);
   });
 
   // ── V2: unselected features still use stroke width 2 ──────────────────────
-  it("V2: unselected features still render with stroke width 2", async () => {
+  it("V2: unselected features render a 2px stroke over a 4px edge with 10% fill", async () => {
     await act(async () => {
       render(<MapChartRenderer widget={makeWidget()} tables={defaultTables} />);
     });
@@ -4448,8 +4476,10 @@ describe("Phase 29 Selection + Delete (SHAPE-V15-04)", () => {
       get: (key: string) => key === "shapeType" ? "bbox" : undefined,
     };
     const result = styleFn!(unselectedFeature);
-    const primaryStyle = Array.isArray(result) ? result[0] : result;
-    expect(primaryStyle._stroke._width).toBe(2);
+    const [edge, main] = result;
+    expect(edge._stroke._width).toBe(4);
+    expect(main._stroke._width).toBe(2);
+    expect(edge._fill._color).toBe(readShapeColors().fill);
   });
 
   // ── V3: selecting a shape calls vectorLayer.changed() ─────────────────────
@@ -7184,5 +7214,243 @@ describe("Phase 159 blank-render guard wiring", () => {
       utils!.unmount();
     });
     expect(_blankGuardDispose).toHaveBeenCalledTimes(1);
+  });
+});
+
+/* ================================================================== */
+/*  Phase 158 radius from point (RADIUS-V23-02..05, -10)               */
+/* ================================================================== */
+
+describe("Phase 158 radius from point (RADIUS-V23)", () => {
+  const infoLayer = () =>
+    makeLayer({
+      id: 1,
+      position: 0,
+      table_id: 10,
+      info_enabled: 1,
+      config: {
+        spatialMode: "latlon",
+        latColumn: "lat",
+        lonColumn: "lon",
+        renderMode: "raster",
+        visible: true,
+        POINTOPACITY: 100,
+      },
+    });
+
+  beforeEach(() => {
+    _filterState.filters = {};
+    _filterState.filterVersion = 0;
+    _layersState.layers = [];
+    _filterViewState.views = {};
+    lastMapInstance = null;
+    lastBasemapLayerInstance = null;
+    lastResizeObserverCallback = null;
+    lastResizeObserverInstance = null;
+    lastDrawInstance = null;
+    lastVectorLayerInstance = null;
+    lastVectorSourceInstance = null;
+    allVectorLayerInstances.length = 0;
+    allVectorSourceInstances.length = 0;
+    tileLoadListeners = {};
+    allImageLayerInstances.length = 0;
+    allImageWmsInstances.length = 0;
+    lastViewportElement = null;
+    drawEventHandlers.clear();
+    vi.clearAllMocks();
+    vi.stubGlobal("ResizeObserver", MockResizeObserver);
+    _infoQueryMock.mockReset();
+    _infoQueryMock.mockResolvedValue({ rows: [], columns: [], hasMore: false, page: 0 });
+    useSpatialFilterStore.getState().clearAll();
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  const renderMap = async (widget = makeWidget()) =>
+    act(async () => render(<MapChartRenderer widget={widget} tables={defaultTables} />));
+
+  const modeOf = (container: Element) =>
+    container.querySelector("[data-testid='draw-mode-debug']")?.getAttribute("data-draw-mode");
+
+  const clickMap = async (x: number, y: number) => {
+    const handlers = lastMapInstance?._singleclickHandlers ?? [];
+    for (const h of [...handlers]) {
+      await act(async () => { await h({ coordinate: [x, y], pixel: [10, 10] }); });
+    }
+  };
+
+  const radiusButton = () => screen.getByRole("button", { name: "Radius from point" });
+  const dialog = () => screen.queryByRole("dialog", { name: "Radius filter" });
+
+  const openPrompt = async () => {
+    await act(async () => { fireEvent.click(radiusButton()); });
+  };
+
+  /** Open the popup, optionally type a value/unit, press OK. */
+  const arm = async (value?: string, unit?: "m" | "km") => {
+    await openPrompt();
+    const d = dialog()!;
+    expect(d).not.toBeNull();
+    if (value !== undefined) {
+      fireEvent.change(within(d).getByLabelText("Radius"), { target: { value } });
+    }
+    if (unit !== undefined) {
+      fireEvent.change(within(d).getByLabelText("Unit"), { target: { value: unit } });
+    }
+    await act(async () => { fireEvent.click(within(d).getByRole("button", { name: "OK" })); });
+  };
+
+  const inlineField = () => screen.queryByRole("group", { name: "Radius for next clicks" });
+
+  const escape = async () => {
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    });
+  };
+
+  it("RAD-MAP-1: the Radius button opens the popup pre-filled with 500 m; Cancel keeps the previous mode", async () => {
+    const { container } = await renderMap();
+    await openPrompt();
+    const d = dialog();
+    expect(d).not.toBeNull();
+    expect((within(d!).getByLabelText("Radius") as HTMLInputElement).value).toBe("500");
+    expect((within(d!).getByLabelText("Unit") as HTMLSelectElement).value).toBe("m");
+    expect(modeOf(container)).toBe("info");
+    await act(async () => { fireEvent.click(within(d!).getByRole("button", { name: "Cancel" })); });
+    expect(dialog()).toBeNull();
+    expect(modeOf(container)).toBe("info");
+    expect(useSpatialFilterStore.getState().shapes).toHaveLength(0);
+  });
+
+  it("RAD-MAP-2: OK arms radius mode, shows the inline field and a crosshair cursor", async () => {
+    const { container } = await renderMap();
+    await arm();
+    expect(dialog()).toBeNull();
+    expect(modeOf(container)).toBe("radius");
+    expect(inlineField()).not.toBeNull();
+    expect(lastViewportElement?.style.cursor).toBe("crosshair");
+  });
+
+  it("RAD-MAP-3: each armed click adds a radius shape at the click; mode stays radius; no info query", async () => {
+    _layersState.layers = [infoLayer()];
+    const { container } = await renderMap();
+    await arm();
+    await clickMap(-8238310, 4970072);
+    await clickMap(-8237000, 4971000);
+    const shapes = useSpatialFilterStore.getState().shapes;
+    expect(shapes).toHaveLength(2);
+    for (const s of shapes) {
+      expect(s.type).toBe("radius");
+      expect(s.circle?.radiusM).toBe(500);
+      expect(s.label.startsWith("Within 500 m of ")).toBe(true);
+    }
+    expect(shapes[0].circle!.lon).toBeCloseTo(-8238310 / 111320, 6);
+    expect(shapes[0].circle!.lat).toBeCloseTo(4970072 / 111320, 6);
+    expect(shapes[1].circle!.lon).toBeCloseTo(-8237000 / 111320, 6);
+    expect(modeOf(container)).toBe("radius");
+    expect(_infoQueryMock).not.toHaveBeenCalled();
+  });
+
+  it("RAD-MAP-4: changing the inline field changes only later clicks; earlier shapes are untouched", async () => {
+    await renderMap();
+    await arm();
+    await clickMap(-8238310, 4970072);
+    const first = { ...useSpatialFilterStore.getState().shapes[0] };
+    const field = inlineField()!;
+    await act(async () => {
+      fireEvent.change(within(field).getByLabelText("Unit"), { target: { value: "km" } });
+    });
+    await act(async () => {
+      fireEvent.change(within(field).getByLabelText("Radius"), { target: { value: "2" } });
+    });
+    await clickMap(-8237000, 4971000);
+    const shapes = useSpatialFilterStore.getState().shapes;
+    expect(shapes).toHaveLength(2);
+    expect(shapes[1].circle?.radiusM).toBe(2000);
+    expect(shapes[1].label.startsWith("Within 2 km of ")).toBe(true);
+    expect(shapes[0].circle?.radiusM).toBe(500);
+    expect(shapes[0].label).toBe(first.label);
+    expect(shapes[0].wkt).toBe(first.wkt);
+    expect(shapes[0].circle).toEqual(first.circle);
+  });
+
+  it("RAD-MAP-5: Escape leaves radius mode, hides the inline field, later clicks add nothing", async () => {
+    const { container } = await renderMap();
+    await arm();
+    expect(modeOf(container)).toBe("radius");
+    await escape();
+    expect(modeOf(container)).toBe("info");
+    expect(inlineField()).toBeNull();
+    await clickMap(-8238310, 4970072);
+    expect(useSpatialFilterStore.getState().shapes).toHaveLength(0);
+  });
+
+  it("RAD-MAP-6: the popup re-seeds from this map's last radius (popup or inline field); other maps keep 500 m", async () => {
+    await renderMap();
+    await arm("2.5", "km");
+    await escape();
+    await openPrompt();
+    let d = dialog()!;
+    expect((within(d).getByLabelText("Radius") as HTMLInputElement).value).toBe("2.5");
+    expect((within(d).getByLabelText("Unit") as HTMLSelectElement).value).toBe("km");
+    expect(useRadiusPrefStore.getState().getPref(999)).toEqual({ value: 500, unit: "m" });
+    // OK again, then change the inline field to 300 m.
+    await act(async () => { fireEvent.click(within(d).getByRole("button", { name: "OK" })); });
+    const field = inlineField()!;
+    await act(async () => {
+      fireEvent.change(within(field).getByLabelText("Unit"), { target: { value: "m" } });
+    });
+    await act(async () => {
+      fireEvent.change(within(field).getByLabelText("Radius"), { target: { value: "300" } });
+    });
+    await escape();
+    await openPrompt();
+    d = dialog()!;
+    expect((within(d).getByLabelText("Radius") as HTMLInputElement).value).toBe("300");
+    expect((within(d).getByLabelText("Unit") as HTMLSelectElement).value).toBe("m");
+  });
+
+  it("RAD-MAP-7: radius features use the same shared palette as circle features (158-06)", async () => {
+    await renderMap();
+    const styleFn = lastVectorLayerInstance._styleFn;
+    const feat = (t: string) => ({ get: (k: string) => (k === "shapeType" ? t : undefined), getId: () => undefined });
+    const colors = readShapeColors();
+    const [, radiusMain] = styleFn(feat("radius"));
+    const [, circleMain] = styleFn(feat("circle"));
+    expect(radiusMain.getStroke().getColor()).toBe(colors.stroke);
+    expect(circleMain.getStroke().getColor()).toBe(colors.stroke);
+  });
+
+  it("RAD-MAP-8: an armed click on an existing shape places a new circle (no selection); Delete removes nothing", async () => {
+    const { container } = await renderMap();
+    await arm();
+    await clickMap(-8238310, 4970072);
+    const firstId = useSpatialFilterStore.getState().shapes[0].id;
+    lastMapInstance._hitFeature = { getId: () => firstId, get: () => "radius" };
+    await clickMap(-8238310, 4970072);
+    expect(useSpatialFilterStore.getState().shapes).toHaveLength(2);
+    const sel = container.querySelector("[data-testid='selected-shape-id']")?.getAttribute("data-selected-shape-id");
+    expect(sel ?? "").toBe("");
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Delete", bubbles: true }));
+    });
+    expect(useSpatialFilterStore.getState().shapes).toHaveLength(2);
+  });
+
+  it("RAD-MAP-9: Escape while focus is in the inline radius field leaves radius mode", async () => {
+    const { container } = await renderMap();
+    await arm();
+    const field = inlineField()!;
+    const input = within(field).getByLabelText("Radius") as HTMLInputElement;
+    input.focus();
+    await act(async () => {
+      fireEvent.keyDown(input, { key: "Escape" });
+    });
+    expect(modeOf(container)).toBe("info");
+    expect(inlineField()).toBeNull();
+    await clickMap(-8238310, 4970072);
+    expect(useSpatialFilterStore.getState().shapes).toHaveLength(0);
   });
 });

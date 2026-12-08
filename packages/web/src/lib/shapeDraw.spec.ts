@@ -56,12 +56,16 @@ describe("formatArea — km²/m² switchover (DRAW-V15-05)", () => {
 });
 
 describe("DRAW_MODES — readonly tuple ordering (matches toolbar render order)", () => {
-  it("DRAW_MODES is the readonly tuple ['pan','info','bbox','lasso','circle'] in exact order", () => {
-    expect(DRAW_MODES).toEqual(["pan", "info", "bbox", "lasso", "circle"]);
+  it("DRAW_MODES is the readonly tuple ['pan','info','bbox','lasso','circle','radius'] in exact order", () => {
+    expect(DRAW_MODES).toEqual(["pan", "info", "bbox", "lasso", "circle", "radius"]);
   });
 
-  it("DRAW_MODES has exactly 5 entries", () => {
-    expect(DRAW_MODES.length).toBe(5);
+  it("DRAW_MODES has exactly 6 entries", () => {
+    expect(DRAW_MODES.length).toBe(6);
+  });
+
+  it("RAD-LIB-9: radius has no OL Draw interaction (clicks place circles instead)", () => {
+    expect(buildDrawInteraction("radius" as DrawMode, new VectorSource())).toBeNull();
   });
 });
 

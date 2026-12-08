@@ -183,4 +183,38 @@ describe("useSpatialFilterStore — Phase 27 (STORE-V15-01..03)", () => {
     };
     void bad;
   });
+
+  // ---------- Phase 158: radius shapes ----------
+
+  it("RAD-STORE-4: a radius addShape keeps its own label and circle", () => {
+    useSpatialFilterStore.getState().addShape({
+      type: "radius",
+      wkt: "W",
+      measurement: "500 m",
+      label: "Within 500 m of 1.0000, 2.0000",
+      circle: { lon: 2, lat: 1, radiusM: 500 },
+    } as Parameters<ReturnType<typeof useSpatialFilterStore.getState>["addShape"]>[0]);
+    const st = useSpatialFilterStore.getState();
+    const shape = st.shapes[0] as Shape & { circle?: unknown };
+    expect(shape.type).toBe("radius");
+    expect(shape.label).toBe("Within 500 m of 1.0000, 2.0000");
+    expect(shape.circle).toEqual({ lon: 2, lat: 1, radiusM: 500 });
+    expect(st.spatialFilterVersion).toBe(1);
+    expect(st.shapeCounter).toBe(1);
+  });
+
+  it("RAD-STORE-5: the counter is shared; a bbox after a radius is 'Bbox 2' with no circle key", () => {
+    const s = useSpatialFilterStore.getState();
+    s.addShape({
+      type: "radius",
+      wkt: "W",
+      measurement: "500 m",
+      label: "Within 500 m of 1.0000, 2.0000",
+      circle: { lon: 2, lat: 1, radiusM: 500 },
+    } as Parameters<typeof s.addShape>[0]);
+    s.addShape({ type: "bbox", wkt: "W2", measurement: "M" });
+    const bbox = useSpatialFilterStore.getState().shapes[1];
+    expect(bbox.label).toBe("Bbox 2");
+    expect("circle" in bbox).toBe(false);
+  });
 });

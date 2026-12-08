@@ -2592,6 +2592,56 @@ input[type="checkbox"],
   pointer-events: none;
 }
 
+/* Phase 158 (RADIUS-V23-05): armed-radius inline field. Sits right of the draw toolbar,
+   top-aligned with its 6th button ("Radius from point"): toolbar top 72px + 5 × 28px buttons.
+   Tokens only. */
+.map-radius-inline {
+  position: absolute;
+  top: calc(72px + 5 * 28px);
+  left: calc(0.5em + 28px + var(--space-2));
+  z-index: 1001;
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: var(--space-1);
+  background: var(--map-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  pointer-events: auto;
+}
+
+/* Overrides .ds-input's width: 100% so the field stays compact. */
+.map-radius-inline .ds-input {
+  width: 5em;
+}
+
+/* Phase 158-06: the "Radius filter" popup is a narrow .modal-content (compound selector so it
+   beats .modal-content's 600px regardless of source order). */
+.modal-content.radius-prompt-modal {
+  max-width: 360px;
+}
+
+/* Radius number and unit select on one row: the number grows, the unit stays ~80px. */
+.radius-prompt-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.radius-prompt-row .ds-input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.radius-prompt-row .ds-select {
+  flex: 0 0 80px;
+  width: 80px;
+}
+
+/* Invalid radius text (inline field and the RadiusPrompt popup input). */
+.ds-input[aria-invalid="true"],
+.map-radius-inline .ds-input[aria-invalid="true"] {
+  border-color: var(--danger);
+}
+
 /* ============================================================
    Phase 29 (SHAPE-V15-03): Shape measurement pill.
    - Shared CSS class for the persistent measurement label (Plan 03) and the live tooltip

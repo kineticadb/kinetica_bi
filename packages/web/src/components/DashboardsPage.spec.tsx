@@ -488,6 +488,25 @@ describe("Phase 30 — spatial chips in FilterBar (CHIP-V15-01/02)", () => {
     expect(dismissBtn.className).toContain("filter-bar-chip-dismiss");
   });
 
+  it("RAD-CHIP-1: a radius shape's chip reads its label alone (centre + radius), no '(measurement)' suffix", async () => {
+    act(() => {
+      useSpatialFilterStore.getState().addShape({
+        type: "radius",
+        wkt: "POLYGON((0 0,1 0,1 1,0 1,0 0))",
+        measurement: "500 m",
+        label: "Within 500 m of 40.7128, -74.0060",
+        circle: { lon: -74.006, lat: 40.7128, radiusM: 500 },
+      });
+    });
+    await openDashboard([mapWidgetWithLatlonTarget]);
+    // The dismiss button (aria-label from shape.label) proves the chip rendered; then read its text.
+    expect(
+      await screen.findByLabelText("Remove spatial filter Within 500 m of 40.7128, -74.0060"),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Within 500 m of 40\.7128, -74\.0060 \(/)).toBeNull();
+    expect(screen.queryByText("Within 500 m of 40.7128, -74.0060")).not.toBeNull();
+  });
+
   it("does NOT render a spatial chip when no map widget has an eligible target for this tableId (orphan)", async () => {
     act(() => {
       useSpatialFilterStore.getState().addShape({
