@@ -29,6 +29,9 @@
  * (`zoomActive === undefined`), renders EXACTLY as before this phase — zero new markup.
  * The configured-range chip (reused `.layers-legend-panel-mode-chip`) renders independently
  * whenever the range is known AND the zoom is known, regardless of active/inactive.
+ *
+ * Phase 160 (ZOOM-V24-01): optional `onZoomToLayer` adds a last-in-row "Zoom to layer" icon
+ * button reusing the eye button's class (no new CSS).
  */
 
 import type { LegendPanelCorner } from "../lib/legendPanelConfig";
@@ -36,7 +39,7 @@ import { coalesceCbConfig, isCbConfigConfigured, type CbBreak } from "../lib/cbC
 import { normalizeAARRGGBB } from "../lib/colorHex";
 import { useId, useState } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { faEye, faEyeSlash, faChevronDown, faChevronRight } from "@fortawesome/free-solid-svg-icons";
+import { faEye, faEyeSlash, faChevronDown, faChevronRight, faExpand } from "@fortawesome/free-solid-svg-icons";
 
 // ─── Exported types ───────────────────────────────────────────────────────────
 
@@ -71,6 +74,13 @@ export type LayersLegendPanelProps = {
    * no eye button renders (read-only legend, preserves any caller that wants that).
    */
   onToggleVisible?: (layerId: number, nextVisible: boolean) => void;
+  /**
+   * Phase 160 (ZOOM-V24-01): when provided, each layer row ends with a "Zoom to layer"
+   * button (faExpand). The panel stays presentational: the caller asks the server for
+   * the layer's extent and fits the map. Disabled while a dv layer is not materialized
+   * (nothing to measure). Omitted by the standalone Legend widget (no map to move).
+   */
+  onZoomToLayer?: (layerId: number) => void;
 };
 
 // ─── Internal helpers ─────────────────────────────────────────────────────────
@@ -180,6 +190,7 @@ export function LayersLegendPanel({
   onToggleCollapse,
   showChevron = true,
   onToggleVisible,
+  onZoomToLayer,
 }: LayersLegendPanelProps): JSX.Element {
   const bodyId = useId();
   const rootClass = `layers-legend-panel layers-legend-panel--${corner}`;
@@ -363,6 +374,25 @@ export function LayersLegendPanel({
                       >
                         {filterSummary.appliedCount} of {filterSummary.totalCount} filters
                       </span>
+                    )}
+                    {/* Phase 160 (ZOOM-V24-01): zoom to this layer's data. LAST in the row so the
+                        eye stays the first .layers-legend-panel-eye; works for hidden layers too. */}
+                    {onZoomToLayer && (
+                      <button
+                        type="button"
+                        className="layers-legend-panel-eye"
+                        aria-label="Zoom to layer"
+                        title={stale ? "Layer cannot be displayed — see status badge" : "Zoom to layer"}
+                        disabled={stale}
+                        onClick={(e) => {
+                          // Don't bubble to the header's collapse handler.
+                          e.stopPropagation();
+                          if (stale) return;
+                          onZoomToLayer(layer.id);
+                        }}
+                      >
+                        <FontAwesomeIcon icon={faExpand} />
+                      </button>
                     )}
                   </div>
 

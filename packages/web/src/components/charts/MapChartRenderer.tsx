@@ -58,6 +58,7 @@ import "ol/ol.css";
 import type { WidgetDto, TableDto } from "../../api/client";
 import { UNAUTHORIZED_EVENT, API_BASE } from "../../api/client";
 import { infoQuery, type InfoSpatialMode } from "../../api/client";
+import { layerExtent } from "../../api/client";
 import { wrapLongitude } from "../../lib/geoWrap";
 import {
   basemapDefFor,
@@ -77,7 +78,8 @@ import { useDashboardContextOptional } from "../DashboardContext";
 import { useDynamicViewStore } from "../../store/dynamicViewStore";
 import { isViewExpired } from "../../lib/viewExpiry";
 import { resolveLayerViewName } from "../../lib/resolveLayerViewName";
-import { toOlZoomBounds, isLayerActiveAtZoom } from "../../lib/zoomRangeBounds";
+import { toOlZoomBounds, isLayerActiveAtZoom, type ZoomRangeConfig } from "../../lib/zoomRangeBounds";
+import { buildLayerExtentRequest, fitViewToBounds, ZOOM_TO_LAYER_MAX_ZOOM } from "../../lib/zoomToLayer";
 import { useToastStore } from "../../store/toast";
 import { buildWmsParams, type MapWidgetConfig, coalesceTrackConfig } from "../../lib/wmsUrlBuilder";
 import { isLayerEffectivelyVisible } from "../../lib/layerVisibility";
@@ -938,6 +940,9 @@ export default function MapChartRenderer({ widget, tables = [] }: Props) {
   const popupContainerRef = useRef<HTMLDivElement>(null);
   const overlayRef = useRef<Overlay | null>(null);
   const infoQueryAbortRef = useRef<AbortController | null>(null);
+  // Phase 160 (ZOOM-V24-01): one in-flight "Zoom to layer" extent request per map; a newer
+  // click aborts the older one so a stale box never fits over a newer one.
+  const zoomAbortRef = useRef<AbortController | null>(null);
 
   // Debounce timestamp for tile-error toast (2s burst window).
   const lastToastAtRef = useRef<number>(0);
@@ -1177,6 +1182,9 @@ export default function MapChartRenderer({ widget, tables = [] }: Props) {
       // Phase 21: abort any in-flight info request; clear ref.
       infoQueryAbortRef.current?.abort();
       infoQueryAbortRef.current = null;
+      // Phase 160: abort any in-flight zoom-to-layer extent request.
+      zoomAbortRef.current?.abort();
+      zoomAbortRef.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -1747,6 +1755,49 @@ export default function MapChartRenderer({ widget, tables = [] }: Props) {
   const onRetryTiles = useCallback(() => {
     imageSourcesRef.current.forEach((source) => source.refresh());
   }, []);
+
+  // ── Phase 160 (ZOOM-V24-01/02/03/05): "Zoom to layer" from the in-map Layers panel ──
+  // Asks the server for the exact extent of the rows the layer currently shows (same FROM
+  // view + spatial columns as its tiles) and fits the view to it. This is an ordinary
+  // user-initiated move: Effect 9a publishes its moveend to viewport sync (isSyncDrivenRef is
+  // deliberately NOT set), Effect 9c updates the current-view readout, and config.defaultView
+  // is never written. It only runs on a click, never at mount (H3 / Test G).
+  const handleZoomToLayer = useCallback(async (layerId: number) => {
+    const layer = effectiveLayers.find((l) => l.id === layerId);
+    if (!layer) return;
+    const showToast = useToastStore.getState().showToast;
+    const req = buildLayerExtentRequest(layer);
+    if (!req) {
+      showToast("Couldn't zoom to this layer.", "error");
+      return;
+    }
+    zoomAbortRef.current?.abort();
+    const ac = new AbortController();
+    zoomAbortRef.current = ac;
+    let res;
+    try {
+      res = await layerExtent(req, ac.signal);
+    } catch (err) {
+      if (ac.signal.aborted || (err as { name?: string })?.name === "AbortError") return;
+      if (!mountedRef.current) return;
+      showToast("Couldn't zoom to this layer.", "error");
+      return;
+    } finally {
+      if (zoomAbortRef.current === ac) zoomAbortRef.current = null;
+    }
+    if (!mountedRef.current || ac.signal.aborted) return;
+    if (!res.bounds) {
+      showToast("No data to zoom to", "info");
+      return;
+    }
+    const map = mapRef.current;
+    if (!map) return;
+    // Cap at street level, and at the layer's own max zoom so the fit never hides the layer.
+    const cfgMax = toOlZoomBounds((layer.config ?? {}) as ZoomRangeConfig).maxZoom;
+    fitViewToBounds(map.getView(), map.getSize(), res.bounds, {
+      maxZoom: Math.min(ZOOM_TO_LAYER_MAX_ZOOM, cfgMax),
+    });
+  }, [effectiveLayers]);
 
   // ── Phase 21 (POPUP-V14-05): dismiss handler — close X, ESC, click-outside, new-click ──
   // Plan 23-03 Task 1: dropdown-switch + Load-more fetch handlers moved INTO <InfoSelectionView />.
@@ -2622,6 +2673,7 @@ export default function MapChartRenderer({ widget, tables = [] }: Props) {
           collapsed={legendCollapsed}
           onToggleCollapse={() => setLegendCollapsed((c) => !c)}
           onToggleVisible={toggleLayerVisible}
+          onZoomToLayer={handleZoomToLayer}
         />
       )}
 
