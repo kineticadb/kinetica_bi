@@ -160,10 +160,13 @@ describe("useSpatialFilterStore — Phase 27 (STORE-V15-01..03)", () => {
 
   // ---------- structural ----------
 
-  it("K1: state keys are exactly { shapes, spatialFilterVersion, shapeCounter, addShape, removeShape, clearAll, reset }", () => {
+  it("K1: state keys are exactly { shapes, spatialFilterVersion, shapeCounter, addShape, removeShape, updateShape, clearAll, reset }", () => {
     const keys = Object.keys(useSpatialFilterStore.getState()).sort();
     expect(keys).toEqual(
-      ["addShape", "clearAll", "removeShape", "reset", "shapeCounter", "shapes", "spatialFilterVersion"].sort(),
+      [
+        "addShape", "clearAll", "removeShape", "reset", "shapeCounter", "shapes", "spatialFilterVersion",
+        "updateShape", // Phase 161
+      ].sort(),
     );
   });
 
