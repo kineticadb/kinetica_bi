@@ -507,6 +507,8 @@ vi.mock("../../lib/mapInfoConfig", () => ({
   getShowLoadingIndicator: (cfg: any) => cfg?.showLoadingIndicator ?? true,
   // Phase 104 (MAPSYNC-V119-01/06): opt-in sync — default false (legacy byte-identical)
   getSyncViewportEnabled: (cfg: any) => cfg?.syncViewport ?? false,
+  // Phase 160 (ZOOM-V24-04): opt-in auto-zoom — default false (legacy byte-identical)
+  getAutoZoomToFilteredData: (cfg: any) => cfg?.autoZoomToFilteredData ?? false,
   // Phase 112 (MAPVIEW-V121-02/-03): mirrors the real getDefaultView — a plain passthrough,
   // undefined is the correct "no default" result (substituted by resolveInitialView).
   getDefaultView: (cfg: any) => cfg?.defaultView,
@@ -7598,6 +7600,146 @@ describe("ZTL zoom to layer (Phase 160)", () => {
     const [dashId, snap] = _syncStoreState.publish.mock.calls[0];
     expect(dashId).toBe(DASHBOARD_ID);
     expect(snap.originWidgetId).toBe(widget.id);
+    expect((widget.config as { defaultView?: unknown }).defaultView).toEqual(savedDefault);
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/*  Phase 160 (ZOOM-V24-04/05) auto-zoom to the filtered data          */
+/* ------------------------------------------------------------------ */
+
+describe("AZ auto-zoom wiring (Phase 160)", () => {
+  const DASHBOARD_ID = 42;
+  const NYC_BOUNDS = { minLon: -74.1, maxLon: -73.7, minLat: 40.5, maxLat: 40.9 };
+  const NYC_EXTENT = [...lonLatToMercatorForZtl(-74.1, 40.5), ...lonLatToMercatorForZtl(-73.7, 40.9)];
+
+  const settledEntry = (viewName: string, mv = 3) => ({
+    viewName,
+    materializing: false,
+    materializeVersion: mv,
+    expiresAt: Date.now() + 600_000,
+    refCount: 1,
+    dashboardId: DASHBOARD_ID,
+    sourceType: "table",
+    sourceId: 10,
+  });
+
+  beforeEach(() => {
+    _filterState.filters = {};
+    _filterState.filterVersion = 0;
+    _layersState.layers = [];
+    _filterViewState.views = {};
+    _comboVizToHash = {};
+    _comboRegistry = {};
+    _dynamicViewState.views = {};
+    _dynamicViewState.dynamicViewVersion = 0;
+    lastMapInstance = null;
+    lastMockView = null;
+    lastDrawInstance = null;
+    drawEventHandlers.clear();
+    capturedMoveendHandlers = [];
+    _currentViewState.views = {};
+    _syncStoreState.viewports = {};
+    allImageLayerInstances.length = 0;
+    allImageWmsInstances.length = 0;
+    tileLoadListeners = {};
+    vi.clearAllMocks();
+    _layerExtentMock.mockReset();
+    _layerExtentMock.mockImplementation(() => Promise.resolve({ bounds: NYC_BOUNDS, count: 5 }));
+    _infoQueryMock.mockReset();
+    _infoQueryMock.mockResolvedValue({ rows: [], columns: [], hasMore: false, page: 0 });
+    vi.stubGlobal("ResizeObserver", MockResizeObserver);
+    useSpatialFilterStore.getState().clearAll();
+  });
+
+  const tree = (widget: WidgetDto) => (
+    <DashboardContextProvider dashboardId={DASHBOARD_ID} widgets={[]} dynamicViews={[]} retryDynamicView={() => {}}>
+      <MapChartRenderer widget={widget} tables={defaultTables} />
+    </DashboardContextProvider>
+  );
+
+  const renderMap = async (configOverride: Record<string, unknown> = {}) => {
+    _layersState.layers = [makeLayer({ id: 1, table_id: 10 })];
+    const widget = makeWidget(configOverride);
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    let r: any;
+    await act(async () => {
+      r = render(tree(widget));
+    });
+    return { widget, rerender: r.rerender as (ui: React.ReactElement) => void };
+  };
+
+  /** A column filter on table 10 lands and its combination view settles, then the map re-renders. */
+  const applyFilterAndSettle = async (widget: WidgetDto, rerender: (ui: React.ReactElement) => void) => {
+    _filterState.filters = { 10: [{ column: "vendor", value: "A", dataType: "string", addedAt: 1 }] };
+    _filterState.filterVersion += 1;
+    _comboVizToHash["l:1"] = "h_az";
+    _comboRegistry.h_az = settledEntry("v_az");
+    await act(async () => {
+      rerender(tree(widget));
+    });
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+  };
+
+  it("AZ-MAP-1: setting on -> a settled filter change asks for the filtered extent and fits once (cap 16)", async () => {
+    const { widget, rerender } = await renderMap({ autoZoomToFilteredData: true });
+    expect(lastMockView.fit).not.toHaveBeenCalled();
+    await applyFilterAndSettle(widget, rerender);
+
+    expect(_layerExtentMock).toHaveBeenCalledTimes(1);
+    expect(_layerExtentMock.mock.calls[0][0].viewName).toBe("v_az");
+    expect(lastMockView.fit).toHaveBeenCalledTimes(1);
+    const [extent, opts] = lastMockView.fit.mock.calls[0];
+    expect(extent).toEqual(NYC_EXTENT);
+    expect(opts.maxZoom).toBe(16);
+  });
+
+  it("AZ-MAP-2: setting absent -> the same filter change never asks for an extent nor moves the map", async () => {
+    const { widget, rerender } = await renderMap();
+    await applyFilterAndSettle(widget, rerender);
+    expect(_layerExtentMock).not.toHaveBeenCalled();
+    expect(lastMockView.fit).not.toHaveBeenCalled();
+  });
+
+  it("AZ-MAP-3: shapes committed on this map (drawend and radius click) carry drawnOnWidgetId = this widget", async () => {
+    const { widget } = await renderMap({ autoZoomToFilteredData: true });
+    await act(async () => { fireEvent.click(screen.getByLabelText("Draw bounding box")); });
+    const { mockFeature } = makeMockDrawnFeature({ extentWidth: 5000, extentHeight: 5000 });
+    await act(async () => { fireDrawEnd(mockFeature); });
+    let shapes = useSpatialFilterStore.getState().shapes;
+    expect(shapes).toHaveLength(1);
+    expect(shapes[0].drawnOnWidgetId).toBe(widget.id);
+
+    // Radius click path: open the popup, OK, click the map.
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Radius from point" })); });
+    const d = screen.getByRole("dialog", { name: "Radius filter" });
+    await act(async () => { fireEvent.click(within(d).getByRole("button", { name: "OK" })); });
+    for (const h of [...(lastMapInstance?._singleclickHandlers ?? [])]) {
+      await act(async () => { await h({ coordinate: [-8238310, 4970072], pixel: [10, 10] }); });
+    }
+    shapes = useSpatialFilterStore.getState().shapes;
+    expect(shapes).toHaveLength(2);
+    expect(shapes[1].type).toBe("radius");
+    expect(shapes[1].drawnOnWidgetId).toBe(widget.id);
+  });
+
+  it("AZ-MAP-4: auto-zoom on does not move the map at mount (saved defaultView, view already filtered)", async () => {
+    const savedDefault = { center: [-8237642.318, 4970241.327] as [number, number], zoom: 12.437 };
+    _filterState.filters = { 10: [{ column: "vendor", value: "A", dataType: "string", addedAt: 1 }] };
+    _filterState.filterVersion = 4;
+    _comboVizToHash["l:1"] = "h_az";
+    _comboRegistry.h_az = settledEntry("v_az");
+    const { widget } = await renderMap({ autoZoomToFilteredData: true, syncViewport: true, defaultView: savedDefault });
+    await act(async () => { await Promise.resolve(); });
+    expect(_layerExtentMock).not.toHaveBeenCalled();
+    expect(lastMockView.fit).not.toHaveBeenCalled();
+    expect(lastMockView.animate).not.toHaveBeenCalled();
+    expect(lastMockView.setCenter).not.toHaveBeenCalled();
+    expect(lastMockView.setZoom).not.toHaveBeenCalled();
+    expect(_syncStoreState.publish).not.toHaveBeenCalled();
     expect((widget.config as { defaultView?: unknown }).defaultView).toEqual(savedDefault);
   });
 });
