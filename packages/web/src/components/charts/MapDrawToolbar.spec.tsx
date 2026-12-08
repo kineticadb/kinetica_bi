@@ -126,32 +126,31 @@ describe("MapDrawToolbar (DRAW-V15-01)", () => {
 
   it("T13: with NO eligible targets → bbox/lasso/circle title=action-oriented warning", () => {
     renderToolbar({ eligibleTargetTableNames: [] });
-    const expected =
-      "No tables configured — add targets in widget config to filter on draw.";
-    expect(screen.getByLabelText("Draw bounding box").getAttribute("title")).toBe(expected);
-    expect(screen.getByLabelText("Draw lasso").getAttribute("title")).toBe(expected);
-    expect(screen.getByLabelText("Draw circle").getAttribute("title")).toBe(expected);
+    const tail = " filter: no tables configured; add targets in widget config.";
+    expect(screen.getByLabelText("Draw bounding box").getAttribute("title")).toBe(`Bounding box${tail}`);
+    expect(screen.getByLabelText("Draw lasso").getAttribute("title")).toBe(`Lasso${tail}`);
+    expect(screen.getByLabelText("Draw circle").getAttribute("title")).toBe(`Circle${tail}`);
   });
 
   it("T14: with eligible targets → title lists table names joined by comma+space", () => {
     renderToolbar({ eligibleTargetTableNames: ["demo.nyctaxi", "demo.zones"] });
-    const expected = "Filters: demo.nyctaxi, demo.zones";
-    expect(screen.getByLabelText("Draw bounding box").getAttribute("title")).toBe(expected);
-    expect(screen.getByLabelText("Draw lasso").getAttribute("title")).toBe(expected);
-    expect(screen.getByLabelText("Draw circle").getAttribute("title")).toBe(expected);
+    const tables = "demo.nyctaxi, demo.zones";
+    expect(screen.getByLabelText("Draw bounding box").getAttribute("title")).toBe(`Bounding box filter on ${tables}`);
+    expect(screen.getByLabelText("Draw lasso").getAttribute("title")).toBe(`Lasso filter on ${tables}`);
+    expect(screen.getByLabelText("Draw circle").getAttribute("title")).toBe(`Circle filter on ${tables}`);
   });
 
   it("T15: single target → title shows single name", () => {
     renderToolbar({ eligibleTargetTableNames: ["demo.nyctaxi"] });
     expect(screen.getByLabelText("Draw bounding box").getAttribute("title")).toBe(
-      "Filters: demo.nyctaxi",
+      "Bounding box filter on demo.nyctaxi",
     );
   });
 
-  it("T16: Pan / Info / Trash buttons have NO title attribute (mode-only buttons)", () => {
+  it("T16: Pan / Info carry mode-only titles (no tables); Trash has no title", () => {
     renderToolbar({ shapesCount: 1, eligibleTargetTableNames: ["demo.nyctaxi"] });
-    expect(screen.getByLabelText("Pan").hasAttribute("title")).toBe(false);
-    expect(screen.getByLabelText("Info").hasAttribute("title")).toBe(false);
+    expect(screen.getByLabelText("Pan").getAttribute("title")).toBe("Pan");
+    expect(screen.getByLabelText("Info").getAttribute("title")).toBe("Info: click a point to see its details");
     expect(screen.getByLabelText("Clear all shapes").hasAttribute("title")).toBe(false);
   });
 
@@ -177,9 +176,9 @@ describe("MapDrawToolbar (DRAW-V15-01)", () => {
 
   it("T20: disabled draw buttons keep their title-attribute tooltip", () => {
     renderToolbar({ eligibleTargetTableNames: [] });
-    const expected =
-      "No tables configured — add targets in widget config to filter on draw.";
-    expect(screen.getByLabelText("Draw bounding box").getAttribute("title")).toBe(expected);
+    expect(screen.getByLabelText("Draw bounding box").getAttribute("title")).toBe(
+      "Bounding box filter: no tables configured; add targets in widget config.",
+    );
   });
 
   it("T21: clicking a disabled draw button does NOT fire onModeChange", () => {
@@ -206,21 +205,20 @@ describe("MapDrawToolbar (DRAW-V15-01)", () => {
     ]);
   });
 
-  it("RAD-TB-2: no eligible targets -> Radius disabled with the same tooltip as Draw circle", () => {
+  it("RAD-TB-2: no eligible targets -> Radius disabled with its own no-tables tooltip", () => {
     renderToolbar({ eligibleTargetTableNames: [] });
     const radius = screen.getByLabelText("Radius from point") as HTMLButtonElement;
     expect(radius.disabled).toBe(true);
     expect(radius.getAttribute("title")).toBe(
-      "No tables configured — add targets in widget config to filter on draw.",
+      "Radius filter: no tables configured; add targets in widget config.",
     );
-    expect(radius.getAttribute("title")).toBe(screen.getByLabelText("Draw circle").getAttribute("title"));
   });
 
   it("RAD-TB-3: eligible targets -> enabled, Filters tooltip, click arms radius; active re-click is a no-op", () => {
     const { onModeChange, unmount } = renderToolbar({ eligibleTargetTableNames: ["demo.nyctaxi"] });
     const radius = screen.getByLabelText("Radius from point") as HTMLButtonElement;
     expect(radius.disabled).toBe(false);
-    expect(radius.getAttribute("title")).toBe("Filters: demo.nyctaxi");
+    expect(radius.getAttribute("title")).toBe("Radius filter on demo.nyctaxi");
     fireEvent.click(radius);
     expect(onModeChange).toHaveBeenCalledTimes(1);
     expect(onModeChange).toHaveBeenCalledWith("radius");
@@ -232,5 +230,31 @@ describe("MapDrawToolbar (DRAW-V15-01)", () => {
     expect(btn.getAttribute("aria-pressed")).toBe("true");
     fireEvent.click(btn);
     expect(active.onModeChange).not.toHaveBeenCalled();
+  });
+  // Phase 158-06 (operator review): hover text names the tool and its tables; new radius icon.
+  it("R6: every toolbar button names its tool and tables on hover", () => {
+    const { container, unmount } = renderToolbar({ eligibleTargetTableNames: ["demo.nyctaxi"] });
+    const titles = screen
+      .getAllByRole("button")
+      .map((b) => [b.getAttribute("aria-label"), b.getAttribute("title")]);
+    expect(titles).toEqual([
+      ["Pan", "Pan"],
+      ["Info", "Info: click a point to see its details"],
+      ["Draw bounding box", "Bounding box filter on demo.nyctaxi"],
+      ["Draw lasso", "Lasso filter on demo.nyctaxi"],
+      ["Draw circle", "Circle filter on demo.nyctaxi"],
+      ["Radius from point", "Radius filter on demo.nyctaxi"],
+    ]);
+    // Radius icon is location-crosshairs (crosshair + ring), not the old bullseye.
+    const radiusSvg = screen.getByLabelText("Radius from point").querySelector("svg");
+    expect(radiusSvg?.getAttribute("data-icon")).toBe("location-crosshairs");
+    expect(container.querySelector("svg[data-icon='bullseye']")).toBeNull();
+    unmount();
+
+    renderToolbar({ eligibleTargetTableNames: [] });
+    expect(screen.getByLabelText("Radius from point").getAttribute("title")).toBe(
+      "Radius filter: no tables configured; add targets in widget config.",
+    );
+    expect(screen.getByLabelText("Pan").getAttribute("title")).toBe("Pan");
   });
 });
