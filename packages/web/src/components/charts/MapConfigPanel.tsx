@@ -31,6 +31,7 @@ import {
   getShowFullscreenButton,
   getShowLoadingIndicator,
   getSyncViewportEnabled,
+  getAutoZoomToFilteredData,
   getDefaultView,
 } from "../../lib/mapInfoConfig";
 import type { MapWidgetConfig } from "../../lib/wmsUrlBuilder";
@@ -148,6 +149,8 @@ export default function MapConfigPanel({ config, onChange, tables, widgetId }: C
   const showLoadingIndicator = getShowLoadingIndicator({ showLoadingIndicator: widgetCfg.showLoadingIndicator });
   // Phase 104 (MAPSYNC-V119-01): viewport sync toggle — default FALSE via getter (opt-in)
   const syncViewport = getSyncViewportEnabled({ syncViewport: widgetCfg.syncViewport });
+  // Phase 160 (ZOOM-V24-04): auto-zoom to the filtered data — default FALSE via getter (opt-in)
+  const autoZoom = getAutoZoomToFilteredData({ autoZoomToFilteredData: widgetCfg.autoZoomToFilteredData });
 
   // ─── Phase 111 (MAPVIEW-V121-01/04) — DEFAULT VIEW ──────────────────────
   // The config modal's .modal-overlay (position: fixed; inset: 0) completely hides the map,
@@ -559,6 +562,24 @@ export default function MapConfigPanel({ config, onChange, tables, widgetId }: C
         <div className="config-hint">
           When enabled, panning or zooming this map moves all other sync-enabled maps on the same
           dashboard. Disabled by default.
+        </div>
+      </div>
+
+      {/* ─── ZOOM TO DATA (Phase 160 ZOOM-V24-04) ────────────────────── */}
+      <div className="config-group">
+        <div className="config-group-label">ZOOM TO DATA</div>
+        <label className="config-toggle">
+          <input
+            type="checkbox"
+            aria-label="Zoom to the filtered data when filters change"
+            checked={autoZoom}
+            onChange={(e) => onChange({ ...config, autoZoomToFilteredData: e.target.checked })}
+          />
+          Zoom to the filtered data when filters change
+        </label>
+        <div className="config-hint">
+          When on, a filter change zooms this map to the filtered data of the layers it changed.
+          Shapes drawn on this map and Clear all don't move it. Off by default.
         </div>
       </div>
 

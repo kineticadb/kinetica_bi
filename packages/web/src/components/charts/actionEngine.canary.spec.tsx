@@ -264,6 +264,8 @@ vi.mock("../../lib/mapInfoConfig", () => ({
   getShowLoadingIndicator: () => false,
   // Phase 104 (MAPSYNC-V119-06): opt-in sync — default false (legacy byte-identical)
   getSyncViewportEnabled: () => false,
+  // Phase 160 (ZOOM-V24-04): opt-in auto-zoom — off, so these specs are unaffected.
+  getAutoZoomToFilteredData: () => false,
   // Phase 112 (MAPVIEW-V121-02/-03): mirrors the real getDefaultView passthrough.
   getDefaultView: () => undefined,
   DEFAULT_INFO_ENABLED: false,

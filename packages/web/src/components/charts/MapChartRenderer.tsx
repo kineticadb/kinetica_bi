@@ -80,6 +80,7 @@ import { isViewExpired } from "../../lib/viewExpiry";
 import { resolveLayerViewName } from "../../lib/resolveLayerViewName";
 import { toOlZoomBounds, isLayerActiveAtZoom, type ZoomRangeConfig } from "../../lib/zoomRangeBounds";
 import { buildLayerExtentRequest, fitViewToBounds, ZOOM_TO_LAYER_MAX_ZOOM } from "../../lib/zoomToLayer";
+import { useAutoZoomOnFilterChange } from "../../hooks/useAutoZoomOnFilterChange";
 import { useToastStore } from "../../store/toast";
 import { buildWmsParams, type MapWidgetConfig, coalesceTrackConfig } from "../../lib/wmsUrlBuilder";
 import { isLayerEffectivelyVisible } from "../../lib/layerVisibility";
@@ -103,6 +104,7 @@ import {
   getShowFullscreenButton,
   getShowLoadingIndicator,
   getSyncViewportEnabled,
+  getAutoZoomToFilteredData,
 } from "../../lib/mapInfoConfig";
 import { useMapViewportSyncStore } from "../../store/mapViewportSyncStore";
 import { useMapCurrentViewStore } from "../../store/mapCurrentViewStore";
@@ -452,6 +454,8 @@ export default function MapChartRenderer({ widget, tables = [] }: Props) {
   // Phase 104 (MAPSYNC-V119-01/02/03/06): viewport sync opt-in flag.
   // syncEnabled is false by default (opt-in); legacy maps are byte-identical to today (MAPSYNC-V119-06).
   const syncEnabled = getSyncViewportEnabled(widgetConfig as Partial<MapWidgetConfig>);
+  // Phase 160 (ZOOM-V24-04): opt-in "Zoom to the filtered data when filters change" (default off).
+  const autoZoomEnabled = getAutoZoomToFilteredData(widgetConfig as Partial<MapWidgetConfig>);
 
   // Phase 112 (MAPVIEW-V121-02/-03): the view this map OPENS at — the designer's saved
   // config.defaultView when it is present and usable, else the world view [0,0]/zoom 2
@@ -829,6 +833,22 @@ export default function MapChartRenderer({ widget, tables = [] }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   // PITFALL M-01 lock: mapRef guard prevents StrictMode double-construction.
   const mapRef = useRef<OlMap | null>(null);
+
+  // Phase 160 (ZOOM-V24-04/05): auto-zoom to the filtered data. An ordinary fit (moveend publishes
+  // to viewport sync like a user pan; config.defaultView untouched) and never at mount: the hook's
+  // first settle is only a baseline. Re-runs when a visible layer's combo / dv view moves.
+  useAutoZoomOnFilterChange({
+    enabled: autoZoomEnabled,
+    widgetId: widget.id,
+    layers: includedLayers,
+    viewsKey: `${comboViewsKey}||${dvComboViewsKey}||${dynamicViewsKey}`,
+    zoomTo: (b) => {
+      const map = mapRef.current;
+      if (!map) return;
+      fitViewToBounds(map.getView(), map.getSize(), b);
+    },
+  });
+
   const basemapLayerRef = useRef<TileLayer<OSM | XYZ> | null>(null);
 
   // Phase 12: keyed by DashboardLayer.id; preserves layer instances across re-renders
@@ -2267,6 +2287,8 @@ export default function MapChartRenderer({ widget, tables = [] }: Props) {
         type: drawMode as "bbox" | "lasso" | "circle",
         wkt,
         measurement,
+        // Phase 160 (ZOOM-V24-04): who drew it — auto-zoom never moves the drawing map.
+        drawnOnWidgetId: widget.id,
       });
 
       // (7) Auto-restore previous mode (DRAW-V15-02).
@@ -2317,7 +2339,11 @@ export default function MapChartRenderer({ widget, tables = [] }: Props) {
       const [lon, lat] = transform(event.coordinate, "EPSG:3857", "EPSG:4326") as [number, number];
       useSpatialFilterStore
         .getState()
-        .addShape(buildRadiusShape({ lon, lat, radiusM: armed.radiusM, unit: armed.unit }));
+        .addShape({
+          ...buildRadiusShape({ lon, lat, radiusM: armed.radiusM, unit: armed.unit }),
+          // Phase 160 (ZOOM-V24-04): who drew it — auto-zoom never moves the drawing map.
+          drawnOnWidgetId: widget.id,
+        });
     };
     const escHandler = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
