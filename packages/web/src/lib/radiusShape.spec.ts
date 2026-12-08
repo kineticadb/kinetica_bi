@@ -8,7 +8,7 @@ import {
   buildRadiusShape,
   normalizeLon,
   shapeChipText,
-  readRadiusShapeColors,
+  readShapeColors,
 } from "./radiusShape";
 
 const R = 6371008.8;
@@ -104,20 +104,38 @@ describe("radiusShape — Phase 158", () => {
     expect(shapeChipText({ label: "Bbox 1", measurement: "5 km × 3 km" })).toBe("Bbox 1 (5 km × 3 km)");
   });
 
-  it("RAD-LIB-8: readRadiusShapeColors uses --accent for stroke and 12% accent for fill, with a fallback", () => {
+  // Phase 158-06 (operator review): ONE palette for every drawn shape, from --accent-2.
+  it("R6-COLORS: readShapeColors reads --accent-2 (stroke, 10% / 25% fill) and a --bg edge", () => {
     const el = document.createElement("div");
-    el.style.setProperty("--accent", "#123456");
-    const c = readRadiusShapeColors(el);
+    el.style.setProperty("--accent-2", "#123456");
+    el.style.setProperty("--accent", "#abcdef");
+    el.style.setProperty("--bg", "#0a0a12");
+    const c = readShapeColors(el);
     expect(colord(c.stroke).toHex()).toBe("#123456");
-    expect(colord(c.fill).alpha()).toBeCloseTo(0.12, 2);
+    expect(colord(c.fill).alpha()).toBeCloseTo(0.1, 2);
     expect(colord(c.fill).alpha(1).toHex()).toBe("#123456");
+    expect(colord(c.fillSelected).alpha()).toBeCloseTo(0.25, 2);
+    expect(colord(c.fillSelected).alpha(1).toHex()).toBe("#123456");
+    expect(colord(c.edge).toHex()).toBe("#0a0a12");
+
+    // Light theme bg -> light edge.
+    el.style.setProperty("--bg", "#eceaf3");
+    expect(colord(readShapeColors(el).edge).toHex()).toBe("#eceaf3");
+  });
+
+  it("R6-COLORS-FALLBACK: empty --accent-2 falls back to --accent, then to the AI accent", () => {
+    const el = document.createElement("div");
+    el.style.setProperty("--accent-2", "");
+    el.style.setProperty("--accent", "#654321");
+    expect(colord(readShapeColors(el).stroke).toHex()).toBe("#654321");
 
     const bare = document.createElement("div");
-    let fb: { stroke: string; fill: string } | undefined;
+    let fb: ReturnType<typeof readShapeColors> | undefined;
     expect(() => {
-      fb = readRadiusShapeColors(bare);
+      fb = readShapeColors(bare);
     }).not.toThrow();
     expect(colord(fb!.stroke).toHex()).toBe("#7f40ed");
-    expect(colord(fb!.fill).alpha()).toBeCloseTo(0.12, 2);
+    expect(colord(fb!.fill).alpha()).toBeCloseTo(0.1, 2);
+    expect(colord(fb!.edge).isValid()).toBe(true);
   });
 });

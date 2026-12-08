@@ -755,7 +755,7 @@ import { useThemeStore } from "../../store/theme";
 import { useAiSessionStore } from "../../store/aiSessionStore";
 import { DashboardContextProvider } from "../DashboardContext";
 import { useRadiusPrefStore } from "../../store/radiusPrefStore";
-import { readRadiusShapeColors } from "../../lib/radiusShape";
+import { readShapeColors } from "../../lib/radiusShape";
 
 /* ------------------------------------------------------------------ */
 /*  Helpers                                                            */
@@ -3585,47 +3585,65 @@ describe("Phase 29 VectorLayer + Effect 7 shape sync (SHAPE-V15-01..03)", () => 
     expect(lastMapInstance.removeOverlay).toHaveBeenCalled();
   });
 
-  // ── V11: style function selects per-type color for bbox ─────────────────
-  it("V11 (style bbox): style function with shapeType=bbox returns Stroke color #2563eb, width 2", async () => {
-    _layersState.layers = [];
-    await act(async () => {
-      render(<MapChartRenderer widget={makeWidget()} tables={defaultTables} />);
-    });
-    expect(lastVectorLayerInstance).not.toBeNull();
-    const styleFn = lastVectorLayerInstance._styleFn;
-    expect(styleFn).toBeDefined();
-    // Create a mock feature with shapeType=bbox (getId returns undefined → unselected)
-    const mockFeat = { get: (k: string) => k === "shapeType" ? "bbox" : undefined, getId: () => undefined };
-    const style = styleFn(mockFeat);
-    expect(style).not.toBeNull();
-    expect(style.getStroke().getColor()).toBe("#2563eb");
-    expect(style.getStroke().getWidth()).toBe(2);
+  // ── V11 (158-06): one palette for every drawn shape type ─────────────────
+  it("V11 (R6 one palette): bbox, lasso, circle and radius all use readShapeColors (accent-2 stroke 3px, bg edge 5px, 10% fill)", async () => {
+    const root = document.documentElement;
+    root.style.setProperty("--accent-2", "#123456");
+    root.style.setProperty("--bg", "#0a0a12");
+    try {
+      _layersState.layers = [];
+      await act(async () => {
+        render(<MapChartRenderer widget={makeWidget()} tables={defaultTables} />);
+      });
+      const styleFn = lastVectorLayerInstance._styleFn;
+      const colors = readShapeColors();
+      expect(colors.stroke).toBe("rgb(18, 52, 86)");
+      for (const t of ["bbox", "lasso", "circle", "radius"]) {
+        const result = styleFn({ get: (k: string) => (k === "shapeType" ? t : undefined), getId: () => undefined });
+        expect(Array.isArray(result)).toBe(true);
+        const [edge, main] = result;
+        expect(edge.getStroke().getColor()).toBe(colors.edge);
+        expect(edge.getStroke().getWidth()).toBe(5);
+        expect(edge.getFill().getColor()).toBe(colors.fill);
+        expect(main.getStroke().getColor()).toBe(colors.stroke);
+        expect(main.getStroke().getWidth()).toBe(3);
+      }
+    } finally {
+      root.style.removeProperty("--accent-2");
+      root.style.removeProperty("--bg");
+    }
   });
 
-  // ── V12: style function for lasso ───────────────────────────────────────
-  it("V12 (style lasso): style function with shapeType=lasso returns Stroke color #16a34a, width 2", async () => {
-    _layersState.layers = [];
-    await act(async () => {
-      render(<MapChartRenderer widget={makeWidget()} tables={defaultTables} />);
-    });
-    const styleFn = lastVectorLayerInstance._styleFn;
-    const mockFeat = { get: (k: string) => k === "shapeType" ? "lasso" : undefined, getId: () => undefined };
-    const style = styleFn(mockFeat);
-    expect(style.getStroke().getColor()).toBe("#16a34a");
-    expect(style.getStroke().getWidth()).toBe(2);
+  // ── V12 (158-06): the fixed blue/green/orange palette is gone ─────────────
+  it("V12 (R6 no fixed palette): MapChartRenderer.tsx has no SHAPE_COLORS and no blue/green/orange literals", async () => {
+    const fs = await import("fs");
+    const path = await import("path");
+    const src = fs.readFileSync(path.resolve(__dirname, "MapChartRenderer.tsx"), "utf-8");
+    expect(src).not.toMatch(/#2563eb|#16a34a|#ea580c/i);
+    expect(src).not.toMatch(/SHAPE_COLORS/);
+    expect(src).not.toMatch(/255,\s*255,\s*255,\s*0\.6/);
   });
 
-  // ── V13: style function for circle ──────────────────────────────────────
-  it("V13 (style circle): style function with shapeType=circle returns Stroke color #ea580c, width 2", async () => {
+  // ── V13 (158-06): a theme toggle re-styles the drawn shapes ───────────────
+  it("V13 (R6 theme re-style): changing data-theme on <html> calls vectorLayer.changed()", async () => {
     _layersState.layers = [];
     await act(async () => {
       render(<MapChartRenderer widget={makeWidget()} tables={defaultTables} />);
     });
-    const styleFn = lastVectorLayerInstance._styleFn;
-    const mockFeat = { get: (k: string) => k === "shapeType" ? "circle" : undefined, getId: () => undefined };
-    const style = styleFn(mockFeat);
-    expect(style.getStroke().getColor()).toBe("#ea580c");
-    expect(style.getStroke().getWidth()).toBe(2);
+    const layer = lastVectorLayerInstance;
+    layer.changed.mockClear();
+    const root = document.documentElement;
+    const before = root.getAttribute("data-theme");
+    try {
+      await act(async () => {
+        root.setAttribute("data-theme", before === "light" ? "dark" : "light");
+        await Promise.resolve();
+      });
+      expect(layer.changed).toHaveBeenCalled();
+    } finally {
+      if (before === null) root.removeAttribute("data-theme");
+      else root.setAttribute("data-theme", before);
+    }
   });
 
   // ── V14: cross-map rendering ─────────────────────────────────────────────
@@ -4398,7 +4416,7 @@ describe("Phase 29 Selection + Delete (SHAPE-V15-04)", () => {
   });
 
   // ── V1: selected shape renders with stroke width 4 ─────────────────────────
-  it("V1: after selecting a shape in bbox mode, VectorLayer style function returns stroke width 4 for that feature", async () => {
+  it("V1: after selecting a shape in bbox mode, the style is a 5px accent-2 stroke over a 7px edge, 25% fill, no white halo", async () => {
     const { container } = await act(async () =>
       render(<MapChartRenderer widget={makeWidget()} tables={defaultTables} />)
     );
@@ -4414,18 +4432,24 @@ describe("Phase 29 Selection + Delete (SHAPE-V15-04)", () => {
     lastMapInstance._hitFeature = mockFeature;
     await fireSingleclick();
 
-    // After selecting, the style function should return width 4 for the selected feature
+    // 158-06: selected = [edge width 7 with 25% fill, accent-2 stroke width 5]; no white halo.
     const styleFn = lastVectorLayerInstance?._styleFn;
     expect(styleFn).toBeDefined();
-    // Simulate what the style function does with the selected feature
     const result = styleFn!(mockFeature);
-    // result may be a Style or Style[] — get the first element's stroke width
-    const primaryStyle = Array.isArray(result) ? result[0] : result;
-    expect(primaryStyle._stroke._width).toBe(4);
+    expect(Array.isArray(result)).toBe(true);
+    const [edge, main] = result;
+    const colors = readShapeColors();
+    expect(edge._stroke._width).toBe(7);
+    expect(edge._stroke._color).toBe(colors.edge);
+    expect(edge._fill._color).toBe(colors.fillSelected);
+    expect(main._stroke._width).toBe(5);
+    expect(main._stroke._color).toBe(colors.stroke);
+    expect(result.some((st: any) => st._stroke?._color === "rgba(255,255,255,0.6)")).toBe(false);
+    expect(result).toHaveLength(2);
   });
 
   // ── V2: unselected features still use stroke width 2 ──────────────────────
-  it("V2: unselected features still render with stroke width 2", async () => {
+  it("V2: unselected features render a 3px stroke over a 5px edge with 10% fill", async () => {
     await act(async () => {
       render(<MapChartRenderer widget={makeWidget()} tables={defaultTables} />);
     });
@@ -4437,8 +4461,10 @@ describe("Phase 29 Selection + Delete (SHAPE-V15-04)", () => {
       get: (key: string) => key === "shapeType" ? "bbox" : undefined,
     };
     const result = styleFn!(unselectedFeature);
-    const primaryStyle = Array.isArray(result) ? result[0] : result;
-    expect(primaryStyle._stroke._width).toBe(2);
+    const [edge, main] = result;
+    expect(edge._stroke._width).toBe(5);
+    expect(main._stroke._width).toBe(3);
+    expect(edge._fill._color).toBe(readShapeColors().fill);
   });
 
   // ── V3: selecting a shape calls vectorLayer.changed() ─────────────────────
@@ -7306,16 +7332,15 @@ describe("Phase 158 radius from point (RADIUS-V23)", () => {
     expect((within(d).getByLabelText("Unit") as HTMLSelectElement).value).toBe("m");
   });
 
-  it("RAD-MAP-7: radius features use the theme-accent colours, circle features keep orange", async () => {
+  it("RAD-MAP-7: radius features use the same shared palette as circle features (158-06)", async () => {
     await renderMap();
     const styleFn = lastVectorLayerInstance._styleFn;
     const feat = (t: string) => ({ get: (k: string) => (k === "shapeType" ? t : undefined), getId: () => undefined });
-    const radiusStyle = styleFn(feat("radius"));
-    const accent = readRadiusShapeColors();
-    expect(radiusStyle.getStroke().getColor()).toBe(accent.stroke);
-    expect(radiusStyle.getFill().getColor()).toBe(accent.fill);
-    expect(radiusStyle.getStroke().getColor()).not.toBe("#ea580c");
-    expect(styleFn(feat("circle")).getStroke().getColor()).toBe("#ea580c");
+    const colors = readShapeColors();
+    const [, radiusMain] = styleFn(feat("radius"));
+    const [, circleMain] = styleFn(feat("circle"));
+    expect(radiusMain.getStroke().getColor()).toBe(colors.stroke);
+    expect(circleMain.getStroke().getColor()).toBe(colors.stroke);
   });
 
   it("RAD-MAP-8: an armed click on an existing shape places a new circle (no selection); Delete removes nothing", async () => {
