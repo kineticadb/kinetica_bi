@@ -4,6 +4,8 @@
  * validation through parseRadiusInput so the wording matches the shared limits.
  */
 import React from "react";
+import fs from "node:fs";
+import path from "node:path";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, fireEvent, screen, cleanup } from "@testing-library/react";
 import RadiusPrompt from "./RadiusPrompt";
@@ -41,7 +43,7 @@ describe("RadiusPrompt (RADIUS-V23-02)", () => {
     closed.unmount();
 
     const { container } = renderPrompt({ open: true });
-    const dlg = screen.getByRole("dialog", { name: "Radius from point" });
+    const dlg = screen.getByRole("dialog", { name: "Radius filter" });
     const overlay = dlg.closest(".modal-overlay");
     expect(overlay).not.toBeNull();
     expect(overlay!.parentElement).toBe(document.body);
@@ -127,5 +129,23 @@ describe("RadiusPrompt (RADIUS-V23-02)", () => {
     expect(cancel.className).toBe("ghost-sm");
     expect(ok.parentElement!.classList.contains("ds-actions")).toBe(true);
     expect(cancel.parentElement).toBe(ok.parentElement);
+  });
+  // Phase 158-06 (operator review): title "Radius filter", ~360px dialog, number + unit on one row.
+  it("R6-PROMPT: titled Radius filter, narrow modal modifier, radius and unit on one row", () => {
+    renderPrompt();
+    const dlg = screen.getByRole("dialog", { name: "Radius filter" });
+    expect(dlg.querySelector(".modal-title")?.textContent?.trim()).toBe("Radius filter");
+    expect(dlg.classList.contains("modal-content")).toBe(true);
+    expect(dlg.classList.contains("radius-prompt-modal")).toBe(true);
+    const row = dlg.querySelector(".radius-prompt-row");
+    expect(row).not.toBeNull();
+    expect(row!.contains(radiusInput())).toBe(true);
+    expect(row!.contains(unitSelect())).toBe(true);
+    expect(radiusInput().classList.contains("ds-input")).toBe(true);
+    expect(unitSelect().classList.contains("ds-select")).toBe(true);
+    // Both new classes resolve to real CSS (an unknown class renders unstyled and passes tsc).
+    const css = fs.readFileSync(path.resolve(__dirname, "..", "..", "styles", "global.css"), "utf-8");
+    expect(css).toMatch(/\.modal-content\.radius-prompt-modal\s*\{[^}]*max-width:\s*360px/);
+    expect(css).toMatch(/\.radius-prompt-row\s*\{[^}]*display:\s*flex/);
   });
 });

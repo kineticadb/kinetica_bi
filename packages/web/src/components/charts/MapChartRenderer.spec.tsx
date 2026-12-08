@@ -7176,7 +7176,7 @@ describe("Phase 158 radius from point (RADIUS-V23)", () => {
   };
 
   const radiusButton = () => screen.getByRole("button", { name: "Radius from point" });
-  const dialog = () => screen.queryByRole("dialog", { name: "Radius from point" });
+  const dialog = () => screen.queryByRole("dialog", { name: "Radius filter" });
 
   const openPrompt = async () => {
     await act(async () => { fireEvent.click(radiusButton()); });
