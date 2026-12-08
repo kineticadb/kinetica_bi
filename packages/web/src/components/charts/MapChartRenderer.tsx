@@ -1096,10 +1096,10 @@ export default function MapChartRenderer({ widget, tables = [] }: Props) {
         // OL paints Style[] in order: the wider edge (with the fill) first, the outline on top.
         const edgeStyle = new Style({
           fill: new Fill({ color: isSelected ? colors.fillSelected : colors.fill }),
-          stroke: new Stroke({ color: colors.edge, width: isSelected ? 7 : 5 }),
+          stroke: new Stroke({ color: colors.edge, width: isSelected ? 5 : 4 }),
         });
         const outlineStyle = new Style({
-          stroke: new Stroke({ color: colors.stroke, width: isSelected ? 5 : 3 }),
+          stroke: new Stroke({ color: colors.stroke, width: isSelected ? 3 : 2 }),
         });
         return [edgeStyle, outlineStyle];
       },
