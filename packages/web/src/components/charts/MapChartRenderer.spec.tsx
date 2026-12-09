@@ -673,6 +673,11 @@ vi.mock("ol/style", () => ({
     this.getImage = vi.fn(() => this._image);
     return this;
   }),
+  // Phase 162-07: the pin is an Icon drawn on a runtime canvas.
+  Icon: vi.fn().mockImplementation(function MockIcon(this: any, opts: any) {
+    this._opts = opts;
+    return this;
+  }),
   // Phase 162 (ADDR-V24-03): pin point style.
   Circle: vi.fn().mockImplementation(function MockCircle(this: any, opts: any) {
     this._opts = opts;
@@ -822,6 +827,7 @@ import { useAiSessionStore } from "../../store/aiSessionStore";
 import { DashboardContextProvider } from "../DashboardContext";
 import { useRadiusPrefStore } from "../../store/radiusPrefStore";
 import { readShapeColors } from "../../lib/radiusShape";
+import { circleFitExtent, suggestionRowsFor, RADIUS_FIT_MS } from "../../lib/addressSearchView";
 
 /* ------------------------------------------------------------------ */
 /*  Helpers                                                            */
@@ -7511,7 +7517,7 @@ describe("Phase 158 radius from point (RADIUS-V23)", () => {
 /* ================================================================== */
 
 describe("Phase 162 address search wiring (ADDR-V24-01/03)", () => {
-  const ENABLED = { enabled: true, provider: "photon", typeahead: true, attribution: "Search data © OpenStreetMap contributors" };
+  const ENABLED = { enabled: true, provider: "photon", typeahead: true, suggestions: true, attribution: "Search data © OpenStreetMap contributors" };
   const TARGETS = [{ tableId: 10, spatialMode: "latlon", lonCol: "lon", latCol: "lat" }];
 
   beforeEach(() => {
@@ -7676,17 +7682,39 @@ describe("Phase 162 address search wiring (ADDR-V24-01/03)", () => {
     expect(badge!.classList.contains("widget-map-loading-badge--below-search")).toBe(false);
   });
 
-  it("ADDRPIN-9: the pin style is a 7 px accent-2 dot with a bg edge", async () => {
+  it("ADDRPIN-9: the pin is a 24 px map-pin Icon (tip anchored on the point) in --accent-2 with a --bg edge, re-made on a colour change", async () => {
     mockGeocodeStatus = ENABLED;
+    const fills: string[] = [];
+    const strokes: string[] = [];
+    const ctx: any = {
+      fillStyle: "", strokeStyle: "", lineWidth: 0, lineJoin: "",
+      scale: () => {}, beginPath: () => {}, arc: () => {}, lineTo: () => {}, moveTo: () => {}, closePath: () => {},
+      fill() { fills.push(this.fillStyle); },
+      stroke() { strokes.push(this.strokeStyle); },
+    };
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(() => ctx);
     await renderMap({ showAddressSearch: true });
     await click("stub-pick-point");
     const style = pinLayers()[0]._styleFn();
-    const img = style.getImage();
+    const icon = style.getImage();
+    expect(icon._opts.anchor).toEqual([0.5, 1]);
+    expect(icon._opts.anchorXUnits).toBe("fraction");
+    expect(icon._opts.anchorYUnits).toBe("fraction");
+    expect(icon._opts.img).toBeInstanceOf(HTMLCanvasElement);
+    expect(icon._opts.img.height / (icon._opts.img.width)).toBeCloseTo(24 / 18, 6);
     const colors = readShapeColors();
-    expect(img.getRadius()).toBe(7);
-    expect(img.getFill().getColor()).toBe(colors.stroke);
-    expect(img.getStroke().getColor()).toBe(colors.edge);
-    expect(img.getStroke().getWidth()).toBe(3);
+    expect(fills[0]).toBe(colors.stroke);
+    expect(strokes[0]).toBe(colors.edge);
+    // Same colours -> same style object (no redraw per frame); a theme/brand change redraws.
+    expect(pinLayers()[0]._styleFn()).toBe(style);
+    document.documentElement.style.setProperty("--accent-2", "rgb(1, 2, 3)");
+    try {
+      const restyled = pinLayers()[0]._styleFn();
+      expect(restyled).not.toBe(style);
+      expect(fills).toContain("rgb(1, 2, 3)");
+    } finally {
+      document.documentElement.style.removeProperty("--accent-2");
+    }
   });
 
   it("ADDRPIN-10: turning the setting off removes the pin", async () => {
@@ -7699,5 +7727,51 @@ describe("Phase 162 address search wiring (ADDR-V24-01/03)", () => {
     });
     expect(box()).toBeNull();
     expect(pinFeatureCount()).toBe(0);
+  });
+
+  it("ADDRPIN-11: Radius filter here fits the map to the whole circle with 8% padding (16-48 px), animated", async () => {
+    mockGeocodeStatus = ENABLED;
+    await renderMap({ showAddressSearch: true, spatialTargets: TARGETS });
+    await click("stub-pick-point");
+    lastMockView.fit.mockClear();
+    await click("stub-radius");
+    const shape = useSpatialFilterStore.getState().shapes[0];
+    expect(lastMockView.fit).toHaveBeenCalledTimes(1);
+    // map size mock is 800 x 600 -> 8% of 600 = 48 px
+    expect(lastMockView.fit).toHaveBeenCalledWith(circleFitExtent(shape.circle!), {
+      padding: [48, 48, 48, 48],
+      duration: RADIUS_FIT_MS,
+    });
+  });
+
+  it("ADDRPIN-12: while the pin sits on the circle centre the radius label hangs below the centre; clearing the pin puts it back", async () => {
+    mockGeocodeStatus = ENABLED;
+    await renderMap({ showAddressSearch: true, spatialTargets: TARGETS });
+    await click("stub-pick-point");
+    await click("stub-radius");
+    const pill = lastOverlayInstance;
+    expect(pill._opts.element.className).toBe("shape-measurement-pill");
+    expect(pill._positioning).toBe("top-center");
+    expect(pill._offset).toEqual([0, 6]);
+    expect(pill._position).toEqual([ADDR_PICK_POINT.lon / 111320, ADDR_PICK_POINT.lat / 111320]);
+    await click("stub-clear");
+    expect(pill._positioning).toBe("center-center");
+    expect(pill._offset).toEqual([0, 0]);
+    expect(pill._position).toEqual([MOCK_INTERIOR_COORDS[0], MOCK_INTERIOR_COORDS[1]]);
+  });
+
+  it("ADDRPIN-13: the box gets maxRows from the measured map height (same single ResizeObserver)", async () => {
+    mockGeocodeStatus = ENABLED;
+    const { container } = await renderMap({ showAddressSearch: true });
+    expect(_lastAddrProps.maxRows).toBe(6);
+    const canvas = container.querySelector(".widget-map-canvas") as HTMLElement;
+    Object.defineProperty(canvas, "clientWidth", { value: 800, configurable: true });
+    Object.defineProperty(canvas, "clientHeight", { value: 325, configurable: true });
+    await act(async () => { lastResizeObserverCallback?.([], {} as ResizeObserver); });
+    expect(_lastAddrProps.maxRows).toBe(suggestionRowsFor(325));
+    expect(_lastAddrProps.maxRows).toBe(2);
+    Object.defineProperty(canvas, "clientHeight", { value: 900, configurable: true });
+    await act(async () => { lastResizeObserverCallback?.([], {} as ResizeObserver); });
+    expect(_lastAddrProps.maxRows).toBe(6);
   });
 });

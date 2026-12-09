@@ -7,6 +7,8 @@ import { render, screen, fireEvent, act, waitFor } from "@testing-library/react"
 import AddressSearchBox, { type AddressSearchBoxProps } from "./AddressSearchBox";
 import { GeocodeRequestError } from "../../api/client";
 import type { GeocodeResult, GeocodeView, GeocodeResponse } from "@kinetica-bi/shared";
+import fs from "node:fs";
+import path from "node:path";
 
 const ATTR = "Search data © OpenStreetMap contributors";
 const VIEW: GeocodeView = { lon: -73.98, lat: 40.75, zoom: 14, bbox: [-74.0, 40.74, -73.96, 40.76] };
@@ -285,6 +287,8 @@ describe("AddressSearchBox (ADDR-V24-01/02/07)", () => {
       "address-search-message",
       "address-search-attribution",
       "address-search-actions",
+      "address-search-option-name",
+      "address-search-option-detail",
       "ds-input",
       "map-draw-toolbar-btn",
       "ghost-sm",
@@ -344,5 +348,68 @@ describe("AddressSearchBox (ADDR-V24-01/02/07)", () => {
     }
     const unknown = [...seen].filter((c) => !ALLOWED.has(c) && !c.startsWith("fa-") && !c.startsWith("svg-inline"));
     expect(unknown).toEqual([]);
+  });
+
+  it("ADDRBOX-11: the list shows at most maxRows rows; arrows stop at the last shown row", async () => {
+    const six = Array.from({ length: 6 }, (_, i) => r(`Place ${i + 1}`, -73.98 + i * 0.001));
+    const a = setup({ typeahead: false, maxRows: 2 });
+    a.search.mockResolvedValueOnce({ results: six, attribution: ATTR });
+    type("Place");
+    key("Enter");
+    await flush();
+    expect(screen.getAllByRole("option")).toHaveLength(2);
+    key("ArrowDown");
+    key("ArrowDown");
+    key("ArrowDown");
+    key("Enter");
+    expect(a.props.onPick).toHaveBeenCalledWith(six[1]);
+    a.unmount();
+
+    const b = setup({ typeahead: false });
+    b.search.mockResolvedValueOnce({ results: six, attribution: ATTR });
+    type("Place");
+    key("Enter");
+    await flush();
+    expect(screen.getAllByRole("option")).toHaveLength(6);
+  });
+
+  it("ADDRBOX-12: two-line rows: name, then muted 'Type · short address'; the full label is the hover title and the picked text", async () => {
+    const rich: GeocodeResult[] = [
+      { label: "Times Square, Manhattan, 10036", lon: -73.9859, lat: 40.7572, name: "Times Square", type: "Square", shortAddress: "Manhattan, 10036" },
+      { label: "Times Square–42nd Street, 7th Avenue, Manhattan, 10018", lon: -73.987, lat: 40.755, name: "Times Square–42nd Street", type: "Station", shortAddress: "7th Avenue, Times Square, 10018" },
+      { label: "Lincoln Tunnel, Manhattan", lon: -74.0, lat: 40.76, name: "EMPIRE", shortAddress: "Lincoln Tunnel, Manhattan, 10199" },
+      { label: "Old result without parts", lon: -73.9, lat: 40.7 },
+    ];
+    const { search, props } = setup({ typeahead: false });
+    search.mockResolvedValueOnce({ results: rich, attribution: ATTR });
+    type("Times");
+    key("Enter");
+    await flush();
+    const opts = screen.getAllByRole("option");
+    const nameOf = (o: HTMLElement) => o.querySelector(".address-search-option-name")?.textContent;
+    const detailOf = (o: HTMLElement) => o.querySelector(".address-search-option-detail")?.textContent ?? null;
+    expect(opts.map(nameOf)).toEqual(["Times Square", "Times Square–42nd Street", "EMPIRE", "Old result without parts"]);
+    expect(opts.map(detailOf)).toEqual([
+      "Square · Manhattan, 10036",
+      "Station · 7th Avenue, Times Square, 10018",
+      "Lincoln Tunnel, Manhattan, 10199",
+      null,
+    ]);
+    expect(opts.map((o) => o.getAttribute("title"))).toEqual(rich.map((x) => x.label));
+    key("ArrowDown");
+    key("Enter");
+    expect(props.onPick).toHaveBeenCalledWith(rich[0]);
+    expect(input().value).toBe(rich[0].label);
+
+    // Both line classes resolve to real rules in global.css; line 2 is smaller and muted.
+    const css = fs.readFileSync(path.resolve(__dirname, "../../styles/global.css"), "utf8");
+    const rule = (sel: string) => {
+      const m = css.match(new RegExp(`\\n${sel.replace(/[.-]/g, (c) => `\\${c}`)}\\s*\\{([^}]*)\\}`));
+      return m ? m[1] : null;
+    };
+    expect(rule(".address-search-option-name")).not.toBeNull();
+    const detail = rule(".address-search-option-detail");
+    expect(detail).toMatch(/color:\s*var\(--muted\)/);
+    expect(detail).toMatch(/font-size:\s*var\(--text-sm\)/);
   });
 });

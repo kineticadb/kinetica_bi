@@ -5,6 +5,8 @@
  */
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, fireEvent, waitFor, cleanup } from "@testing-library/react";
+import fs from "node:fs";
+import path from "node:path";
 import { useToastStore } from "../../../store/toast";
 
 const mockFetchGeocoderSettings = vi.fn();
@@ -23,7 +25,8 @@ vi.mock("../../../api/client", async (importActual) => {
 
 import { AddressSearchSettings } from "../AddressSearchSettings";
 
-const OFF = { provider: "off", url: null, updatedAt: null, updatedBy: null };
+const OFF = { provider: "off", url: null, suggestions: true, updatedAt: null, updatedBy: null };
+const PHOTON = { provider: "photon", url: "http://localhost:2322", suggestions: true, updatedAt: null, updatedBy: null };
 
 const ALLOWED_CLASSES = new Set([
   "app-settings-section",
@@ -38,6 +41,8 @@ const ALLOWED_CLASSES = new Set([
   "btn-sm",
   "ghost-sm",
   "config-hint",
+  "config-toggle",
+  "app-settings-form",
   "muted",
 ]);
 
@@ -99,7 +104,7 @@ describe("AddressSearchSettings (162-03)", () => {
     fireEvent.click(testButton());
     const ok = await screen.findByText("Connected. First result: Times Square, Manhattan");
     expect(mockTestGeocoderSettings).toHaveBeenCalledTimes(1);
-    expect(mockTestGeocoderSettings).toHaveBeenCalledWith({ provider: "photon", url: "http://localhost:2322" });
+    expect(mockTestGeocoderSettings).toHaveBeenCalledWith({ provider: "photon", url: "http://localhost:2322", suggestions: true });
     expect(mockSaveGeocoderSettings).not.toHaveBeenCalled();
     expect(ok.getAttribute("role")).toBe("status");
     expect(ok.getAttribute("data-ok")).toBe("true");
@@ -123,13 +128,14 @@ describe("AddressSearchSettings (162-03)", () => {
     mockSaveGeocoderSettings.mockResolvedValueOnce({
       provider: "photon",
       url: "http://localhost:2322",
+      suggestions: true,
       updatedAt: "2026-12-08 10:00:00",
       updatedBy: "admin",
     });
     fireEvent.click(saveButton());
     await waitFor(() => expect(saveButton()).toBeDisabled());
     expect(mockSaveGeocoderSettings).toHaveBeenCalledTimes(1);
-    expect(mockSaveGeocoderSettings).toHaveBeenCalledWith({ provider: "photon", url: "http://localhost:2322" });
+    expect(mockSaveGeocoderSettings).toHaveBeenCalledWith({ provider: "photon", url: "http://localhost:2322", suggestions: true });
     expect(useToastStore.getState().toasts.map((t) => t.message)).toContain("Address search settings saved.");
 
     fireEvent.change(screen.getByRole("textbox", { name: "Geocoder URL" }), { target: { value: "ftp://x" } });
@@ -182,5 +188,63 @@ describe("AddressSearchSettings (162-03)", () => {
     expect(all.filter((c) => !ALLOWED_CLASSES.has(c))).toEqual([]);
     // the section actually uses the shared classes (not an empty render)
     expect(all).toEqual(expect.arrayContaining(["app-settings-section", "ds-field", "ds-select", "ds-actions", "ghost-sm", "btn-primary", "btn-sm"]));
+  });
+
+  it("SETUI-7: the form (provider, URL, checkbox, notes, Test/Save, result) sits in a ~480 px wide column", async () => {
+    const { container } = await renderLoaded(PHOTON);
+    const form = container.querySelector(".app-settings-form") as HTMLElement | null;
+    expect(form).not.toBeNull();
+    for (const el of [
+      providerSelect(),
+      screen.getByRole("textbox", { name: "Geocoder URL" }),
+      screen.getByRole("checkbox", { name: "Suggestions while typing" }),
+      testButton(),
+      saveButton(),
+    ]) {
+      expect(form!.contains(el)).toBe(true);
+    }
+    // The heading and intro stay outside (full width is fine for them).
+    expect(form!.contains(screen.getByRole("heading", { name: "Address search" }))).toBe(false);
+    const css = fs.readFileSync(path.resolve(__dirname, "../AppSettingsPage.css"), "utf8");
+    const rule = css.match(/\n\.app-settings-form\s*\{([^}]*)\}/);
+    expect(rule).not.toBeNull();
+    expect(rule![1]).toMatch(/max-width:\s*480px/);
+  });
+
+  it("SETUI-8: Self-hosted shows 'Suggestions while typing' (on by default) with its hint; turning it off is saved", async () => {
+    await renderLoaded(PHOTON);
+    const box = screen.getByRole("checkbox", { name: "Suggestions while typing" }) as HTMLInputElement;
+    expect(box.checked).toBe(true);
+    expect(box.disabled).toBe(false);
+    expect(screen.getByText("When off, search runs when you press Enter.")).toBeInTheDocument();
+    expect(saveButton()).toBeDisabled();
+    fireEvent.click(box);
+    expect(box.checked).toBe(false);
+    expect(saveButton()).not.toBeDisabled();
+    mockSaveGeocoderSettings.mockResolvedValueOnce({ ...PHOTON, suggestions: false });
+    fireEvent.click(saveButton());
+    await waitFor(() => expect(saveButton()).toBeDisabled());
+    expect(mockSaveGeocoderSettings).toHaveBeenCalledWith({ provider: "photon", url: "http://localhost:2322", suggestions: false });
+    expect((screen.getByRole("checkbox", { name: "Suggestions while typing" }) as HTMLInputElement).checked).toBe(false);
+    cleanup();
+
+    await renderLoaded({ ...PHOTON, suggestions: false });
+    expect((screen.getByRole("checkbox", { name: "Suggestions while typing" }) as HTMLInputElement).checked).toBe(false);
+  });
+
+  it("SETUI-9: Public Nominatim shows the checkbox off and disabled (always Enter-only); Off hides it", async () => {
+    await renderLoaded(PHOTON);
+    fireEvent.change(providerSelect(), { target: { value: "nominatim_public" } });
+    const box = screen.getByRole("checkbox", { name: "Suggestions while typing" }) as HTMLInputElement;
+    expect(box.checked).toBe(false);
+    expect(box.disabled).toBe(true);
+    expect(screen.getByText("Public Nominatim always searches when you press Enter.")).toBeInTheDocument();
+    mockSaveGeocoderSettings.mockResolvedValueOnce({ ...PHOTON, provider: "nominatim_public" });
+    fireEvent.click(saveButton());
+    await waitFor(() => expect(mockSaveGeocoderSettings).toHaveBeenCalledTimes(1));
+    // The stored Photon setting is not touched by a Nominatim save.
+    expect(mockSaveGeocoderSettings).toHaveBeenCalledWith({ provider: "nominatim_public" });
+    fireEvent.change(providerSelect(), { target: { value: "off" } });
+    expect(screen.queryByRole("checkbox", { name: "Suggestions while typing" })).toBeNull();
   });
 });

@@ -8,6 +8,12 @@ import {
   radiusShapeForPick,
   radiusActionLabel,
   PIN_Z_INDEX,
+  suggestionRowsFor,
+  fitPaddingPx,
+  circleFitExtent,
+  radiusLabelPlacement,
+  SUGGESTION_MAX_ROWS,
+  RADIUS_FIT_MS,
 } from "./addressSearchView";
 import { buildRadiusShape } from "./radiusShape";
 import { buildDrawTooltip } from "./drawTooltip";
@@ -68,5 +74,60 @@ describe("addressSearchView helpers (Phase 162)", () => {
   it("ADDRVIEW-5: buildDrawTooltip (moved to lib/drawTooltip) keeps its wording", () => {
     expect(buildDrawTooltip("Radius", [])).toBe("Radius filter: no tables configured; add targets in widget config.");
     expect(buildDrawTooltip("Radius", ["demo.nyctaxi"])).toBe("Radius filter on demo.nyctaxi");
+  });
+});
+
+// ── 162-07 (operator review 162-3a / 162-8) ──────────────────────────────
+
+describe("addressSearchView 162-07 helpers", () => {
+  it("ADDRFIT-1: suggestion rows fit about half the map height: max 6, min 1, 6 before the map is measured", () => {
+    expect(SUGGESTION_MAX_ROWS).toBe(6);
+    expect(suggestionRowsFor(0)).toBe(6);
+    expect(suggestionRowsFor(2000)).toBe(6);
+    expect(suggestionRowsFor(700)).toBe(6);
+    expect(suggestionRowsFor(500)).toBe(4);
+    expect(suggestionRowsFor(325)).toBe(2);
+    expect(suggestionRowsFor(200)).toBe(1);
+    expect(suggestionRowsFor(60)).toBe(1);
+    // never more rows for a shorter map
+    let prev = Infinity;
+    for (let h = 1200; h >= 50; h -= 25) {
+      const n = suggestionRowsFor(h);
+      expect(n).toBeLessThanOrEqual(prev);
+      prev = n;
+    }
+  });
+
+  it("ADDRFIT-2: fit padding is 8% of the map's smaller side, 16-48 px (same rule as 160's Zoom to layer)", () => {
+    expect(fitPaddingPx([800, 600])).toBe(48);
+    expect(fitPaddingPx([1600, 1200])).toBe(48);
+    expect(fitPaddingPx([500, 400])).toBe(32);
+    expect(fitPaddingPx([300, 150])).toBe(16);
+    expect(fitPaddingPx(undefined)).toBe(16);
+    expect(RADIUS_FIT_MS).toBeGreaterThanOrEqual(300);
+    expect(RADIUS_FIT_MS).toBeLessThanOrEqual(400);
+  });
+
+  it("ADDRFIT-3: circleFitExtent is the whole drawn circle in EPSG:3857", () => {
+    const shape = buildRadiusShape({ lon: -73.9856589, lat: 40.7484421, radiusM: 500, unit: "m" });
+    const ext = circleFitExtent(shape.circle);
+    const deg = transformExtent(ext, "EPSG:3857", "EPSG:4326");
+    // ~500 m in each direction (lat ~0.0045 deg; lon ~0.0059 deg at 40.75 N)
+    expect(deg[1]).toBeCloseTo(40.7484421 - 0.0045, 3);
+    expect(deg[3]).toBeCloseTo(40.7484421 + 0.0045, 3);
+    expect(deg[0]).toBeCloseTo(-73.9856589 - 0.00594, 3);
+    expect(deg[2]).toBeCloseTo(-73.9856589 + 0.00594, 3);
+  });
+
+  it("ADDRFIT-4: the radius label moves below the centre only while a search pin sits on that circle's centre", () => {
+    const circle = { lon: -73.9856589, lat: 40.7484421, radiusM: 500 };
+    const pin = { lon: -73.9856589, lat: 40.7484421 };
+    expect(radiusLabelPlacement({ type: "radius", circle }, pin)).toEqual({
+      positioning: "top-center", offset: [0, 6], atPin: true,
+    });
+    const centred = { positioning: "center-center", offset: [0, 0], atPin: false };
+    expect(radiusLabelPlacement({ type: "radius", circle }, null)).toEqual(centred);
+    expect(radiusLabelPlacement({ type: "radius", circle }, { lon: pin.lon + 0.001, lat: pin.lat })).toEqual(centred);
+    expect(radiusLabelPlacement({ type: "bbox" }, pin)).toEqual(centred);
   });
 });
