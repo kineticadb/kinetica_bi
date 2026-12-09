@@ -67,10 +67,13 @@ export function radiusActionLabel(pref: { value: number; unit: RadiusUnit }): st
 // ── 162-07 (operator review 162-3a / 162-8) ──────────────────────────────
 
 export const SUGGESTION_MAX_ROWS = 6;
-/** One two-line result row (name + "Type · short address"), px. */
-export const SUGGESTION_ROW_PX = 40;
-/** What sits above/below the rows: the field's top offset + field + gap + list padding + footer, px. */
-export const SUGGESTION_CHROME_PX = 64;
+/** One two-line result row (name + "Type · short address"), px. Measured live: 37.7. */
+export const SUGGESTION_ROW_PX = 38;
+/**
+ * Everything else between the map's top edge and the list's bottom, px. Measured live: 43 above
+ * the list (top offset + field + gap + panel border) + 8 list padding + 24 footer = 75.
+ */
+export const SUGGESTION_CHROME_PX = 75;
 
 /**
  * How many result rows fit in about half the map's height: max 6, min 1. 0 (not measured
