@@ -7,6 +7,9 @@ import { render, fireEvent, screen, cleanup } from "@testing-library/react";
 import MapDrawToolbar from "./MapDrawToolbar";
 import type { DrawMode } from "../../lib/shapeDraw";
 
+const EDIT_TITLE =
+  "Edit shapes: drag to move or reshape; Alt-click (Option-click) a lasso point to remove it; Delete removes the selected shape";
+
 describe("MapDrawToolbar (DRAW-V15-01)", () => {
   beforeEach(() => { cleanup(); });
 
@@ -109,7 +112,7 @@ describe("MapDrawToolbar (DRAW-V15-01)", () => {
   });
 
   // Phase 158: the Radius button sits between Draw circle and Trash; the first five are unchanged.
-  it("T12: button order is Pan, Info, Bbox, Lasso, Circle, Radius, [Trash]", () => {
+  it("T12: button order is Pan, Info, Bbox, Lasso, Circle, Radius, Edit, [Trash]", () => {
     const { container } = renderToolbar({ shapesCount: 1 });
     const buttons = container.querySelectorAll("button");
     const labels = Array.from(buttons).map((b) => b.getAttribute("aria-label"));
@@ -120,6 +123,7 @@ describe("MapDrawToolbar (DRAW-V15-01)", () => {
       "Draw lasso",
       "Draw circle",
       "Radius from point",
+      "Edit shapes",
       "Clear all shapes",
     ]);
   });
@@ -202,6 +206,7 @@ describe("MapDrawToolbar (DRAW-V15-01)", () => {
       "Draw lasso",
       "Draw circle",
       "Radius from point",
+      "Edit shapes",
     ]);
   });
 
@@ -244,6 +249,7 @@ describe("MapDrawToolbar (DRAW-V15-01)", () => {
       ["Draw lasso", "Lasso filter on demo.nyctaxi"],
       ["Draw circle", "Circle filter on demo.nyctaxi"],
       ["Radius from point", "Radius filter on demo.nyctaxi"],
+      ["Edit shapes", EDIT_TITLE],
     ]);
     // Radius icon is location-crosshairs (crosshair + ring), not the old bullseye.
     const radiusSvg = screen.getByLabelText("Radius from point").querySelector("svg");
@@ -256,5 +262,63 @@ describe("MapDrawToolbar (DRAW-V15-01)", () => {
       "Radius filter: no tables configured; add targets in widget config.",
     );
     expect(screen.getByLabelText("Pan").getAttribute("title")).toBe("Pan");
+  });
+
+  // Phase 161 (EDIT-V24-01): the 7th "Edit shapes" button.
+  // 161-06 (operator review): the hover text explains the edit gestures.
+  it("EDIT-TB-6: the enabled Edit shapes title explains the gestures; disabled keeps the no-tables wording", () => {
+    const { unmount } = renderToolbar({ eligibleTargetTableNames: ["demo.nyctaxi"] });
+    const btn = screen.getByLabelText("Edit shapes");
+    expect(btn.getAttribute("title")).toBe(
+      "Edit shapes: drag to move or reshape; Alt-click (Option-click) a lasso point to remove it; Delete removes the selected shape",
+    );
+    unmount();
+    renderToolbar({ eligibleTargetTableNames: [] });
+    expect(screen.getByLabelText("Edit shapes").getAttribute("title")).toBe(
+      "Edit shapes: no tables configured; add targets in widget config.",
+    );
+  });
+
+  it("EDIT-TB-2: Edit shapes is the 7th mode button, before Clear all shapes, with the pen-to-square icon", () => {
+    renderToolbar({ shapesCount: 2, eligibleTargetTableNames: ["demo.nyctaxi"] });
+    const labels = screen.getAllByRole("button").map((b) => b.getAttribute("aria-label"));
+    expect(labels.indexOf("Edit shapes")).toBe(6);
+    expect(labels[5]).toBe("Radius from point");
+    expect(labels[7]).toBe("Clear all shapes");
+    expect(labels).toHaveLength(8);
+    const svg = screen.getByLabelText("Edit shapes").querySelector("svg");
+    expect(svg?.getAttribute("data-icon")).toBe("pen-to-square");
+  });
+
+  it("EDIT-TB-3: with tables -> enabled, titled with the gesture help, click arms edit; active re-click is a no-op", () => {
+    const { onModeChange, unmount } = renderToolbar({ eligibleTargetTableNames: ["demo.nyctaxi"] });
+    const btn = screen.getByLabelText("Edit shapes") as HTMLButtonElement;
+    expect(btn.disabled).toBe(false);
+    expect(btn.getAttribute("title")).toBe(EDIT_TITLE);
+    fireEvent.click(btn);
+    expect(onModeChange).toHaveBeenCalledTimes(1);
+    expect(onModeChange).toHaveBeenCalledWith("edit");
+    unmount();
+
+    const active = renderToolbar({ drawMode: "edit" as DrawMode, eligibleTargetTableNames: ["demo.nyctaxi"] });
+    const on = screen.getByLabelText("Edit shapes");
+    expect(on.className).toContain("is-active");
+    expect(on.getAttribute("aria-pressed")).toBe("true");
+    fireEvent.click(on);
+    expect(active.onModeChange).not.toHaveBeenCalled();
+  });
+
+  it("EDIT-TB-4: no tables -> Edit shapes disabled with its no-tables title; click does nothing", () => {
+    const { onModeChange } = renderToolbar({ eligibleTargetTableNames: [] });
+    const btn = screen.getByLabelText("Edit shapes") as HTMLButtonElement;
+    expect(btn.disabled).toBe(true);
+    expect(btn.getAttribute("title")).toBe("Edit shapes: no tables configured; add targets in widget config.");
+    fireEvent.click(btn);
+    expect(onModeChange).not.toHaveBeenCalled();
+  });
+
+  it("EDIT-TB-5: Edit shapes is enabled with tables even when there are no shapes yet", () => {
+    renderToolbar({ shapesCount: 0, eligibleTargetTableNames: ["demo.nyctaxi"] });
+    expect((screen.getByLabelText("Edit shapes") as HTMLButtonElement).disabled).toBe(false);
   });
 });

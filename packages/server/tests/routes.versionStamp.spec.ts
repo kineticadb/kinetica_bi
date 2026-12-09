@@ -193,6 +193,7 @@ export const WRITE_ROUTE_CLASSIFICATION: Record<string, string> = {
   "POST /api/filter/materialize": "exempt: session filter view in Kinetica, no dashboard row written",
   "POST /api/geocode/search": "exempt: geocoder lookup through the app server, no dashboard row written",
   "POST /api/info/query": "exempt: read-only Kinetica query over POST",
+  "POST /api/map/layer-extent": "exempt: read-only Kinetica query over POST",
   "POST /api/quantile": "exempt: read-only Kinetica query over POST",
   "POST /api/roles": "exempt: RBAC role, not dashboard state; visibility re-checked at Keep",
   "POST /api/settings/geocoder/test": "exempt: tests an app-wide setting, nothing written",

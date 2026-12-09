@@ -2610,6 +2610,12 @@ input[type="checkbox"],
   pointer-events: auto;
 }
 
+/* Phase 161 (EDIT-V24-05): the typed radius of a selected circle sits beside the 7th toolbar
+   button (Edit shapes). */
+.map-radius-inline.map-radius-inline-edit {
+  top: calc(72px + 6 * 28px);
+}
+
 /* Overrides .ds-input's width: 100% so the field stays compact. */
 .map-radius-inline .ds-input {
   width: 5em;
@@ -4341,6 +4347,24 @@ input[type="checkbox"],
 
 .layers-legend-panel-eye.hidden {
   opacity: 0.4;
+}
+
+/* 160-05 (operator review 160-1): the eye toggle and the Zoom to layer button share one
+   hover / keyboard-focus highlight. Accent-tinted fill via color-mix (same recipe as the
+   accent chips) so it re-skins with both themes and a re-branded --accent. */
+.layers-legend-panel-icon-btn {
+  padding: var(--space-0) var(--space-1);
+  border-radius: var(--radius-md);
+  line-height: 1;
+}
+.layers-legend-panel-icon-btn:hover:not(:disabled),
+.layers-legend-panel-icon-btn:focus-visible {
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  color: var(--accent);
+}
+.layers-legend-panel-icon-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
 }
 
 /* Dim the whole block (name + chip + breaks) when the layer is hidden, so the

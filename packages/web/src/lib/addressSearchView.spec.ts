@@ -9,7 +9,6 @@ import {
   radiusActionLabel,
   PIN_Z_INDEX,
   suggestionRowsFor,
-  fitPaddingPx,
   circleFitExtent,
   radiusLabelPlacement,
   SUGGESTION_MAX_ROWS,
@@ -98,12 +97,7 @@ describe("addressSearchView 162-07 helpers", () => {
     }
   });
 
-  it("ADDRFIT-2: fit padding is 8% of the map's smaller side, 16-48 px (same rule as 160's Zoom to layer)", () => {
-    expect(fitPaddingPx([800, 600])).toBe(48);
-    expect(fitPaddingPx([1600, 1200])).toBe(48);
-    expect(fitPaddingPx([500, 400])).toBe(32);
-    expect(fitPaddingPx([300, 150])).toBe(16);
-    expect(fitPaddingPx(undefined)).toBe(16);
+  it("ADDRFIT-2: the radius fit animates in 300-400 ms (padding: 160's zoomPaddingPx, specced in zoomToLayer.spec)", () => {
     expect(RADIUS_FIT_MS).toBeGreaterThanOrEqual(300);
     expect(RADIUS_FIT_MS).toBeLessThanOrEqual(400);
   });

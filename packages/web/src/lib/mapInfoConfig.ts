@@ -167,6 +167,19 @@ export function getSyncViewportEnabled(config: Pick<MapWidgetConfig, "syncViewpo
   return config.syncViewport ?? DEFAULT_SYNC_VIEWPORT;
 }
 
+/** Default for `autoZoomToFilteredData` — opt-in (false): existing maps never auto-zoom. */
+export const DEFAULT_AUTO_ZOOM_TO_FILTERED_DATA = false;
+
+/**
+ * Read the per-widget "Zoom to the filtered data when filters change" toggle. Returns
+ * DEFAULT_AUTO_ZOOM_TO_FILTERED_DATA (false) when the field is absent. Phase 160 ZOOM-V24-04.
+ */
+export function getAutoZoomToFilteredData(
+  config: Pick<MapWidgetConfig, "autoZoomToFilteredData">,
+): boolean {
+  return config.autoZoomToFilteredData ?? DEFAULT_AUTO_ZOOM_TO_FILTERED_DATA;
+}
+
 /**
  * Phase 111 (MAPVIEW-V121-01/04): read the per-widget saved default view.
  *

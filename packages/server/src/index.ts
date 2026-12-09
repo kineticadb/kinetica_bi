@@ -57,6 +57,7 @@ import {
   type SpatialColumns,
 } from "./lib/spatialQuery";
 import { pxToGroundDistance, pxToGroundDegrees } from "./lib/radiusConversion";
+import { buildLayerExtentSql, runLayerExtent, layerExtentTimeoutMs, type LayerExtentTarget } from "./lib/layerExtent";
 import { getCachedCapabilities } from "./wmsCapabilities";
 import {
   KineticaAuthError,
@@ -2713,6 +2714,90 @@ export const createApp = async (): Promise<express.Express> => {
       hasMore: rows.length === 50,
       page: body.page,
     });
+  }));
+
+  // ----- v2.4 Phase 160: exact extent for "Zoom to layer" (ZOOM-V24-01..03) -----
+  // POST /api/map/layer-extent { tableId, viewName?, spatialMode, spatialColumns } -> { bounds | null, count }.
+  // Same FROM target and access model as the info click above: registered table required, schema/table from the
+  // registry (never the client), the view name the layer reads when given, SQL run as the user. Exact MIN/MAX with
+  // invalid coordinates excluded (lib/layerExtent.ts). Tagged (kbi-ai:ext-<uuid>) and cancelled on timeout or
+  // client disconnect; timeout -> 504. Kinetica errors flow through errorMiddleware.
+  app.post("/api/map/layer-extent", requireConfig, asyncHandler(async (req, res) => {
+    const body = (req.body ?? {}) as Partial<{
+      tableId: number;
+      viewName: string;
+      spatialMode: "latlon" | "wkt" | "wkb";
+      spatialColumns: { lonCol?: string; latCol?: string; wktCol?: string; wkbCol?: string };
+    }>;
+
+    if (typeof body.tableId !== "number") {
+      return res.status(400).json({ error: "tableId is a required number." });
+    }
+    if (body.viewName !== undefined &&
+        (typeof body.viewName !== "string" || body.viewName.length === 0)) {
+      return res.status(400).json({ error: "viewName, when provided, must be a non-empty string." });
+    }
+    if (body.spatialMode !== "latlon" && body.spatialMode !== "wkt" && body.spatialMode !== "wkb") {
+      return res.status(400).json({ error: "spatialMode must be 'latlon', 'wkt', or 'wkb'." });
+    }
+    if (typeof body.spatialColumns !== "object" || body.spatialColumns === null) {
+      return res.status(400).json({ error: "spatialColumns is required." });
+    }
+    const sc = body.spatialColumns;
+    if (body.spatialMode === "latlon" && (typeof sc.lonCol !== "string" || typeof sc.latCol !== "string")) {
+      return res.status(400).json({ error: "spatialColumns.lonCol and spatialColumns.latCol are required for spatialMode='latlon'." });
+    }
+    if (body.spatialMode === "wkt" && typeof sc.wktCol !== "string") {
+      return res.status(400).json({ error: "spatialColumns.wktCol is required for spatialMode='wkt'." });
+    }
+    if (body.spatialMode === "wkb" && typeof sc.wkbCol !== "string") {
+      return res.status(400).json({ error: "spatialColumns.wkbCol is required for spatialMode='wkb'." });
+    }
+
+    const tableRow = getTable(body.tableId);
+    if (!tableRow) {
+      return res.status(404).json({ error: "Table not found." });
+    }
+
+    // Every interpolated identifier is vetted BEFORE any SQL is built.
+    if (body.viewName !== undefined) assertIdentifier(body.viewName, "viewName");
+    if (tableRow.schema) assertIdentifier(tableRow.schema, "schema");
+    assertIdentifier(tableRow.name, "name");
+    const spatialCols =
+      body.spatialMode === "latlon"
+        ? [sc.lonCol as string, sc.latCol as string]
+        : body.spatialMode === "wkt"
+          ? [sc.wktCol as string]
+          : [sc.wkbCol as string];
+    const isTableShaped =
+      body.viewName === undefined ||
+      new RegExp(`^_kbi_filt_u[A-Za-z0-9_]*_d\\d+_t${tableRow.id}_s`).test(body.viewName);
+    if (isTableShaped) {
+      assertColumnsExist(tableRow.columns, spatialCols, tableLabel(tableRow));
+    } else {
+      // dv-backed views project columns not in the table snapshot (same residual as the info route).
+      spatialCols.forEach((c) => assertIdentifier(c, "spatial column"));
+    }
+
+    const from = body.viewName ?? (tableRow.schema ? `${tableRow.schema}.${tableRow.name}` : tableRow.name);
+    const target: LayerExtentTarget =
+      body.spatialMode === "latlon"
+        ? { from, mode: "latlon", lon: spatialCols[0], lat: spatialCols[1] }
+        : { from, mode: "geom", geom: spatialCols[0] };
+
+    const tag = `ext-${randomUUID()}`;
+    const ac = new AbortController();
+    res.on("close", () => {
+      if (!res.writableEnded) ac.abort();
+    });
+    const out = await runLayerExtent(req as AuthedRequest, buildLayerExtentSql(target), {
+      signal: ac.signal,
+      tag,
+      timeoutMs: layerExtentTimeoutMs(),
+    });
+    if (out.kind === "ok") return res.json({ bounds: out.bounds, count: out.count });
+    if (out.kind === "timeout") return res.status(504).json({ error: "The extent query took too long." });
+    return; // aborted: the client is gone
   }));
 
   // Table persistence

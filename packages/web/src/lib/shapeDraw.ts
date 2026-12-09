@@ -6,17 +6,18 @@
  *     (Plan 01-05), and pure helper functions. Putting it in lib/shapeDraw.ts (not
  *     MapChartRenderer.tsx) keeps the toolbar component free of a circular import.
  *   - formatDistance / formatArea encode the km / m switchover locked by Phase 29 UI spec:
- *     <1 km: meters with 0 decimals; ≥1 km: kilometers with 1 decimal. Same rule for area.
+ *     <1 km: meters with 0 decimals; ≥1 km: kilometers with 1 decimal. Area: see formatArea (161-06).
  *   - Pure helpers (no OL imports) so they are unit-testable without mocking the OL Map.
  *     Effect 8's drawend pipeline (Plan 04) imports formatDistance/formatArea to build the
  *     measurement string passed to addShape.
  */
 
-/** Locked tuple ordering — matches MapDrawToolbar render order (Pan / Info / Bbox / Lasso / Circle / Radius).
- *  Phase 158: "radius" = click-to-place circle of a typed radius; it has no OL Draw interaction. */
-export const DRAW_MODES = ["pan", "info", "bbox", "lasso", "circle", "radius"] as const;
+/** Locked tuple ordering — matches MapDrawToolbar render order (Pan / Info / Bbox / Lasso / Circle / Radius / Edit).
+ *  Phase 158: "radius" = click-to-place circle of a typed radius; it has no OL Draw interaction.
+ *  Phase 161: edit = select + reshape existing shapes; no Draw interaction. */
+export const DRAW_MODES = ["pan", "info", "bbox", "lasso", "circle", "radius", "edit"] as const;
 
-/** Union of all six interaction modes for a map widget. Shape["type"] is the bbox/lasso/circle/radius subset. */
+/** Union of all seven interaction modes for a map widget. Shape["type"] is the bbox/lasso/circle/radius subset. */
 export type DrawMode = (typeof DRAW_MODES)[number];
 
 /**
@@ -31,14 +32,20 @@ export function formatDistance(meters: number): string {
 }
 
 /**
- * Format an area in square meters per Phase 29 UI spec:
- *   - <1_000_000 m² → "{N} m²" (0 decimals)
- *   - ≥1_000_000 m² → "{N.N} km²" (1 decimal)
- * Uses U+00B2 (²) literal.
+ * Format an area in square meters (161-06 operator review: readable, like the bbox label):
+ *   - < 100,000 m²            → whole m² with a thousands separator ("8,450 m²")
+ *   - 0.1 km² up to < 10 km²  → km² with 2 significant digits ("0.34 km²", "1.2 km²")
+ *   - ≥ 10 km²                → whole km² with a thousands separator ("15 km²", "1,235 km²")
+ * A value that rounds onto a boundary takes the bigger unit (99,999.6 m² → "0.10 km²").
+ * Uses U+00B2 (²) literal; en-US separators to match the "." decimals elsewhere.
  */
+const GROUPED = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
 export function formatArea(sqMeters: number): string {
-  if (sqMeters < 1_000_000) return `${Math.round(sqMeters)} m²`;
-  return `${(sqMeters / 1_000_000).toFixed(1)} km²`;
+  if (Math.round(sqMeters) < 100_000) return `${GROUPED.format(Math.round(sqMeters))} m²`;
+  const km2 = sqMeters / 1_000_000;
+  const twoSig = Number(km2.toPrecision(2));
+  if (twoSig < 10) return `${km2.toPrecision(2)} km²`;
+  return `${GROUPED.format(Math.round(km2))} km²`;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -61,6 +68,7 @@ import { transform } from "ol/proj";
  *   - circle → type:'Circle' + geometryFunction:createRegularPolygon(64) → Polygon at drawend
  *   - pan/info → null (no Draw interaction; caller must handle)
  *   - radius   → null (Phase 158: click-to-place, handled by the map's singleclick listener)
+ *   - edit     → null (Phase 161: ShapeEditInteraction, mounted by the renderer)
  *
  * Note: stopClick is intentionally NOT set — unreliable across OL versions (V15-P-01 PITFALLS).
  * Mode-guard in Effect 6 (Plan 01) is the correct singleclick mitigation.
@@ -75,6 +83,9 @@ export function buildDrawInteraction(mode: DrawMode, source: VectorSource): Draw
       return new Draw({ source, type: "Circle", geometryFunction: createRegularPolygon(64) });
     case "radius":
       // Phase 158: radius circles are placed by a singleclick listener (158-04), not an OL Draw.
+      return null;
+    case "edit":
+      // Phase 161: the renderer mounts ShapeEditInteraction for edit mode (161-03), not a Draw.
       return null;
     case "pan":
     case "info":

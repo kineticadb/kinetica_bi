@@ -88,18 +88,6 @@ export function suggestionRowsFor(mapHeightPx: number): number {
 /** "Radius filter here" fit animation, ms. */
 export const RADIUS_FIT_MS = 350;
 
-/**
- * Fit padding: 8% of the map's smaller side, clamped to 16-48 px.
- * DUPLICATE of 160's Zoom to layer padding rule (branch feat/zoom-to-layer); unify on merge.
- */
-export function fitPaddingPx(size: number[] | undefined): number {
-  const w = size?.[0] ?? 0;
-  const h = size?.[1] ?? 0;
-  const side = Math.min(w, h);
-  if (!(side > 0)) return 16;
-  return Math.max(16, Math.min(48, Math.round(side * 0.08)));
-}
-
 /** The drawn circle's extent in EPSG:3857 (same 64-gon the radius shape uses). */
 export function circleFitExtent(circle: RadiusCircle): number[] {
   const ext = circular([circle.lon, circle.lat], circle.radiusM, 64).getExtent();
