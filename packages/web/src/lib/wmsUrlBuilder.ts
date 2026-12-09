@@ -152,6 +152,10 @@ export type MapWidgetConfig = {
   /** Phase 104 (MAPSYNC-V119-01): opt-in per-dashboard viewport sync. Default OFF.
    *  Pure client-side view-state flag — NEVER emitted as a WMS request param. */
   syncViewport?: boolean;
+  /** Phase 162 (ADDR-V24-01): per-map "Show address search". Client-only, never a WMS
+   *  param; default false via getShowAddressSearch in lib/mapInfoConfig.ts. The box shows
+   *  only when this is on AND a geocoder provider is configured. */
+  showAddressSearch?: boolean;
   /** Phase 111 (MAPVIEW-V121-01/04): designer-saved default view, stored in EPSG:3857
    *  (OL's native projection — a zero-conversion passthrough for Phase 112's View
    *  construction; a 3857->4326->3857 round trip would drift against the exact-fractional-zoom

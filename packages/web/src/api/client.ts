@@ -5,7 +5,15 @@ import { useToastStore } from "../store/toast";
 import type { FormatSpec } from "../lib/columnFormatter";
 import { comboShortHash } from "../lib/stableComboHash";
 import type { ExportJobStatus } from "../lib/exportFormat";
-import type { RadiusCircle, GeocoderSettings, GeocoderSettingsInput, GeocoderTestResult } from "@kinetica-bi/shared";
+import type {
+  RadiusCircle,
+  GeocoderSettings,
+  GeocoderSettingsInput,
+  GeocoderTestResult,
+  GeocodeStatus,
+  GeocodeSearchRequest,
+  GeocodeResponse,
+} from "@kinetica-bi/shared";
 import type { ViewerAiMode, AskRequest, AiDvSpec, AiDvMaterializeRequest, AiDvMaterializeResponse, AiDvDropRequest, AiKeepRequest, AiKeepResponse, AiOp } from "@kinetica-bi/shared";
 import {
   DASHBOARD_VERSION_HEADER,
@@ -245,6 +253,52 @@ export const testGeocoderSettings = async (input: GeocoderSettingsInput): Promis
   });
   if (!response.ok) await throwForStatus(response, "Failed to test address search settings");
   return response.json() as Promise<GeocoderTestResult>;
+};
+
+// Phase 162 (ADDR-V24-02): map address search, always through the app server.
+/** Non-2xx from POST /api/geocode/search; `code` is the server's GEOCODE_* code when present. */
+export class GeocodeRequestError extends Error {
+  constructor(
+    message: string,
+    public status: number,
+    public code?: string,
+  ) {
+    super(message);
+    this.name = "GeocodeRequestError";
+  }
+}
+
+// GET /api/geocode/status — any signed-in user; never carries the provider URL.
+export const fetchGeocodeStatus = async (): Promise<GeocodeStatus> => {
+  const response = await apiFetch(`${API_BASE}/api/geocode/status`);
+  if (!response.ok) await throwForStatus(response, "Failed to load address search status");
+  return response.json() as Promise<GeocodeStatus>;
+};
+
+// POST /api/geocode/search — the search text travels in the body, never the URL.
+export const geocodeSearch = async (
+  req: GeocodeSearchRequest,
+  signal?: AbortSignal,
+): Promise<GeocodeResponse> => {
+  const response = await apiFetch(`${API_BASE}/api/geocode/search`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(req),
+    signal,
+  });
+  if (!response.ok) {
+    let message = "Address search failed";
+    let code: string | undefined;
+    try {
+      const body = (await response.json()) as { error?: unknown; code?: unknown };
+      if (typeof body?.error === "string") message = body.error;
+      if (typeof body?.code === "string") code = body.code;
+    } catch {
+      /* non-JSON body: keep the generic message */
+    }
+    throw new GeocodeRequestError(message, response.status, code);
+  }
+  return response.json() as Promise<GeocodeResponse>;
 };
 
 // POST /api/branding/logo — upload logo variant (authenticated, branding:manage)

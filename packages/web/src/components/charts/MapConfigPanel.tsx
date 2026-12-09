@@ -30,6 +30,7 @@ import {
   getShowScaleBar,
   getShowFullscreenButton,
   getShowLoadingIndicator,
+  getShowAddressSearch,
   getSyncViewportEnabled,
   getDefaultView,
 } from "../../lib/mapInfoConfig";
@@ -146,6 +147,8 @@ export default function MapConfigPanel({ config, onChange, tables, widgetId }: C
   const showFullscreenButton = getShowFullscreenButton({ showFullscreenButton: widgetCfg.showFullscreenButton });
   // quick-260608-rbq: in-map loading indicator — default TRUE via getter (opt-out, not opt-in)
   const showLoadingIndicator = getShowLoadingIndicator({ showLoadingIndicator: widgetCfg.showLoadingIndicator });
+  // Phase 162 (ADDR-V24-01): map address search — default FALSE via getter (opt-in)
+  const showAddressSearch = getShowAddressSearch({ showAddressSearch: widgetCfg.showAddressSearch });
   // Phase 104 (MAPSYNC-V119-01): viewport sync toggle — default FALSE via getter (opt-in)
   const syncViewport = getSyncViewportEnabled({ syncViewport: widgetCfg.syncViewport });
 
@@ -542,6 +545,16 @@ export default function MapConfigPanel({ config, onChange, tables, widgetId }: C
           />
           Show loading indicator
         </label>
+        <label className="config-toggle">
+          <input
+            type="checkbox"
+            aria-label="Show address search"
+            checked={showAddressSearch}
+            onChange={(e) => onChange({ ...config, showAddressSearch: e.target.checked })}
+          />
+          Show address search
+        </label>
+        <div className="config-hint">Shown only when address search is set up on the Settings page.</div>
       </div>
 
       {/* ─── VIEWPORT SYNC (Phase 104 MAPSYNC-V119-01) ───────────────── */}
