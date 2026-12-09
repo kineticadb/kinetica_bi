@@ -760,6 +760,39 @@ describe("ZTL zoom to layer button", () => {
     const buttons = row.querySelectorAll("button");
     const last = buttons[buttons.length - 1];
     expect(last.getAttribute("aria-label")).toBe("Zoom to layer");
-    expect(last.className).toBe("layers-legend-panel-eye");
+    expect(last.classList.contains("layers-legend-panel-eye")).toBe(true);
+  });
+});
+
+// ── 160-05 (operator review 160-1): hover highlight on the Layers-panel icon buttons ──────────
+
+describe("ZHV hover highlight on the eye and Zoom to layer buttons", () => {
+  it("ZHV-1: the eye toggle and the Zoom to layer button both carry layers-legend-panel-icon-btn", () => {
+    const layers = [makeResolvedLayer({ id: 308 })];
+    render(
+      <LayersLegendPanel {...defaultProps()} layers={layers} onToggleVisible={vi.fn()} onZoomToLayer={vi.fn()} />,
+    );
+    const eye = screen.getByRole("button", { name: "Hide layer" });
+    const zoom = screen.getByRole("button", { name: "Zoom to layer" });
+    expect(eye.classList.contains("layers-legend-panel-icon-btn")).toBe(true);
+    expect(zoom.classList.contains("layers-legend-panel-icon-btn")).toBe(true);
+  });
+
+  it("ZHV-2: a hidden layer's eye toggle keeps the hover class", () => {
+    const layers = [makeResolvedLayer({ id: 309 })];
+    layers[0] = { ...layers[0], visible: false };
+    render(<LayersLegendPanel {...defaultProps()} layers={layers} onToggleVisible={vi.fn()} />);
+    const eye = screen.getByRole("button", { name: "Show layer" });
+    expect(eye.classList.contains("layers-legend-panel-icon-btn")).toBe(true);
+  });
+
+  it("ZHV-3: global.css has a hover and a focus-visible rule for that class, using tokens only", () => {
+    const css = fs.readFileSync(path.resolve(__dirname, "../styles/global.css"), "utf8");
+    const hover = css.match(/\.layers-legend-panel-icon-btn:hover[^{]*\{([^}]*)\}/);
+    expect(hover).not.toBeNull();
+    expect(hover![1]).toMatch(/background:\s*var\(--/);
+    expect(hover![1]).toMatch(/color:\s*var\(--accent\)/);
+    expect(css).toMatch(/\.layers-legend-panel-icon-btn:focus-visible/);
+    expect(hover![1]).not.toMatch(/#[0-9a-fA-F]{3,8}|rgba?\(/);
   });
 });
