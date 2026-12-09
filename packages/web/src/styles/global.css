@@ -2615,6 +2615,119 @@ input[type="checkbox"],
   width: 5em;
 }
 
+/* Phase 162 (ADDR-V24-01/02/08): map address search, top centre. Tokens only.
+   Width keeps clear of the left toolbars and a top-right Layers panel. */
+.address-search {
+  position: absolute;
+  top: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(360px, calc(100% - 140px));
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  z-index: 1001;
+  pointer-events: auto;
+}
+
+.address-search--collapsed {
+  width: auto;
+}
+
+/* The lone magnifier gets all four corners (beats the toolbar's first/last-child radius). */
+.address-search--collapsed .map-draw-toolbar-btn {
+  border-radius: var(--radius-md);
+}
+
+.address-search-row {
+  display: flex;
+  align-items: center;
+  background: var(--map-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+
+.address-search-row:focus-within {
+  border-color: var(--accent);
+}
+
+/* Overrides .ds-input's own border/background: the row draws the box. */
+.address-search-row .ds-input {
+  border: none;
+  background: transparent;
+  width: 100%;
+  min-width: 0;
+}
+
+.address-search-row .map-draw-toolbar-btn {
+  border: none;
+  background: transparent;
+  border-radius: var(--radius-md);
+}
+
+.address-search-panel {
+  background: var(--map-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-md);
+  overflow: hidden;
+}
+
+/* 6 rows visible, scrolls when the map is short. */
+.address-search-results {
+  list-style: none;
+  margin: 0;
+  padding: var(--space-1) 0;
+  max-height: 13.5em;
+  overflow-y: auto;
+}
+
+.address-search-option {
+  padding: var(--space-1) var(--space-3);
+  color: var(--text);
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.address-search-option.is-active,
+.address-search-option:hover {
+  background: var(--map-surface-hover);
+  color: var(--accent);
+}
+
+.address-search-message {
+  padding: var(--space-2) var(--space-3);
+  color: var(--muted);
+}
+
+.address-search-attribution {
+  padding: var(--space-1) var(--space-3);
+  border-top: 1px solid var(--border);
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.address-search-attribution a {
+  color: var(--accent);
+}
+
+.address-search-actions {
+  display: flex;
+  justify-content: center;
+}
+
+.address-search-actions .ghost-sm {
+  background: var(--map-surface);
+}
+
+/* Phase 162: loading badge moves below the search field when both show (used by 162-05).
+   Compound selector so it beats .widget-map-loading-badge's top, which comes later. */
+.widget-map-loading-badge.widget-map-loading-badge--below-search {
+  top: 48px;
+}
+
 /* Phase 158-06: the "Radius filter" popup is a narrow .modal-content (compound selector so it
    beats .modal-content's 600px regardless of source order). */
 .modal-content.radius-prompt-modal {
