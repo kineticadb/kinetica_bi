@@ -204,6 +204,7 @@ export const WRITE_ROUTE_CLASSIFICATION: Record<string, string> = {
   "PUT /api/branding": "exempt: branding is global, not dashboard state",
   "PUT /api/dynamic-views/:id": "stamped",
   "PUT /api/roles/:id/permissions": "exempt: RBAC role, not dashboard state; visibility re-checked at Keep",
+  "PUT /api/settings/geocoder": "exempt: app-wide setting, not dashboard state",
   "PUT /api/tables/:tableId/column-display-config/:columnName": "exempt: shared per-table config, D-19",
   "PUT /api/tables/:tableId/custom-metrics/:id": "exempt: shared per-table config, D-19",
 };

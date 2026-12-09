@@ -136,22 +136,22 @@ describe("RolesPage", () => {
     vi.mocked(deleteRole).mockResolvedValue({ ok: true });
   });
 
-  // ── Test 1: ROLES-V18-01 — 19 checkboxes in 7 group sections ─────────────────
+  // ── Test 1: ROLES-V18-01 — 20 checkboxes in 8 group sections (Phase 162 added Settings) ─────────────────
 
-  it("renders 19 permission checkboxes in 7 group sections after selecting a role", async () => {
+  it("renders 20 permission checkboxes in 8 group sections after selecting a role", async () => {
     seedAdminStore();
     render(<RolesPage />);
 
-    // Select "analyst" role (has 1 permission, but matrix shows all 19)
+    // Select "analyst" role (has 1 permission, but matrix shows all 20)
     await selectRole("analyst");
 
     // Wait for the matrix to appear
     await waitFor(() => {
-      expect(screen.getAllByRole("checkbox").length).toBe(19);
+      expect(screen.getAllByRole("checkbox").length).toBe(20);
     });
 
-    // All 7 group headers present (use getAllByText since "Roles" may appear in the left pane title too)
-    for (const group of ["Dashboards", "Design", "Users", "Roles", "Audit", "Branding", "AI"]) {
+    // All 8 group headers present (use getAllByText since "Roles" may appear in the left pane title too)
+    for (const group of ["Dashboards", "Design", "Users", "Roles", "Audit", "Branding", "AI", "Settings"]) {
       const matches = screen.getAllByText(group);
       expect(matches.length).toBeGreaterThan(0);
     }

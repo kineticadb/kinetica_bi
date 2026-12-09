@@ -28,14 +28,15 @@ const EXPECTED_PERMISSION_STRINGS = [
   "datasets:manage",
   "branding:manage",
   "ai:use",
+  "settings:manage",
 ] as const;
 
 describe("PERMISSIONS catalog", () => {
-  it("has exactly 19 entries", () => {
-    expect(Object.keys(PERMISSIONS).length).toBe(19);
+  it("has exactly 20 entries (Phase 162 added settings:manage)", () => {
+    expect(Object.keys(PERMISSIONS).length).toBe(20);
   });
 
-  it("contains exactly the 19 expected permission strings (independent lock)", () => {
+  it("contains exactly the 20 expected permission strings (independent lock)", () => {
     const actual = Object.values(PERMISSIONS).sort();
     const expected = [...EXPECTED_PERMISSION_STRINGS].sort();
     expect(actual).toEqual(expected);
@@ -50,8 +51,8 @@ describe("PERMISSIONS catalog", () => {
 });
 
 describe("ALL_PERMISSIONS", () => {
-  it("has length 19", () => {
-    expect(ALL_PERMISSIONS.length).toBe(19);
+  it("has length 20", () => {
+    expect(ALL_PERMISSIONS.length).toBe(20);
   });
 
   it("contains every value in PERMISSIONS (no omissions)", () => {
@@ -110,6 +111,7 @@ const EXPECTED_ADMIN_PERMS = [
   "datasets:manage",
   "branding:manage",
   "ai:use",
+  "settings:manage",
 ];
 
 const EXPECTED_DESIGNER_PERMS = [
@@ -138,13 +140,13 @@ const EXPECTED_USER_ADMIN_PERMS = [
 const EXPECTED_ANALYST_PERMS = ["dashboards:view"];
 
 describe("DEFAULT_ROLE_MAPPINGS", () => {
-  it("admin deep-equals ALL_PERMISSIONS (all 19) — compared as sorted sets", () => {
+  it("admin deep-equals ALL_PERMISSIONS (all 20) — compared as sorted sets", () => {
     const actual = [...DEFAULT_ROLE_MAPPINGS.admin].sort();
     const expected = [...ALL_PERMISSIONS].sort();
     expect(actual).toEqual(expected);
   });
 
-  it("admin has exactly 19 permissions (independently locked)", () => {
+  it("admin has exactly 20 permissions (independently locked)", () => {
     const actual = [...DEFAULT_ROLE_MAPPINGS.admin].sort();
     const expected = [...EXPECTED_ADMIN_PERMS].sort();
     expect(actual).toEqual(expected);
@@ -186,6 +188,15 @@ describe("DEFAULT_ROLE_MAPPINGS", () => {
     const actual = [...DEFAULT_ROLE_MAPPINGS.analyst].sort();
     const expected = [...EXPECTED_ANALYST_PERMS].sort();
     expect(actual).toEqual(expected);
+  });
+
+  it("GEOPERM-1: settings:manage exists, is Admin-only by default (Phase 162)", () => {
+    expect((PERMISSIONS as Record<string, string>).SETTINGS_MANAGE).toBe("settings:manage");
+    expect(Object.keys(PERMISSIONS)).toHaveLength(20);
+    expect(DEFAULT_ROLE_MAPPINGS.admin).toContain("settings:manage");
+    expect(DEFAULT_ROLE_MAPPINGS.designer).not.toContain("settings:manage");
+    expect(DEFAULT_ROLE_MAPPINGS.user_admin).not.toContain("settings:manage");
+    expect(DEFAULT_ROLE_MAPPINGS.analyst).not.toContain("settings:manage");
   });
 
   it("every permission in every role mapping is a member of ALL_PERMISSIONS (no orphan strings)", () => {

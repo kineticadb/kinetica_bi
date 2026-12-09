@@ -586,8 +586,8 @@ describe("GET /api/dashboards/:id/export — exclusions, non-leak, delivery", ()
     expect(res.text).toContain('\n  "schemaVersion"');
   });
 
-  it("PARITY: the permission catalog still has exactly 19 entries", () => {
-    expect(Object.keys(PERMISSIONS)).toHaveLength(19);
+  it("PARITY: the permission catalog has exactly 20 entries (Phase 162 added settings:manage)", () => {
+    expect(Object.keys(PERMISSIONS)).toHaveLength(20);
   });
 
   it("PARITY: no export-specific permission string exists", () => {

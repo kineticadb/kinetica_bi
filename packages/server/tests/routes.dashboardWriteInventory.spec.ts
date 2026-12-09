@@ -38,6 +38,7 @@ export const DASHBOARD_WRITE_ACCESS: Record<string, string> = {
   "POST /api/auth/login": "exempt: auth/session, no dashboard id",
   "POST /api/auth/logout": "exempt: auth/session, no dashboard id",
   "PUT /api/branding": "exempt: branding is global",
+  "PUT /api/settings/geocoder": "exempt: app-wide setting, not dashboard state",
   "POST /api/branding/logo": "exempt: branding is global",
   "DELETE /api/branding/logo": "exempt: branding is global",
   "POST /api/dashboards": "exempt: creates a NEW dashboard, no existing id to hide",
