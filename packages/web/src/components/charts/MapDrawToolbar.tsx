@@ -8,8 +8,9 @@
  * parent (MapChartRenderer, 158-04) opens the radius popup from that handler.
  *
  * Phase 161 (EDIT-V24-01): "Edit shapes" is the 7th button (pen-to-square icon), after Radius and
- * before the trash. Same disable rule as the drawing buttons; its title is just "Edit shapes"
- * (or the no-tables warning) because it filters nothing by itself.
+ * before the trash. Same disable rule as the drawing buttons; it names no tables because it
+ * filters nothing by itself. Its title explains the edit gestures (161-06 operator review), or
+ * is the no-tables warning when disabled.
  *
  * Anti-pattern lock (Phase 29 context / the project state notes): NEVER subclass ol/control/Control.
  * Root-cause family of GAP-24-01-A / GAP-24-02-A. This is a pure React component;
@@ -71,10 +72,14 @@ function buildDrawTooltip(tool: string, names: string[]): string {
     : `${tool} filter on ${names.join(", ")}`;
 }
 
+/** Edit shapes hover help (161-06): the gestures that are not otherwise discoverable. */
+const EDIT_SHAPES_HELP =
+  "Edit shapes: drag to move or reshape; Alt-click (Option-click) a lasso point to remove it; Delete removes the selected shape";
+
 /** Hover title: pan/info use the hint; Edit shapes names no tables (it filters nothing itself). */
 function titleFor(mode: DrawMode, hint: string, names: string[]): string {
   if (mode === "edit") {
-    return names.length === 0 ? `${hint}: no tables configured; add targets in widget config.` : hint;
+    return names.length === 0 ? `${hint}: no tables configured; add targets in widget config.` : EDIT_SHAPES_HELP;
   }
   return DRAWING_MODES.has(mode) ? buildDrawTooltip(hint, names) : hint;
 }

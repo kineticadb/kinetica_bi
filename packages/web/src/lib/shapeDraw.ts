@@ -6,7 +6,7 @@
  *     (Plan 01-05), and pure helper functions. Putting it in lib/shapeDraw.ts (not
  *     MapChartRenderer.tsx) keeps the toolbar component free of a circular import.
  *   - formatDistance / formatArea encode the km / m switchover locked by Phase 29 UI spec:
- *     <1 km: meters with 0 decimals; ≥1 km: kilometers with 1 decimal. Same rule for area.
+ *     <1 km: meters with 0 decimals; ≥1 km: kilometers with 1 decimal. Area: see formatArea (161-06).
  *   - Pure helpers (no OL imports) so they are unit-testable without mocking the OL Map.
  *     Effect 8's drawend pipeline (Plan 04) imports formatDistance/formatArea to build the
  *     measurement string passed to addShape.
@@ -32,14 +32,20 @@ export function formatDistance(meters: number): string {
 }
 
 /**
- * Format an area in square meters per Phase 29 UI spec:
- *   - <1_000_000 m² → "{N} m²" (0 decimals)
- *   - ≥1_000_000 m² → "{N.N} km²" (1 decimal)
- * Uses U+00B2 (²) literal.
+ * Format an area in square meters (161-06 operator review: readable, like the bbox label):
+ *   - < 100,000 m²            → whole m² with a thousands separator ("8,450 m²")
+ *   - 0.1 km² up to < 10 km²  → km² with 2 significant digits ("0.34 km²", "1.2 km²")
+ *   - ≥ 10 km²                → whole km² with a thousands separator ("15 km²", "1,235 km²")
+ * A value that rounds onto a boundary takes the bigger unit (99,999.6 m² → "0.10 km²").
+ * Uses U+00B2 (²) literal; en-US separators to match the "." decimals elsewhere.
  */
+const GROUPED = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
 export function formatArea(sqMeters: number): string {
-  if (sqMeters < 1_000_000) return `${Math.round(sqMeters)} m²`;
-  return `${(sqMeters / 1_000_000).toFixed(1)} km²`;
+  if (Math.round(sqMeters) < 100_000) return `${GROUPED.format(Math.round(sqMeters))} m²`;
+  const km2 = sqMeters / 1_000_000;
+  const twoSig = Number(km2.toPrecision(2));
+  if (twoSig < 10) return `${km2.toPrecision(2)} km²`;
+  return `${GROUPED.format(Math.round(km2))} km²`;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

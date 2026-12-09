@@ -34,7 +34,7 @@ import type { Shape, ShapePatch } from "../store/spatialFilterStore";
 export type XY = [number, number];
 export type BoxSide = "n" | "s" | "e" | "w" | "ne" | "nw" | "se" | "sw";
 export type EditHandle =
-  | { kind: "move" } // inside any shape, or a circle's centre handle
+  | { kind: "move" } // inside any shape (circles have no centre handle since 161-06)
   | { kind: "box"; side: BoxSide } // bbox corner / edge
   | { kind: "resize" } // circle / radius ring or its edge handle
   | { kind: "vertex"; index: number } // lasso vertex
@@ -225,11 +225,6 @@ function radiusRingCoords(circle: RadiusCircle): number[][][] {
     .getCoordinates();
 }
 
-function circleCenter(shape: EditableShape, coords: number[][][]): XY {
-  if (shape.type === "radius" && shape.circle) return radiusCenterXY(shape.circle);
-  return circleFromRing(openRing(coords)).center;
-}
-
 // ─── hit testing / handles / cursors ─────────────────────────────────────────
 
 export function hitTestEdit(a: { shape: EditableShape; coords: number[][][]; p: XY; tol: number }): EditHandle | null {
@@ -262,7 +257,7 @@ export function hitTestEdit(a: { shape: EditableShape; coords: number[][][]; p: 
     return inside(coords, p) ? { kind: "move" } : null;
   }
   if (shape.type === "circle" || shape.type === "radius") {
-    if (dist(p, circleCenter(shape, coords)) <= tol) return { kind: "move" };
+    // 161-06: no centre handle; the edge resizes, anywhere inside moves.
     if (distToRing(p, openRing(coords)) <= tol) return { kind: "resize" };
     return inside(coords, p) ? { kind: "move" } : null;
   }
@@ -302,7 +297,7 @@ export function editHandles(a: { shape: EditableShape; coords: number[][][] }): 
     const ring = openRing(coords);
     let east = ring[0];
     for (const v of ring) if (v[0] > east[0]) east = v;
-    return { points: [circleCenter(shape, coords), east], midpoints: [] };
+    return { points: [east], midpoints: [] }; // 161-06: edge handle only, no centre handle
   }
   const ring = openRing(coords);
   return { points: ring, midpoints: midpoints(ring) };
