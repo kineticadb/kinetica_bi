@@ -80,6 +80,11 @@ vi.mock("./components/settings/BrandingSettingsPage", () => ({
   BrandingSettingsPage: () => <main data-testid="page-branding">Branding</main>,
 }));
 
+// Stub AppSettingsPage — 162: App's settings:manage render gate is what we test here.
+vi.mock("./components/settings/AppSettingsPage", () => ({
+  AppSettingsPage: () => <main data-testid="page-settings">Settings</main>,
+}));
+
 import App from "./App";
 import { dropFilterView, dropDynamicView, PERMISSION_DENIED_EVENT, fetchMe, listUsers } from "./api/client";
 import { seedUserAdminStore, seedAnalystStore } from "./test/seedAuthStore";
@@ -683,6 +688,38 @@ describe("App — branding page permission gate (Test 14)", () => {
     });
     rerender(<App />);
     expect(await screen.findByTestId("page-branding")).toBeInTheDocument();
+    expect(screen.queryByTestId("page-dashboards")).not.toBeInTheDocument();
+  });
+});
+
+// Phase 162 (ADDR-V24-05): the Settings page needs settings:manage — nav hidden (Sidebar spec),
+// page never rendered nor restored from ReturnTo without it.
+describe("App — settings page permission gate (162)", () => {
+  it("does NOT restore/render settings for a user without settings:manage", async () => {
+    sessionStorage.setItem("kbi_returnTo", JSON.stringify({ page: "settings" }));
+    setAuth({ status: "unknown" });
+    const { rerender } = render(<App />);
+    setAuth({
+      status: "authenticated",
+      authMode: "oidc",
+      user: { username: "analyst", roles: ["analyst"], permissions: [] },
+    });
+    rerender(<App />);
+    expect(await screen.findByTestId("page-dashboards")).toBeInTheDocument();
+    expect(screen.queryByTestId("page-settings")).not.toBeInTheDocument();
+  });
+
+  it("restores/renders settings for a user WITH settings:manage", async () => {
+    sessionStorage.setItem("kbi_returnTo", JSON.stringify({ page: "settings" }));
+    setAuth({ status: "unknown" });
+    const { rerender } = render(<App />);
+    setAuth({
+      status: "authenticated",
+      authMode: "oidc",
+      user: { username: "admin", roles: ["admin"], permissions: [PERMISSIONS.SETTINGS_MANAGE] },
+    });
+    rerender(<App />);
+    expect(await screen.findByTestId("page-settings")).toBeInTheDocument();
     expect(screen.queryByTestId("page-dashboards")).not.toBeInTheDocument();
   });
 });
