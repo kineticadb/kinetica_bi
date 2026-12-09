@@ -7,6 +7,7 @@
  * all permissions, displayed as muted secondary text in the Roles matrix.
  * Phase 81 added branding:manage (the "Branding" group).
  * Phase 135 added ai:use (the "AI" group).
+ * Phase 162 added settings:manage (the "Settings" group).
  */
 
 export const PERMISSION_DESCRIPTIONS: Record<string, string> = {
@@ -29,6 +30,7 @@ export const PERMISSION_DESCRIPTIONS: Record<string, string> = {
   "audit:view": "View the AI activity page (AI answers, generated dashboards and Keeps)",
   "branding:manage": "Manage white-label branding: logo, app name, colors, fonts, and custom CSS",
   "ai:use": "Ask the AI assistant on dashboards (changes stay in the user's own session until saved)",
+  "settings:manage": "Manage app settings such as address search (geocoder provider and URL)",
 };
 
 export const NOUN_TO_GROUP: Record<string, string> = {
@@ -43,6 +45,7 @@ export const NOUN_TO_GROUP: Record<string, string> = {
   audit: "Audit",
   branding: "Branding",
   ai: "AI",
+  settings: "Settings",
 };
 
 export const GROUP_ORDER = [
@@ -53,6 +56,7 @@ export const GROUP_ORDER = [
   "Audit",
   "Branding",
   "AI",
+  "Settings",
 ] as const;
 
 /**

@@ -342,6 +342,18 @@ const SCHEMA_DDL = `
     updated_by  TEXT
   );
 
+  -- v2.4 Phase 162 (ADDR-V24-05): address search (geocoder) provider + URL.
+  -- Singleton like brand_config (CHECK(id = 1) + INSERT OR IGNORE seed). No CHECK on
+  -- provider: it is validated in code, so adding a provider later is a code change only.
+  -- url is the self-hosted base URL; it is kept when the provider is switched away.
+  CREATE TABLE IF NOT EXISTS geocoder_config (
+    id          INTEGER PRIMARY KEY CHECK (id = 1),
+    provider    TEXT NOT NULL DEFAULT 'off',
+    url         TEXT,
+    updated_at  TEXT,
+    updated_by  TEXT
+  );
+
   -- v1.25 Phase 125 (SSYNC-V125-16/-17): per-table sync history. Shape copied from
   -- rbac_audit (autoincrement id, ts defaulting to datetime('now'), an actor column,
   -- JSON payload columns, an index on what is actually queried).
@@ -584,6 +596,8 @@ export const createDb = (dbPath: string): Database.Database => {
   // INSERT OR IGNORE — first boot inserts the row with defaults (config_json='{}'),
   // a no-op on every subsequent restart. Mirrors the seedRbac idempotency model.
   instance.exec("INSERT OR IGNORE INTO brand_config (id) VALUES (1)");
+  // v2.4 Phase 162 (ADDR-V24-05): seed the singleton geocoder_config row (provider 'off').
+  instance.exec("INSERT OR IGNORE INTO geocoder_config (id) VALUES (1)");
 
   // v1.16 Phase 83 Plan 04 (BRANDUI-06): add logo_dark_* columns to existing Phase-81
   // deployments that have brand_config without the dark-logo columns.

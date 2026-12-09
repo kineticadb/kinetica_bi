@@ -36,11 +36,13 @@ export const PERMISSIONS = {
   BRANDING_MANAGE:          "branding:manage",
   // v2.0 Phase 135 (AIGOV-V20-01, D-01): ask the AI assistant. Edit rights are enforced at Keep (141), not here (D-16).
   AI_USE:                   "ai:use",
+  // v2.4 Phase 162 (ADDR-V24-05): app settings page (address search provider). Admin only by default.
+  SETTINGS_MANAGE:          "settings:manage",
 } as const;
 
 export type Permission = (typeof PERMISSIONS)[keyof typeof PERMISSIONS];
 
-// Flat array of all 19 permission strings — used by the admin bootstrap
+// Flat array of all 20 permission strings — used by the admin bootstrap
 // short-circuit (returns new Set(ALL_PERMISSIONS)) and the catalog seed.
 export const ALL_PERMISSIONS: readonly Permission[] = Object.values(PERMISSIONS);
 
@@ -65,7 +67,7 @@ export type BuiltinRole = (typeof BUILTIN_ROLES)[number];
 // matrix.
 
 export const DEFAULT_ROLE_MAPPINGS: Record<BuiltinRole, readonly Permission[]> = {
-  // admin: all 19 permissions (bootstrap short-circuit always returns full set)
+  // admin: all 20 permissions (bootstrap short-circuit always returns full set)
   admin: [...ALL_PERMISSIONS],
 
   // designer: full dashboard lifecycle + all design tooling + dataset management +
