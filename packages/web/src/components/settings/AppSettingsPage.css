@@ -44,6 +44,11 @@
   max-width: 480px;
 }
 
+/* 162-08: the checkbox label reads at the form's text size (fields use --text-sm), as in .ds-form. */
+.app-settings-form .config-toggle {
+  font-size: var(--text-sm);
+}
+
 /* Third-party privacy note (public Nominatim only, ADDR-V24-07). */
 .app-settings-note {
   margin: 0;

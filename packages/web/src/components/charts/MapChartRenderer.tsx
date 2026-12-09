@@ -939,6 +939,8 @@ export default function MapChartRenderer({ widget, tables = [] }: Props) {
   const pinLayerRef = useRef<VectorLayer<VectorSource> | null>(null);
   const pinSourceRef = useRef<VectorSource | null>(null);
   const [pinned, setPinned] = useState<GeocodeResult | null>(null);
+  // 162-08: set once 'Radius filter here' placed its circle; the action hides until the next pick or clear.
+  const [radiusPlacedFor, setRadiusPlacedFor] = useState<GeocodeResult | null>(null);
   // 162-07: Effect 7 (shape sync) reads the pin through a ref and re-runs on this primitive key.
   const pinnedRef = useRef<GeocodeResult | null>(null);
   pinnedRef.current = pinned;
@@ -2424,11 +2426,13 @@ export default function MapChartRenderer({ widget, tables = [] }: Props) {
     source.clear();
     source.addFeature(new Feature({ geometry: new Point(transform([r.lon, r.lat], "EPSG:4326", "EPSG:3857")) }));
     setPinned(r);
+    setRadiusPlacedFor(null);
   }, []);
 
   const handleAddressClear = useCallback(() => {
     pinSourceRef.current?.clear();
     setPinned(null);
+    setRadiusPlacedFor(null);
   }, []);
 
   // Turning the setting off (or the provider going away) removes the pin.
@@ -2447,6 +2451,7 @@ export default function MapChartRenderer({ widget, tables = [] }: Props) {
         const shape = radiusShapeForPick(pinned, useRadiusPrefStore.getState().getPref(widget.id));
         if (!shape) return;
         useSpatialFilterStore.getState().addShape(shape);
+        setRadiusPlacedFor(pinned);
         // 162-07: show the whole circle (same padding rule as 160's Zoom to layer).
         const map = mapRef.current;
         if (map) {
@@ -2714,7 +2719,7 @@ export default function MapChartRenderer({ widget, tables = [] }: Props) {
           onPick={handleAddressPick}
           onClear={handleAddressClear}
           pinned={!!pinned}
-          radiusAction={addressRadiusAction}
+          radiusAction={radiusPlacedFor ? undefined : addressRadiusAction}
           maxRows={suggestionRows}
         />
       )}
