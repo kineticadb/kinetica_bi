@@ -293,7 +293,7 @@ export function LayersLegendPanel({
                     {onToggleVisible && (
                       <button
                         type="button"
-                        className={`layers-legend-panel-eye${visible ? "" : " hidden"}`}
+                        className={`layers-legend-panel-eye layers-legend-panel-icon-btn${visible ? "" : " hidden"}`}
                         aria-label={visible ? "Hide layer" : "Show layer"}
                         aria-pressed={!visible}
                         title={
@@ -380,7 +380,7 @@ export function LayersLegendPanel({
                     {onZoomToLayer && (
                       <button
                         type="button"
-                        className="layers-legend-panel-eye"
+                        className="layers-legend-panel-eye layers-legend-panel-icon-btn"
                         aria-label="Zoom to layer"
                         title={stale ? "Layer cannot be displayed — see status badge" : "Zoom to layer"}
                         disabled={stale}

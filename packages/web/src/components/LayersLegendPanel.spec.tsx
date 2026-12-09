@@ -790,7 +790,7 @@ describe("ZHV hover highlight on the eye and Zoom to layer buttons", () => {
     const css = fs.readFileSync(path.resolve(__dirname, "../styles/global.css"), "utf8");
     const hover = css.match(/\.layers-legend-panel-icon-btn:hover[^{]*\{([^}]*)\}/);
     expect(hover).not.toBeNull();
-    expect(hover![1]).toMatch(/background:\s*var\(--/);
+    expect(hover![1]).toMatch(/background:\s*(var\(--|color-mix\([^;]*var\(--)/);
     expect(hover![1]).toMatch(/color:\s*var\(--accent\)/);
     expect(css).toMatch(/\.layers-legend-panel-icon-btn:focus-visible/);
     expect(hover![1]).not.toMatch(/#[0-9a-fA-F]{3,8}|rgba?\(/);
