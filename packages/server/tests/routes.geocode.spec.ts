@@ -46,7 +46,7 @@ const clock = { t: 9_000_000 };
 const readRow = () =>
   db.prepare("SELECT provider, url, updated_at, updated_by FROM geocoder_config WHERE id = 1").get();
 const setConfig = (provider: "off" | "photon" | "nominatim_public", url: string | null = null) => {
-  db.exec("UPDATE geocoder_config SET provider='off', url=NULL, updated_at=NULL, updated_by=NULL WHERE id=1");
+  db.exec("UPDATE geocoder_config SET provider='off', url=NULL, updated_at=NULL, updated_by=NULL, suggestions=1 WHERE id=1");
   saveGeocoderConfig({ provider, url }, "spec");
 };
 
@@ -54,7 +54,7 @@ beforeEach(() => {
   vi.stubEnv("AUTH_MODE", "password");
   db.exec("DELETE FROM sessions");
   db.exec("DELETE FROM user_roles");
-  db.exec("UPDATE geocoder_config SET provider='off', url=NULL, updated_at=NULL, updated_by=NULL WHERE id=1");
+  db.exec("UPDATE geocoder_config SET provider='off', url=NULL, updated_at=NULL, updated_by=NULL, suggestions=1 WHERE id=1");
   fakeFetch.mockReset();
   fakeFetch.mockImplementation(defaultUpstream);
   vi.stubGlobal("fetch", fakeFetch);
@@ -81,7 +81,7 @@ describe("geocode routes", () => {
     const res = await app.get("/api/geocode/status").set("Cookie", cookie);
     expect(res.status).toBe(200);
     expect(res.body).toEqual({
-      enabled: true, provider: "photon", typeahead: true, attribution: "Search data © OpenStreetMap contributors",
+      enabled: true, provider: "photon", typeahead: true, suggestions: true, attribution: "Search data © OpenStreetMap contributors",
     });
     expect(res.text).not.toContain("2322");
     expect(res.text).not.toContain("url");
@@ -94,7 +94,13 @@ describe("geocode routes", () => {
     const res = await app.post(SEARCH).set("Cookie", cookie).send({ q: "Empire Sta", mode: "suggest", view: VIEW });
     expect(res.status).toBe(200);
     expect(res.body).toEqual({
-      results: [{ label: "Empire State Building, 350 5th Avenue, Manhattan, New York, 10118", lon: -73.9856589, lat: 40.7484421 }],
+      results: [{
+        label: "Empire State Building, 350 5th Avenue, Manhattan, New York, 10118",
+        name: "Empire State Building",
+        shortAddress: "350 5th Avenue, Manhattan, 10118",
+        lon: -73.9856589,
+        lat: 40.7484421,
+      }],
       attribution: "Search data © OpenStreetMap contributors",
     });
     expect(fakeFetch).toHaveBeenCalledTimes(1);
@@ -222,5 +228,22 @@ describe("geocode routes", () => {
       expect(line).not.toContain("q=");
     }
     expect(lines.some((l) => l.includes("[geocode]"))).toBe(true);
+  });
+
+  it("GEOSUG-5: with suggestions off the status route says so and a suggest request is refused; Enter search still answers", async () => {
+    const app = await buildTestApp();
+    setConfig("photon", "http://localhost:2322");
+    db.exec("UPDATE geocoder_config SET suggestions=0 WHERE id=1");
+    const { cookie } = sessionFor("geo_analyst");
+    const st = await app.get("/api/geocode/status").set("Cookie", cookie);
+    expect(st.body).toMatchObject({ enabled: true, provider: "photon", typeahead: false, suggestions: false });
+    expect(st.text).not.toContain("2322");
+    const sug = await app.post(SEARCH).set("Cookie", cookie).send({ q: "Empire Sta", mode: "suggest", view: VIEW });
+    expect(sug.status).toBe(400);
+    expect(sug.body.code).toBe("GEOCODE_SUGGEST_NOT_ALLOWED");
+    expect(fakeFetch).not.toHaveBeenCalled();
+    const s = await app.post(SEARCH).set("Cookie", cookie).send({ q: "Empire Sta", mode: "search", view: VIEW });
+    expect(s.status).toBe(200);
+    expect(fakeFetch).toHaveBeenCalledTimes(1);
   });
 });

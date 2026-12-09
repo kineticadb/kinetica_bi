@@ -5,6 +5,7 @@
  * No CHECK on provider in SQL: unknown provider strings read back as "off".
  */
 import { describe, it, expect, afterAll } from "vitest";
+import Database from "better-sqlite3";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -108,5 +109,47 @@ describe("geocoder_config storage", () => {
     const cfg = getGeocoderConfig(x);
     expect(cfg.provider).toBe("off");
     expect(cfg.url).toBe("http://x");
+  });
+});
+
+describe("suggestions while typing (162-07, operator review 162-3b)", () => {
+  it("GEOSUG-1: a fresh DB has suggestions ON; an existing pre-162-07 row is migrated with suggestions ON", () => {
+    const mem = createDb(":memory:");
+    expect(getGeocoderConfig(mem).suggestions).toBe(true);
+
+    // A DB created before 162-07: geocoder_config without the column, a saved photon row.
+    const p = mkTempDbPath();
+    const old = new Database(p);
+    old.exec(`CREATE TABLE geocoder_config (
+      id INTEGER PRIMARY KEY CHECK (id = 1), provider TEXT NOT NULL DEFAULT 'off', url TEXT, updated_at TEXT, updated_by TEXT
+    )`);
+    old.exec("INSERT INTO geocoder_config (id, provider, url, updated_by) VALUES (1, 'photon', 'http://localhost:2322', 'alice')");
+    old.close();
+    const migrated = createDb(p);
+    const cols = (migrated.prepare("PRAGMA table_info(geocoder_config)").all() as Array<{ name: string }>).map((c) => c.name);
+    expect(cols).toContain("suggestions");
+    const cfg = getGeocoderConfig(migrated);
+    expect(cfg).toMatchObject({ provider: "photon", url: "http://localhost:2322", updatedBy: "alice", suggestions: true });
+    migrated.close();
+    // A second boot is a no-op.
+    const again = createDb(p);
+    expect(getGeocoderConfig(again).suggestions).toBe(true);
+    again.close();
+  });
+
+  it("GEOSUG-2: the input takes a boolean only; save stores it; a save without it keeps the stored value", () => {
+    expect(parseGeocoderSettingsInput({ provider: "photon", url: "http://h:2322", suggestions: false })).toEqual({
+      ok: true,
+      value: { provider: "photon", url: "http://h:2322", suggestions: false },
+    });
+    for (const bad of ["no", 0, 1, null, "false"]) {
+      expect(errOf({ provider: "photon", url: "http://h:2322", suggestions: bad })).toBe(
+        "Suggestions while typing must be on or off.",
+      );
+    }
+    const x = createDb(":memory:");
+    expect(saveGeocoderConfig({ provider: "photon", url: "http://h:2322", suggestions: false }, "bob", x).suggestions).toBe(false);
+    expect(saveGeocoderConfig({ provider: "photon", url: null }, "bob", x).suggestions).toBe(false);
+    expect(saveGeocoderConfig({ provider: "photon", url: null, suggestions: true }, "bob", x).suggestions).toBe(true);
   });
 });

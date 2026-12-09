@@ -60,7 +60,10 @@ describe("geocode provider adapters", () => {
   it("GEOPROV-1: mapPhoton maps the Times Square feature (no state) and converts extent to [minLon,minLat,maxLon,maxLat]", () => {
     const rs = mapPhoton(PHOTON_TIMES_SQUARE);
     expect(rs).toEqual([
-      { label: "Times Square, Manhattan", lon: -73.9862656, lat: 40.756984, bbox: [-73.9906088, 40.7536202, -73.9819367, 40.762204] },
+      {
+        label: "Times Square, Manhattan", name: "Times Square", type: "Commercial area", shortAddress: "Manhattan",
+        lon: -73.9862656, lat: 40.756984, bbox: [-73.9906088, 40.7536202, -73.9819367, 40.762204],
+      },
     ]);
     const b = rs[0].bbox!;
     expect(b[1]).toBeLessThan(b[3]);
@@ -91,6 +94,8 @@ describe("geocode provider adapters", () => {
     expect(rs).toEqual([
       {
         label: NOMINATIM_EMPIRE[0].display_name,
+        name: "Empire State Building",
+        type: "Office",
         lon: -73.9856589,
         lat: 40.7484421,
         bbox: [-73.9865012, 40.7479255, -73.9848166, 40.7489585],

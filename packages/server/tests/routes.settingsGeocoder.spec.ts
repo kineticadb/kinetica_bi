@@ -22,7 +22,7 @@ beforeEach(() => {
   db.exec("DELETE FROM user_roles");
   db.exec("DELETE FROM role_permissions WHERE role_id IN (SELECT id FROM roles WHERE built_in = 0)");
   db.exec("DELETE FROM roles WHERE built_in = 0");
-  db.exec("UPDATE geocoder_config SET provider='off', url=NULL, updated_at=NULL, updated_by=NULL WHERE id=1");
+  db.exec("UPDATE geocoder_config SET provider='off', url=NULL, updated_at=NULL, updated_by=NULL, suggestions=1 WHERE id=1");
 });
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -60,7 +60,7 @@ describe("settings geocoder routes", () => {
     const { cookie } = createAdminSession();
     const res = await app.get(URL_PATH).set("Cookie", cookie);
     expect(res.status).toBe(200);
-    expect(res.body).toEqual({ provider: "off", url: null, updatedAt: null, updatedBy: null });
+    expect(res.body).toEqual({ provider: "off", url: null, suggestions: true, updatedAt: null, updatedBy: null });
   });
 
   it("GEOSET-8: admin PUT saves the normalised URL and a following GET returns it", async () => {
@@ -95,5 +95,19 @@ describe("settings geocoder routes", () => {
       if (msg) expect(res.body.error).toBe(msg);
     }
     expect(readRow()).toEqual(before);
+  });
+
+  it("GEOSUG-3: admin PUT turns suggestions off and GET returns it; a non-boolean is 400", async () => {
+    const app = await buildTestApp();
+    const { cookie } = createAdminSession();
+    const put = await app.put(URL_PATH).set("Cookie", cookie).send({ provider: "photon", url: "http://localhost:2322", suggestions: false });
+    expect(put.status).toBe(200);
+    expect(put.body.suggestions).toBe(false);
+    const get = await app.get(URL_PATH).set("Cookie", cookie);
+    expect(get.body.suggestions).toBe(false);
+    const bad = await app.put(URL_PATH).set("Cookie", cookie).send({ provider: "photon", url: "http://localhost:2322", suggestions: "yes" });
+    expect(bad.status).toBe(400);
+    expect(bad.body).toEqual({ error: "Suggestions while typing must be on or off.", code: "GEOCODER_SETTINGS_INVALID" });
+    expect((await app.get(URL_PATH).set("Cookie", cookie)).body.suggestions).toBe(false);
   });
 });

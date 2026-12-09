@@ -1,0 +1,172 @@
+{
+ "type": "FeatureCollection",
+ "features": [
+  {
+   "type": "Feature",
+   "properties": {
+    "osm_type": "N",
+    "osm_id": 5111464765,
+    "osm_key": "railway",
+    "osm_value": "stop",
+    "type": "house",
+    "name": "Times Square–42nd Street",
+    "street": "7th Avenue",
+    "locality": "Times Square",
+    "district": "Manhattan",
+    "city": "New York",
+    "country": "United States",
+    "postcode": "10018",
+    "countrycode": "US"
+   },
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     -73.9870031,
+     40.7557743
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "osm_type": "N",
+    "osm_id": 5105725456,
+    "osm_key": "railway",
+    "osm_value": "stop",
+    "type": "house",
+    "name": "Times Square–42nd Street",
+    "street": "7th Avenue",
+    "locality": "Garment District",
+    "district": "Manhattan",
+    "city": "New York",
+    "country": "United States",
+    "postcode": "10018",
+    "countrycode": "US"
+   },
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     -73.988131,
+     40.7546374
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "osm_type": "W",
+    "osm_id": 657134182,
+    "osm_key": "landuse",
+    "osm_value": "commercial",
+    "type": "locality",
+    "name": "Times Square",
+    "district": "Manhattan",
+    "city": "New York",
+    "country": "United States",
+    "countrycode": "US",
+    "extent": [
+     -73.9906088,
+     40.762204,
+     -73.9819367,
+     40.7536202
+    ]
+   },
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     -73.9862656,
+     40.756984
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "osm_type": "W",
+    "osm_id": 702540318,
+    "osm_key": "place",
+    "osm_value": "square",
+    "type": "locality",
+    "name": "Times Square",
+    "district": "Manhattan",
+    "city": "New York",
+    "country": "United States",
+    "postcode": "10036",
+    "countrycode": "US",
+    "extent": [
+     -73.9866378,
+     40.7580455,
+     -73.9853729,
+     40.7564751
+    ]
+   },
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     -73.9858998,
+     40.7572614
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "osm_type": "R",
+    "osm_id": 14942838,
+    "osm_key": "highway",
+    "osm_value": "pedestrian",
+    "type": "street",
+    "name": "Times Square",
+    "locality": "Times Square",
+    "district": "Manhattan",
+    "city": "New York",
+    "country": "United States",
+    "postcode": "10036",
+    "countrycode": "US",
+    "extent": [
+     -73.9870666,
+     40.7591362,
+     -73.9845108,
+     40.7558313
+    ]
+   },
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     -73.9859724,
+     40.7570095
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "osm_type": "W",
+    "osm_id": 1216256939,
+    "osm_key": "highway",
+    "osm_value": "steps",
+    "type": "street",
+    "name": "Times Square Red Steps",
+    "locality": "Times Square",
+    "district": "Manhattan",
+    "city": "New York",
+    "country": "United States",
+    "postcode": "10036",
+    "countrycode": "US",
+    "extent": [
+     -73.9849793,
+     40.759226,
+     -73.9849051,
+     40.7590739
+    ]
+   },
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     -73.9849422,
+     40.7591499
+    ]
+   }
+  }
+ ]
+}

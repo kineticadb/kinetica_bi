@@ -27,8 +27,8 @@ const NOMINATIM_ROWS = [
 
 const VIEW: GeocodeView = { lon: -73.9855, lat: 40.758, zoom: 14, bbox: [-74.05, 40.68, -73.9, 40.82] };
 
-const cfg = (provider: GeocoderSettings["provider"], url: string | null = null) => (): GeocoderSettings => ({
-  provider, url, updatedAt: null, updatedBy: null,
+const cfg = (provider: GeocoderSettings["provider"], url: string | null = null, suggestions = true) => (): GeocoderSettings => ({
+  provider, url, suggestions, updatedAt: null, updatedBy: null,
 });
 
 const okJson = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } });
@@ -178,5 +178,23 @@ describe("geocode service", () => {
     expect(urls).toHaveLength(2);
 
     expect(getGeocoderConfig()).toEqual(before);
+  });
+
+  it("GEOSUG-4: Photon with suggestions off: status says no type-ahead; suggest is refused without an upstream call; Enter search works", async () => {
+    const fetchImpl = vi.fn(async () => okJson(PHOTON_FC));
+    const svc = createGeocodeService({
+      fetchImpl: fetchImpl as unknown as typeof fetch, getConfig: cfg("photon", "http://localhost:2322", false), log: () => {},
+    });
+    const st = svc.status();
+    expect(st).toMatchObject({ enabled: true, provider: "photon", typeahead: false, suggestions: false });
+    expect(JSON.stringify(st)).not.toContain("2322");
+    await expectGeoError(svc.search({ q: "Times Sq", mode: "suggest", view: VIEW }), "suggestNotAllowed");
+    expect(fetchImpl).not.toHaveBeenCalled();
+    const r = await svc.search({ q: "Times Sq", mode: "search", view: VIEW });
+    expect(r.results).toHaveLength(1);
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    // Suggestions on (the default) keeps type-ahead.
+    const on = createGeocodeService({ getConfig: cfg("photon", "http://localhost:2322", true), log: () => {} }).status();
+    expect(on).toMatchObject({ typeahead: true, suggestions: true });
   });
 });
