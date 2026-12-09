@@ -22,6 +22,7 @@ import { initWmsCapabilities } from "./store/wmsCapabilities";
 import { useBrandStore } from "./store/brandStore";
 import { BrandStyleInjector } from "./components/BrandStyleInjector";
 import { BrandingSettingsPage } from "./components/settings/BrandingSettingsPage";
+import { AppSettingsPage } from "./components/settings/AppSettingsPage";
 import { brandPageGuard } from "./components/settings/brandPageGuard";
 import { UNAUTHORIZED_EVENT, PERMISSION_DENIED_EVENT, NAVIGATE_EXPORTS_EVENT, fetchMe, dropFilterView, dropDynamicView, dropCombinationView, listUsers } from "./api/client";
 import { useFilterCombinationStore } from "./store/filterCombinationStore";
@@ -447,7 +448,6 @@ const App = () => {
         parsed.page === "dashboards" ||
         parsed.page === "datasets" ||
         parsed.page === "exports" ||
-        parsed.page === "settings" ||
         parsed.page === "users" ||
         parsed.page === "roles" ||
         parsed.page === "profile" ||
@@ -455,7 +455,9 @@ const App = () => {
         // branding:manage (server enforces too, but don't strand them on the page).
         (parsed.page === "branding" && hasPermission(PERMISSIONS.BRANDING_MANAGE)) ||
         // 142: AI activity is gated by audit:view (server returns 403 too).
-        (parsed.page === "ai-activity" && hasPermission(PERMISSIONS.AUDIT_VIEW))
+        (parsed.page === "ai-activity" && hasPermission(PERMISSIONS.AUDIT_VIEW)) ||
+        // 162: Settings is gated by settings:manage (server returns 403 too).
+        (parsed.page === "settings" && hasPermission(PERMISSIONS.SETTINGS_MANAGE))
       ) {
         setPage(parsed.page);
         if (parsed.page !== "dashboards") {
@@ -568,7 +570,9 @@ const App = () => {
     // 142: same gate for the AI activity page (audit:view).
     if (
       (page === "branding" && !hasPermission(PERMISSIONS.BRANDING_MANAGE)) ||
-      (page === "ai-activity" && !canViewAudit)
+      (page === "ai-activity" && !canViewAudit) ||
+      // 162: same gate for the Settings page (settings:manage).
+      (page === "settings" && !hasPermission(PERMISSIONS.SETTINGS_MANAGE))
     ) {
       setPage("dashboards");
     }
@@ -676,9 +680,7 @@ const App = () => {
         {page === "dashboards" && <DashboardsPage onViewChange={setDashboardViewMode} initialOpenDashboard={initialOpenDashboard} />}
         {page === "datasets" && <DatasetsPage initialOpenTable={initialOpenTable} />}
         {page === "exports" && <ExportsPage />}
-        {page === "settings" && (
-          <div className="muted">Section coming soon.</div>
-        )}
+        {page === "settings" && hasPermission(PERMISSIONS.SETTINGS_MANAGE) && <AppSettingsPage />}
         {page === "branding" && hasPermission(PERMISSIONS.BRANDING_MANAGE) && <BrandingSettingsPage />}
         {page === "users" && <UsersPage />}
         {page === "roles" && <RolesPage />}

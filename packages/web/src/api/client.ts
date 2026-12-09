@@ -5,7 +5,7 @@ import { useToastStore } from "../store/toast";
 import type { FormatSpec } from "../lib/columnFormatter";
 import { comboShortHash } from "../lib/stableComboHash";
 import type { ExportJobStatus } from "../lib/exportFormat";
-import type { RadiusCircle } from "@kinetica-bi/shared";
+import type { RadiusCircle, GeocoderSettings, GeocoderSettingsInput, GeocoderTestResult } from "@kinetica-bi/shared";
 import type { ViewerAiMode, AskRequest, AiDvSpec, AiDvMaterializeRequest, AiDvMaterializeResponse, AiDvDropRequest, AiKeepRequest, AiKeepResponse, AiOp } from "@kinetica-bi/shared";
 import {
   DASHBOARD_VERSION_HEADER,
@@ -215,6 +215,36 @@ export const updateBrandConfig = async (
   });
   if (!response.ok) await throwForStatus(response, "Failed to save brand config");
   return response.json() as Promise<BrandingPutResponse>;
+};
+
+// Phase 162 (ADDR-V24-05): address search (geocoder) settings — settings:manage only.
+// GET /api/settings/geocoder
+export const fetchGeocoderSettings = async (): Promise<GeocoderSettings> => {
+  const response = await apiFetch(`${API_BASE}/api/settings/geocoder`);
+  if (!response.ok) await throwForStatus(response, "Failed to load address search settings");
+  return response.json() as Promise<GeocoderSettings>;
+};
+
+// PUT /api/settings/geocoder — 400 throws Error(server validation message)
+export const saveGeocoderSettings = async (input: GeocoderSettingsInput): Promise<GeocoderSettings> => {
+  const response = await apiFetch(`${API_BASE}/api/settings/geocoder`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
+  if (!response.ok) await throwForStatus(response, "Failed to save address search settings");
+  return response.json() as Promise<GeocoderSettings>;
+};
+
+// POST /api/settings/geocoder/test — tests the UNSAVED values, saves nothing; 400 throws Error(message)
+export const testGeocoderSettings = async (input: GeocoderSettingsInput): Promise<GeocoderTestResult> => {
+  const response = await apiFetch(`${API_BASE}/api/settings/geocoder/test`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
+  if (!response.ok) await throwForStatus(response, "Failed to test address search settings");
+  return response.json() as Promise<GeocoderTestResult>;
 };
 
 // POST /api/branding/logo — upload logo variant (authenticated, branding:manage)
