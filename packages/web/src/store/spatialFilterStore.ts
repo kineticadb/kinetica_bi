@@ -65,6 +65,10 @@ export type Shape = {
   /** Phase 158: radius shapes only. The server filters exactly on this (ST_DWITHIN); `wkt` stays
    *  the 64-gon display polygon used by the map, chips, hash and every older path. */
   circle?: RadiusCircle;
+  /** Phase 160 (ZOOM-V24-04): the map widget this shape was drawn on. Used only to stop auto-zoom
+   *  on the drawing map. Never sent to the server (`toSpatialFilter` projects explicitly) and not
+   *  part of the combination hash (wkt only). Shape edits (Phase 161) must preserve it. */
+  drawnOnWidgetId?: number;
 };
 
 /** Fields an edit may change. Everything else on the Shape is kept as is. */
@@ -105,7 +109,7 @@ export const useSpatialFilterStore = create<State>((set) => ({
   spatialFilterVersion: 0,
   shapeCounter: 0,
 
-  addShape: ({ type, wkt, measurement, label, circle }) =>
+  addShape: ({ type, wkt, measurement, label, circle, drawnOnWidgetId }) =>
     set((s) => {
       const nextCounter = s.shapeCounter + 1;
       const shape: Shape = {
@@ -117,6 +121,8 @@ export const useSpatialFilterStore = create<State>((set) => ({
         addedAt: Date.now(),
         // Only radius shapes get the key, so other shapes keep the exact pre-158 key set.
         ...(circle ? { circle } : {}),
+        // Phase 160: only shapes drawn on a map get the key, so the rest keep the pre-160 key set.
+        ...(drawnOnWidgetId !== undefined ? { drawnOnWidgetId } : {}),
       };
       return {
         shapes: [...s.shapes, shape],

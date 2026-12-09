@@ -454,6 +454,43 @@ describe("MapConfigPanel — quick-260608-rbq loading indicator checkbox", () =>
   });
 });
 
+describe("MapConfigPanel — AZ config checkbox (Phase 160 ZOOM-V24-04)", () => {
+  beforeEach(() => {
+    _storeState.layers = [];
+    vi.clearAllMocks();
+  });
+
+  it("AZ-CFG-1: 'Zoom to the filtered data when filters change' is unchecked when the field is absent (off by default)", () => {
+    render(<MapConfigPanel config={makeConfig()} onChange={vi.fn()} />);
+    const cb = screen.getByRole("checkbox", {
+      name: "Zoom to the filtered data when filters change",
+    }) as HTMLInputElement;
+    expect(cb.checked).toBe(false);
+    expect(screen.getByText("ZOOM TO DATA")).toBeInTheDocument();
+  });
+
+  it("AZ-CFG-2: clicking it turns autoZoomToFilteredData on and keeps the other fields; checked when true", () => {
+    const onChange = vi.fn();
+    const { unmount } = render(
+      <MapConfigPanel config={makeConfig({ syncViewport: true })} onChange={onChange} />,
+    );
+    fireEvent.click(screen.getByRole("checkbox", { name: "Zoom to the filtered data when filters change" }));
+    expect(onChange).toHaveBeenCalledWith({
+      basemap: "osm",
+      title: "Test Map",
+      syncViewport: true,
+      autoZoomToFilteredData: true,
+    });
+    unmount();
+
+    render(<MapConfigPanel config={makeConfig({ autoZoomToFilteredData: true })} onChange={vi.fn()} />);
+    const cb = screen.getByRole("checkbox", {
+      name: "Zoom to the filtered data when filters change",
+    }) as HTMLInputElement;
+    expect(cb.checked).toBe(true);
+  });
+});
+
 /* ------------------------------------------------------------------ */
 /*  Phase 22 — INFO POPUP section tests                               */
 /* ------------------------------------------------------------------ */
