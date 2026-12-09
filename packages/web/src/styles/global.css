@@ -2681,7 +2681,7 @@ input[type="checkbox"],
   padding: var(--space-1) 0;
 }
 
-/* Two-line row (162-07): name, then muted "Type · short address". About 38px tall
+/* Two-line row (162-07): name, then muted "Type · short address". About 36px tall
    (SUGGESTION_ROW_PX in lib/addressSearchView.ts). */
 .address-search-option {
   padding: var(--space-1) var(--space-3);
@@ -2704,7 +2704,8 @@ input[type="checkbox"],
   overflow: hidden;
   text-overflow: ellipsis;
   line-height: 1.35;
-  font-size: var(--text-sm);
+  /* one step below the name (which inherits the field's --text-sm) */
+  font-size: var(--text-xs);
   color: var(--muted);
 }
 
