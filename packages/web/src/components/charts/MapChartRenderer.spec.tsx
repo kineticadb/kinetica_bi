@@ -581,6 +581,45 @@ vi.mock("./MapDrawToolbar", () => ({
   }),
 }));
 
+// Phase 162 (ADDR-V24-01/03): AddressSearchBox stub. The real box is tested in
+// AddressSearchBox.spec.tsx; here only the renderer's wiring (props + callbacks) is asserted.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+let _lastAddrProps: any = null;
+const ADDR_PICK_BBOX = { label: "Box", lon: -73.985, lat: 40.755, bbox: [-73.99, 40.75, -73.98, 40.76] as [number, number, number, number] };
+const ADDR_PICK_POINT = { label: "Pt", lon: -73.9855, lat: 40.758 };
+vi.mock("./AddressSearchBox", () => ({
+  default: vi.fn((props: any) => {
+    _lastAddrProps = props;
+    return (
+      <div
+        data-testid="addr-box"
+        data-typeahead={String(props.typeahead)}
+        data-narrow={String(props.narrow)}
+        data-pinned={String(props.pinned)}
+        data-radius-label={props.radiusAction?.label}
+        data-radius-disabled={String(props.radiusAction?.disabled)}
+        data-radius-title={props.radiusAction?.title}
+      >
+        <button onClick={() => props.onPick(ADDR_PICK_BBOX)}>stub-pick-bbox</button>
+        <button onClick={() => props.onPick(ADDR_PICK_POINT)}>stub-pick-point</button>
+        <button onClick={() => props.onClear()}>stub-clear</button>
+        <button onClick={() => props.radiusAction?.onClick()}>stub-radius</button>
+      </div>
+    );
+  }),
+}));
+
+// Phase 162: geocode status store mock (mutable status, spy load).
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+let mockGeocodeStatus: any = null;
+const mockLoad = vi.fn();
+vi.mock("../../store/geocodeStatusStore", () => {
+  const state = () => ({ status: mockGeocodeStatus, load: mockLoad });
+  const hook = (selector: (s: any) => any) => selector(state());
+  (hook as any).getState = () => state();
+  return { useGeocodeStatusStore: hook };
+});
+
 /* ------------------------------------------------------------------ */
 /*  Phase 29 Plan 03: VectorLayer + VectorSource + WKT mocks           */
 /* ------------------------------------------------------------------ */
@@ -627,8 +666,19 @@ vi.mock("ol/style", () => ({
   Style: vi.fn().mockImplementation(function MockStyle(this: any, opts: any) {
     this._fill = opts?.fill;
     this._stroke = opts?.stroke;
+    // Phase 162: the address pin is an image (Circle) style.
+    this._image = opts?.image;
     this.getFill = vi.fn(() => this._fill);
     this.getStroke = vi.fn(() => this._stroke);
+    this.getImage = vi.fn(() => this._image);
+    return this;
+  }),
+  // Phase 162 (ADDR-V24-03): pin point style.
+  Circle: vi.fn().mockImplementation(function MockCircle(this: any, opts: any) {
+    this._opts = opts;
+    this.getRadius = () => opts?.radius;
+    this.getFill = () => opts?.fill;
+    this.getStroke = () => opts?.stroke;
     return this;
   }),
   Fill: vi.fn().mockImplementation(function MockFill(this: any, opts: any) {
@@ -7453,5 +7503,201 @@ describe("Phase 158 radius from point (RADIUS-V23)", () => {
     expect(inlineField()).toBeNull();
     await clickMap(-8238310, 4970072);
     expect(useSpatialFilterStore.getState().shapes).toHaveLength(0);
+  });
+});
+
+/* ================================================================== */
+/*  Phase 162 address search wiring (ADDR-V24-01/03)                   */
+/* ================================================================== */
+
+describe("Phase 162 address search wiring (ADDR-V24-01/03)", () => {
+  const ENABLED = { enabled: true, provider: "photon", typeahead: true, attribution: "Search data © OpenStreetMap contributors" };
+  const TARGETS = [{ tableId: 10, spatialMode: "latlon", lonCol: "lon", latCol: "lat" }];
+
+  beforeEach(() => {
+    _filterState.filters = {};
+    _filterState.filterVersion = 0;
+    _layersState.layers = [];
+    _filterViewState.views = {};
+    lastMapInstance = null;
+    lastMockView = null;
+    lastResizeObserverCallback = null;
+    lastResizeObserverInstance = null;
+    lastVectorLayerInstance = null;
+    lastVectorSourceInstance = null;
+    allVectorLayerInstances.length = 0;
+    allVectorSourceInstances.length = 0;
+    tileLoadListeners = {};
+    allImageLayerInstances.length = 0;
+    allImageWmsInstances.length = 0;
+    lastViewportElement = null;
+    _lastAddrProps = null;
+    mockGeocodeStatus = null;
+    vi.clearAllMocks();
+    vi.stubGlobal("ResizeObserver", MockResizeObserver);
+    useSpatialFilterStore.getState().clearAll();
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  const renderMap = async (cfg: Record<string, unknown> = {}) => {
+    let out: ReturnType<typeof render>;
+    await act(async () => {
+      out = render(<MapChartRenderer widget={makeWidget(cfg)} tables={defaultTables} />);
+    });
+    return out!;
+  };
+
+  const box = () => screen.queryByTestId("addr-box");
+  const click = async (name: string) => {
+    await act(async () => { fireEvent.click(screen.getByText(name)); });
+  };
+  const pinLayers = () => allVectorLayerInstances.filter((l) => l._zIndex === 10001);
+  const pinFeatureCount = () => pinLayers()[0]?._opts?.source?.getFeatures().length ?? 0;
+  const shapesLayer = () => allVectorLayerInstances.find((l) => l._zIndex === 10000);
+
+  it("ADDRPIN-1: setting off -> no search box and the status is not loaded", async () => {
+    mockGeocodeStatus = ENABLED;
+    await renderMap();
+    expect(box()).toBeNull();
+    expect(mockLoad).not.toHaveBeenCalled();
+  });
+
+  it("ADDRPIN-2: setting on but provider off/unknown -> no box; the status is loaded once", async () => {
+    mockGeocodeStatus = null;
+    await renderMap({ showAddressSearch: true });
+    expect(box()).toBeNull();
+    expect(mockLoad).toHaveBeenCalledTimes(1);
+  });
+
+  it("ADDRPIN-3: setting on + enabled -> box with type-ahead; narrow follows the measured map width", async () => {
+    mockGeocodeStatus = ENABLED;
+    const { container } = await renderMap({ showAddressSearch: true });
+    expect(box()).not.toBeNull();
+    expect(box()!.getAttribute("data-typeahead")).toBe("true");
+    expect(box()!.getAttribute("data-narrow")).toBe("false");
+    const canvas = container.querySelector(".widget-map-canvas") as HTMLElement;
+    Object.defineProperty(canvas, "clientWidth", { value: 300, configurable: true });
+    await act(async () => { lastResizeObserverCallback?.([], {} as ResizeObserver); });
+    expect(box()!.getAttribute("data-narrow")).toBe("true");
+    Object.defineProperty(canvas, "clientWidth", { value: 800, configurable: true });
+    await act(async () => { lastResizeObserverCallback?.([], {} as ResizeObserver); });
+    expect(box()!.getAttribute("data-narrow")).toBe("false");
+  });
+
+  it("ADDRPIN-4: getView reads the current view in EPSG:4326 at request time", async () => {
+    mockGeocodeStatus = ENABLED;
+    await renderMap({ showAddressSearch: true });
+    const v = _lastAddrProps.getView();
+    expect(v.lon).toBeCloseTo(100 / 111320, 9);
+    expect(v.lat).toBeCloseTo(200 / 111320, 9);
+    expect(v.zoom).toBe(10);
+    expect(v.bbox).toEqual([0, 0, 100 / 111320, 100 / 111320]);
+  });
+
+  it("ADDRPIN-5: a bbox pick fits the view; a point pick centres at zoom max(current, 16)", async () => {
+    mockGeocodeStatus = ENABLED;
+    await renderMap({ showAddressSearch: true });
+    lastMockView.fit.mockClear();
+    lastMockView.animate.mockClear();
+    await click("stub-pick-bbox");
+    expect(lastMockView.fit).toHaveBeenCalledTimes(1);
+    expect(lastMockView.fit).toHaveBeenCalledWith(
+      ADDR_PICK_BBOX.bbox.map((n) => n / 111320),
+      { padding: [40, 40, 40, 40], maxZoom: 17, duration: 300 },
+    );
+    await click("stub-pick-point");
+    expect(lastMockView.animate).toHaveBeenCalledWith({
+      center: [ADDR_PICK_POINT.lon / 111320, ADDR_PICK_POINT.lat / 111320],
+      zoom: 16,
+      duration: 300,
+    });
+  });
+
+  it("ADDRPIN-6: one lazily created pin layer above the shapes; a new pick replaces the pin; clear removes it", async () => {
+    mockGeocodeStatus = ENABLED;
+    await renderMap({ showAddressSearch: true });
+    expect(pinLayers()).toHaveLength(0);
+    const shapesBefore = shapesLayer()!._opts.source.getFeatures().length;
+    await click("stub-pick-bbox");
+    expect(pinLayers()).toHaveLength(1);
+    expect(lastMapInstance.addLayer).toHaveBeenCalledWith(pinLayers()[0]);
+    expect(pinFeatureCount()).toBe(1);
+    expect(box()!.getAttribute("data-pinned")).toBe("true");
+    await click("stub-pick-point");
+    expect(pinLayers()).toHaveLength(1);
+    expect(pinFeatureCount()).toBe(1);
+    await click("stub-clear");
+    expect(pinFeatureCount()).toBe(0);
+    expect(box()!.getAttribute("data-pinned")).toBe("false");
+    expect(shapesLayer()!._opts.source.getFeatures().length).toBe(shapesBefore);
+  });
+
+  it("ADDRPIN-7: Radius filter here uses the remembered radius, is disabled without targets, adds one radius shape", async () => {
+    mockGeocodeStatus = ENABLED;
+    const view = await renderMap({ showAddressSearch: true });
+    expect(box()!.getAttribute("data-radius-label")).toBe("Radius filter here (500 m)");
+    expect(box()!.getAttribute("data-radius-disabled")).toBe("true");
+    expect(box()!.getAttribute("data-radius-title")).toBe(
+      "Radius filter: no tables configured; add targets in widget config.",
+    );
+    view.unmount();
+
+    await renderMap({ showAddressSearch: true, spatialTargets: TARGETS });
+    expect(box()!.getAttribute("data-radius-disabled")).toBe("false");
+    await act(async () => { useRadiusPrefStore.getState().setPref(10, { value: 2, unit: "km" }); });
+    expect(box()!.getAttribute("data-radius-label")).toBe("Radius filter here (2 km)");
+    await click("stub-pick-point");
+    await click("stub-radius");
+    const shapes = useSpatialFilterStore.getState().shapes;
+    expect(shapes).toHaveLength(1);
+    expect(shapes[0].type).toBe("radius");
+    expect(shapes[0].circle).toEqual({ lon: ADDR_PICK_POINT.lon, lat: ADDR_PICK_POINT.lat, radiusM: 2000 });
+    expect(pinFeatureCount()).toBe(1);
+  });
+
+  it("ADDRPIN-8: the loading badge moves below the search box only while the box is shown", async () => {
+    _layersState.layers = [makeLayer({ id: 1, position: 0, table_id: 10 })];
+    mockGeocodeStatus = ENABLED;
+    const view = await renderMap({ showAddressSearch: true });
+    await act(async () => { tileLoadListeners["imageloadstart"]?.forEach((fn) => fn()); });
+    let badge = document.querySelector(".widget-map-loading-badge");
+    expect(badge).not.toBeNull();
+    expect(badge!.classList.contains("widget-map-loading-badge--below-search")).toBe(true);
+    view.unmount();
+
+    tileLoadListeners = {};
+    await renderMap();
+    await act(async () => { tileLoadListeners["imageloadstart"]?.forEach((fn) => fn()); });
+    badge = document.querySelector(".widget-map-loading-badge");
+    expect(badge).not.toBeNull();
+    expect(badge!.classList.contains("widget-map-loading-badge--below-search")).toBe(false);
+  });
+
+  it("ADDRPIN-9: the pin style is a 7 px accent-2 dot with a bg edge", async () => {
+    mockGeocodeStatus = ENABLED;
+    await renderMap({ showAddressSearch: true });
+    await click("stub-pick-point");
+    const style = pinLayers()[0]._styleFn();
+    const img = style.getImage();
+    const colors = readShapeColors();
+    expect(img.getRadius()).toBe(7);
+    expect(img.getFill().getColor()).toBe(colors.stroke);
+    expect(img.getStroke().getColor()).toBe(colors.edge);
+    expect(img.getStroke().getWidth()).toBe(3);
+  });
+
+  it("ADDRPIN-10: turning the setting off removes the pin", async () => {
+    mockGeocodeStatus = ENABLED;
+    const view = await renderMap({ showAddressSearch: true });
+    await click("stub-pick-point");
+    expect(pinFeatureCount()).toBe(1);
+    await act(async () => {
+      view.rerender(<MapChartRenderer widget={makeWidget({ showAddressSearch: false })} tables={defaultTables} />);
+    });
+    expect(box()).toBeNull();
+    expect(pinFeatureCount()).toBe(0);
   });
 });
