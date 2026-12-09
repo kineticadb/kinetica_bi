@@ -154,19 +154,17 @@ describe("shapeEdit — Phase 161", () => {
       expect.arrayContaining([[0, 0], [100, 0], [100, 50], [0, 50], [50, 0], [100, 25], [50, 50], [0, 25]]),
     );
 
+    // 161-06: circles show only the edge (resize) handle, no centre handle.
     const hc = editHandles({ shape: CIRC, coords: [circleRing([0, 0], 100)] });
-    expect(hc.points).toHaveLength(2);
-    expect(hc.points[0][0]).toBeCloseTo(0, 6);
+    expect(hc.points).toHaveLength(1);
+    expect(hc.points[0][0]).toBeCloseTo(100, 6);
     expect(hc.points[0][1]).toBeCloseTo(0, 6);
-    expect(hc.points[1][0]).toBeCloseTo(100, 6);
-    expect(hc.points[1][1]).toBeCloseTo(0, 6);
 
     const rc = radiusCoords();
     const hr = editHandles({ shape: RADIUS, coords: rc });
-    expect(hr.points).toHaveLength(2);
+    expect(hr.points).toHaveLength(1);
     const maxX = Math.max(...rc[0].map((c) => c[0]));
-    expect(hr.points[1][0]).toBe(maxX);
-    expect(hr.points[0][0]).toBeCloseTo(radiusCenterXY(RC)[0], 6);
+    expect(hr.points[0][0]).toBe(maxX);
 
     const hl = editHandles({ shape: LASSO, coords: close(S) });
     expect(hl.points).toEqual(S);
@@ -306,6 +304,24 @@ describe("shapeEdit — Phase 161", () => {
     expect(p.label).toBe("Within 750 m of 40.7580, -73.9855");
     expect(p.measurement).toBe("750 m");
     expect(p.wkt).toBe(buildRadiusShape({ lon: RC.lon, lat: RC.lat, radiusM: 750, unit: "m" }).wkt);
+  });
+
+  it("EDIT-MATH-15: a selected circle has exactly 1 handle (the edge); inside still moves, a tiny circle's centre is no target", () => {
+    for (const [shape, coords] of [
+      [CIRC, [circleRing([0, 0], 100)]],
+      [RADIUS, radiusCoords()],
+    ] as const) {
+      const h = editHandles({ shape, coords: coords as number[][][] });
+      expect(h.points).toHaveLength(1);
+      expect(h.midpoints).toHaveLength(0);
+    }
+    // Inside (including the centre) is still a move.
+    const circ = [circleRing([0, 0], 100)];
+    expect(hitTestEdit({ shape: CIRC, coords: circ, p: [0, 0], tol: 5 })).toEqual({ kind: "move" });
+    expect(hitTestEdit({ shape: CIRC, coords: circ, p: [-40, 30], tol: 5 })).toEqual({ kind: "move" });
+    // No centre hit target: on a circle smaller than the tolerance the centre is the edge (resize).
+    const tiny = [circleRing([0, 0], 3)];
+    expect(hitTestEdit({ shape: CIRC, coords: tiny, p: [0, 0], tol: 5 })).toEqual({ kind: "resize" });
   });
 
   it("EDIT-MATH-14: cursorForHandle", () => {

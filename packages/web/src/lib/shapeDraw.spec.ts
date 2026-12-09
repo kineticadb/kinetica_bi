@@ -37,21 +37,34 @@ describe("formatDistance — km/m switchover (DRAW-V15-05)", () => {
   });
 });
 
-describe("formatArea — km²/m² switchover (DRAW-V15-05)", () => {
-  it("returns '850 m²' for 850 (0 decimals; superscript-2 character U+00B2)", () => {
+describe("formatArea — AREA-FMT readable area labels (161-06 operator review)", () => {
+  // Rule: < 100,000 m² -> whole m² with a thousands separator; from 100,000 m² (0.1 km²) -> km²
+  // with 2 significant digits below 10 km², whole km² (thousands separator) from 10 km².
+  it("AREA-FMT-1: small areas stay in m², whole, with a thousands separator", () => {
     expect(formatArea(850)).toBe("850 m²");
+    expect(formatArea(8450.4)).toBe("8,450 m²");
+    expect(formatArea(99_999)).toBe("99,999 m²");
+    expect(formatArea(0)).toBe("0 m²");
   });
 
-  it("returns '999999 m²' for 999999 (just below km² switchover)", () => {
-    expect(formatArea(999999)).toBe("999999 m²");
-  });
-
-  it("returns '1.0 km²' for 1000000 (switchover at exactly 1_000_000 m²)", () => {
+  it("AREA-FMT-2: from 0.1 km² the label is km² with 2 significant digits", () => {
+    expect(formatArea(100_000)).toBe("0.10 km²");
+    expect(formatArea(339_602)).toBe("0.34 km²");
+    expect(formatArea(999_999)).toBe("1.0 km²");
     expect(formatArea(1_000_000)).toBe("1.0 km²");
+    expect(formatArea(1_234_567)).toBe("1.2 km²");
+    expect(formatArea(9_940_000)).toBe("9.9 km²");
   });
 
-  it("returns '12.4 km²' for 12400000", () => {
-    expect(formatArea(12_400_000)).toBe("12.4 km²");
+  it("AREA-FMT-3: from 10 km² the label is whole km² with a thousands separator", () => {
+    expect(formatArea(12_400_000)).toBe("12 km²");
+    expect(formatArea(15_200_000)).toBe("15 km²");
+    expect(formatArea(1_234_500_000)).toBe("1,235 km²");
+  });
+
+  it("AREA-FMT-4: values that round onto a boundary take the bigger unit", () => {
+    expect(formatArea(99_999.6)).toBe("0.10 km²");
+    expect(formatArea(9_960_000)).toBe("10 km²");
   });
 });
 
@@ -195,7 +208,7 @@ describe("Phase 29 (DRAW-V15-04..06) lib/shapeDraw helpers", () => {
         [x0, y0],
       ]]);
       const out = computeMeasurement("lasso", poly);
-      expect(out).toMatch(/^\d+(\.\d+)? (km²|m²)$/);
+      expect(out).toMatch(/^[\d,]+(\.\d+)? (km²|m²)$/);
     });
 
     it("C4: small bbox <1 km on each side produces meters string", () => {
@@ -223,7 +236,7 @@ describe("Phase 29 (DRAW-V15-04..06) lib/shapeDraw helpers", () => {
         [x0, y0],
       ]]);
       const out = computeMeasurement("lasso", poly);
-      expect(out).toMatch(/^\d+ m²$/);
+      expect(out).toMatch(/^\d{1,3}(,\d{3})* m²$/);
     });
   });
 

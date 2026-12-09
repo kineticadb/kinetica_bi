@@ -7,6 +7,9 @@ import { render, fireEvent, screen, cleanup } from "@testing-library/react";
 import MapDrawToolbar from "./MapDrawToolbar";
 import type { DrawMode } from "../../lib/shapeDraw";
 
+const EDIT_TITLE =
+  "Edit shapes: drag to move or reshape; Alt-click (Option-click) a lasso point to remove it; Delete removes the selected shape";
+
 describe("MapDrawToolbar (DRAW-V15-01)", () => {
   beforeEach(() => { cleanup(); });
 
@@ -246,7 +249,7 @@ describe("MapDrawToolbar (DRAW-V15-01)", () => {
       ["Draw lasso", "Lasso filter on demo.nyctaxi"],
       ["Draw circle", "Circle filter on demo.nyctaxi"],
       ["Radius from point", "Radius filter on demo.nyctaxi"],
-      ["Edit shapes", "Edit shapes"],
+      ["Edit shapes", EDIT_TITLE],
     ]);
     // Radius icon is location-crosshairs (crosshair + ring), not the old bullseye.
     const radiusSvg = screen.getByLabelText("Radius from point").querySelector("svg");
@@ -262,6 +265,20 @@ describe("MapDrawToolbar (DRAW-V15-01)", () => {
   });
 
   // Phase 161 (EDIT-V24-01): the 7th "Edit shapes" button.
+  // 161-06 (operator review): the hover text explains the edit gestures.
+  it("EDIT-TB-6: the enabled Edit shapes title explains the gestures; disabled keeps the no-tables wording", () => {
+    const { unmount } = renderToolbar({ eligibleTargetTableNames: ["demo.nyctaxi"] });
+    const btn = screen.getByLabelText("Edit shapes");
+    expect(btn.getAttribute("title")).toBe(
+      "Edit shapes: drag to move or reshape; Alt-click (Option-click) a lasso point to remove it; Delete removes the selected shape",
+    );
+    unmount();
+    renderToolbar({ eligibleTargetTableNames: [] });
+    expect(screen.getByLabelText("Edit shapes").getAttribute("title")).toBe(
+      "Edit shapes: no tables configured; add targets in widget config.",
+    );
+  });
+
   it("EDIT-TB-2: Edit shapes is the 7th mode button, before Clear all shapes, with the pen-to-square icon", () => {
     renderToolbar({ shapesCount: 2, eligibleTargetTableNames: ["demo.nyctaxi"] });
     const labels = screen.getAllByRole("button").map((b) => b.getAttribute("aria-label"));
@@ -273,11 +290,11 @@ describe("MapDrawToolbar (DRAW-V15-01)", () => {
     expect(svg?.getAttribute("data-icon")).toBe("pen-to-square");
   });
 
-  it("EDIT-TB-3: with tables -> enabled, titled 'Edit shapes', click arms edit; active re-click is a no-op", () => {
+  it("EDIT-TB-3: with tables -> enabled, titled with the gesture help, click arms edit; active re-click is a no-op", () => {
     const { onModeChange, unmount } = renderToolbar({ eligibleTargetTableNames: ["demo.nyctaxi"] });
     const btn = screen.getByLabelText("Edit shapes") as HTMLButtonElement;
     expect(btn.disabled).toBe(false);
-    expect(btn.getAttribute("title")).toBe("Edit shapes");
+    expect(btn.getAttribute("title")).toBe(EDIT_TITLE);
     fireEvent.click(btn);
     expect(onModeChange).toHaveBeenCalledTimes(1);
     expect(onModeChange).toHaveBeenCalledWith("edit");

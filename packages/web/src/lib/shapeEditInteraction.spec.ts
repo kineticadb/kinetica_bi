@@ -178,6 +178,19 @@ describe("ShapeEditInteraction — Phase 161", () => {
     near(center, [0, 0]);
   });
 
+  it("EDIT-INT-14: a drag circle moves by an inside drag away from its edge (161-06: no centre handle)", () => {
+    const t = target(makeShape("circle", CIRCLE()), CIRCLE());
+    const s = setup(t);
+    expect(s.a.handleDownEvent(ev("pointerdown", [-300, 400]))).toBe(true);
+    s.a.handleDragEvent(ev("pointerdrag", [-100, 500]));
+    s.a.handleUpEvent(ev("pointerup", [-100, 500]));
+    expect(s.onCommit).toHaveBeenCalledTimes(1);
+    const patch = s.onCommit.mock.calls[0][1];
+    const { center, radius } = circleFromRing(openRing(readWkt(patch.wkt)));
+    expect(Math.abs(radius - 1000)).toBeLessThan(1e-3);
+    near(center, [200, 100]);
+  });
+
   it("EDIT-INT-8: a radius circle resizes by its ring and moves by its centre, keeping exact circle metadata", () => {
     // resize
     let t = radiusTarget();
