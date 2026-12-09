@@ -43,7 +43,7 @@ import type Control from "ol/control/Control";
 import Overlay from "ol/Overlay";
 import VectorLayer from "ol/layer/Vector";
 import VectorSource from "ol/source/Vector";
-import { Style, Fill, Stroke, Circle as CircleStyle } from "ol/style";
+import { Style, Fill, Stroke } from "ol/style";
 import Feature from "ol/Feature";
 import Point from "ol/geom/Point";
 import WKT from "ol/format/WKT";
@@ -132,7 +132,13 @@ import {
   PICK_FIT,
   PICK_POINT_MIN_ZOOM,
   PICK_ANIMATE_MS,
+  suggestionRowsFor,
+  fitPaddingPx,
+  circleFitExtent,
+  radiusLabelPlacement,
+  RADIUS_FIT_MS,
 } from "../../lib/addressSearchView";
+import { createPinStyleCache } from "../../lib/addressPin";
 import { buildDrawTooltip } from "../../lib/drawTooltip";
 import type { GeocodeResult } from "@kinetica-bi/shared";
 import MapZoomToolbar from "./MapZoomToolbar";
@@ -927,9 +933,16 @@ export default function MapChartRenderer({ widget, tables = [] }: Props) {
   const searchShown = showAddressSearchSetting && !!geocodeStatus?.enabled;
   const [mapWidth, setMapWidth] = useState(0);
   const narrow = mapWidth > 0 && mapWidth < NARROW_MAP_PX;
+  // 162-07: the suggestion list shows only the rows that fit in about half the map height.
+  const [mapHeight, setMapHeight] = useState(0);
+  const suggestionRows = suggestionRowsFor(mapHeight);
   const pinLayerRef = useRef<VectorLayer<VectorSource> | null>(null);
   const pinSourceRef = useRef<VectorSource | null>(null);
   const [pinned, setPinned] = useState<GeocodeResult | null>(null);
+  // 162-07: Effect 7 (shape sync) reads the pin through a ref and re-runs on this primitive key.
+  const pinnedRef = useRef<GeocodeResult | null>(null);
+  pinnedRef.current = pinned;
+  const pinKey = pinned ? `${pinned.lon},${pinned.lat}` : "";
 
   // ── Phase 29 (SHAPE-V15-01..03): Vector overlay refs ─────────────────────
   // vectorLayerRef + vectorSourceRef are set in Effect 1 and disposed in Effect 1's cleanup.
@@ -1154,8 +1167,11 @@ export default function MapChartRenderer({ widget, tables = [] }: Props) {
     const ro = new ResizeObserver(() => {
       map.updateSize();
       // 162: same observer feeds the search box's narrow mode; a second observer would break
-      // the Fix D spec mock (it keeps only the last instance).
-      if (mountedRef.current) setMapWidth(containerRef.current?.clientWidth ?? 0);
+      // the Fix D spec mock (it keeps only the last instance). 162-07: height feeds the list rows.
+      if (mountedRef.current) {
+        setMapWidth(containerRef.current?.clientWidth ?? 0);
+        setMapHeight(containerRef.current?.clientHeight ?? 0);
+      }
     });
     ro.observe(containerRef.current);
 
@@ -2127,13 +2143,23 @@ export default function MapChartRenderer({ widget, tables = [] }: Props) {
         const el = overlay.getElement() as HTMLElement | null;
         if (el) el.textContent = shape.measurement;
       }
-      // Position overlay at polygon interior point (works for non-convex lassos).
-      const interior = geom.getInteriorPoint().getCoordinates();
-      overlay.setPosition([interior[0], interior[1]]);
+      // 162-07: while a search pin stands on this circle's centre, hang the label below the
+      // centre so the pin stays visible; otherwise centre it on the shape.
+      const pin = pinnedRef.current;
+      const place = radiusLabelPlacement(shape, pin);
+      overlay.setPositioning(place.positioning);
+      overlay.setOffset(place.offset);
+      if (place.atPin && pin) {
+        overlay.setPosition(transform([pin.lon, pin.lat], "EPSG:4326", "EPSG:3857"));
+      } else {
+        // Position overlay at polygon interior point (works for non-convex lassos).
+        const interior = geom.getInteriorPoint().getCoordinates();
+        overlay.setPosition([interior[0], interior[1]]);
+      }
     }
     // No explicit cleanup beyond Effect 1's overlay-clear — overlay set/delete is managed in-effect.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [shapesKey, showShapeMeasurements]);
+  }, [shapesKey, showShapeMeasurements, pinKey]);
 
   // ── Effect 8 (Phase 29 DRAW-V15-04..06): OL Draw interaction lifecycle ───
   // Mounts a new Draw interaction per draw mode; drawstart adds a live measurement tooltip
@@ -2382,20 +2408,14 @@ export default function MapChartRenderer({ widget, tables = [] }: Props) {
     let source = pinSourceRef.current;
     if (!source || !pinLayerRef.current) {
       source = new VectorSource();
-      // Pin colours read the same tokens as drawn shapes (--accent-2 fill, --bg edge) per call.
+      // 162-07: a map-pin marker (lib/addressPin), tip on the point. Colours read the same tokens
+      // as drawn shapes (--accent-2 fill, --bg edge) per call; the style is rebuilt only when
+      // they change (theme/brand: the token observer calls layer.changed()).
+      const pinStyleFor = createPinStyleCache();
       const layer = new VectorLayer({
         source,
         zIndex: PIN_Z_INDEX,
-        style: () => {
-          const c = readShapeColors();
-          return new Style({
-            image: new CircleStyle({
-              radius: 7,
-              fill: new Fill({ color: c.stroke }),
-              stroke: new Stroke({ color: c.edge, width: 3 }),
-            }),
-          });
-        },
+        style: () => pinStyleFor(readShapeColors()),
       });
       map.addLayer(layer);
       pinLayerRef.current = layer;
@@ -2425,7 +2445,14 @@ export default function MapChartRenderer({ widget, tables = [] }: Props) {
         if (!pinned) return;
         // Same per-map remembered radius the Radius tool pre-fills and the inline field updates.
         const shape = radiusShapeForPick(pinned, useRadiusPrefStore.getState().getPref(widget.id));
-        if (shape) useSpatialFilterStore.getState().addShape(shape);
+        if (!shape) return;
+        useSpatialFilterStore.getState().addShape(shape);
+        // 162-07: show the whole circle (same padding rule as 160's Zoom to layer).
+        const map = mapRef.current;
+        if (map) {
+          const pad = fitPaddingPx(map.getSize());
+          map.getView().fit(circleFitExtent(shape.circle), { padding: [pad, pad, pad, pad], duration: RADIUS_FIT_MS });
+        }
       },
     }),
     [radiusPref, eligibleTargetTableNames, pinned, widget.id],
@@ -2688,6 +2715,7 @@ export default function MapChartRenderer({ widget, tables = [] }: Props) {
           onClear={handleAddressClear}
           pinned={!!pinned}
           radiusAction={addressRadiusAction}
+          maxRows={suggestionRows}
         />
       )}
 

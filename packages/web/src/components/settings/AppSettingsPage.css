@@ -35,6 +35,15 @@
   color: var(--text);
 }
 
+/* 162-07: the Address search form (provider, URL, checkbox, notes, Test/Save, result)
+   in a ~480px column; the heading and intro keep the section width. */
+.app-settings-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  max-width: 480px;
+}
+
 /* Third-party privacy note (public Nominatim only, ADDR-V24-07). */
 .app-settings-note {
   margin: 0;

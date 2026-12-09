@@ -6,8 +6,10 @@
  * are used so the renderer spec's proj mock covers this module too.
  */
 import { transform, transformExtent } from "ol/proj";
+import { circular } from "ol/geom/Polygon";
 import type { GeocodeResult, GeocodeView } from "@kinetica-bi/shared";
 import { buildRadiusShape, formatRadiusValue, parseRadiusInput, type RadiusUnit } from "./radiusShape";
+import type { RadiusCircle } from "@kinetica-bi/shared";
 
 /** The pin sits above the drawn-shapes layer (zIndex 10000). */
 export const PIN_Z_INDEX = 10001;
@@ -60,4 +62,73 @@ export function radiusShapeForPick(
 export function radiusActionLabel(pref: { value: number; unit: RadiusUnit }): string {
   const m = pref.unit === "km" ? pref.value * 1000 : pref.value;
   return `Radius filter here (${formatRadiusValue(m, pref.unit)})`;
+}
+
+// ── 162-07 (operator review 162-3a / 162-8) ──────────────────────────────
+
+export const SUGGESTION_MAX_ROWS = 6;
+/** One two-line result row (name + "Type · short address"), px. */
+export const SUGGESTION_ROW_PX = 40;
+/** What sits above/below the rows: the field's top offset + field + gap + list padding + footer, px. */
+export const SUGGESTION_CHROME_PX = 64;
+
+/**
+ * How many result rows fit in about half the map's height: max 6, min 1. 0 (not measured
+ * yet) shows the max.
+ */
+export function suggestionRowsFor(mapHeightPx: number): number {
+  if (!(mapHeightPx > 0)) return SUGGESTION_MAX_ROWS;
+  const n = Math.floor((mapHeightPx / 2 - SUGGESTION_CHROME_PX) / SUGGESTION_ROW_PX);
+  return Math.max(1, Math.min(SUGGESTION_MAX_ROWS, n));
+}
+
+/** "Radius filter here" fit animation, ms. */
+export const RADIUS_FIT_MS = 350;
+
+/**
+ * Fit padding: 8% of the map's smaller side, clamped to 16-48 px.
+ * DUPLICATE of 160's Zoom to layer padding rule (branch feat/zoom-to-layer); unify on merge.
+ */
+export function fitPaddingPx(size: number[] | undefined): number {
+  const w = size?.[0] ?? 0;
+  const h = size?.[1] ?? 0;
+  const side = Math.min(w, h);
+  if (!(side > 0)) return 16;
+  return Math.max(16, Math.min(48, Math.round(side * 0.08)));
+}
+
+/** The drawn circle's extent in EPSG:3857 (same 64-gon the radius shape uses). */
+export function circleFitExtent(circle: RadiusCircle): number[] {
+  const ext = circular([circle.lon, circle.lat], circle.radiusM, 64).getExtent();
+  return transformExtent(ext, "EPSG:4326", "EPSG:3857");
+}
+
+export type LabelPlacement = {
+  positioning: "center-center" | "top-center";
+  offset: [number, number];
+  /** True: place the label at the pin (= the circle centre), not the polygon's interior point. */
+  atPin: boolean;
+};
+
+/** Below-centre gap for the radius label while the pin stands on the centre, px. */
+const LABEL_BELOW_PX = 6;
+const SAME_POINT_DEG = 1e-9;
+
+/**
+ * The radius measurement label is centred on its shape, except while a search pin sits on
+ * that circle's centre: then it hangs below the centre so the pin (drawn above the point)
+ * stays visible.
+ */
+export function radiusLabelPlacement(
+  shape: { type: string; circle?: { lon: number; lat: number } },
+  pin: { lon: number; lat: number } | null,
+): LabelPlacement {
+  const c = shape.circle;
+  if (
+    shape.type === "radius" && c && pin &&
+    Math.abs(c.lon - pin.lon) < SAME_POINT_DEG && Math.abs(c.lat - pin.lat) < SAME_POINT_DEG
+  ) {
+    return { positioning: "top-center", offset: [0, LABEL_BELOW_PX], atPin: true };
+  }
+  return { positioning: "center-center", offset: [0, 0], atPin: false };
 }

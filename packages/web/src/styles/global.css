@@ -2673,22 +2673,39 @@ input[type="checkbox"],
   overflow: hidden;
 }
 
-/* 6 rows visible, scrolls when the map is short. */
+/* 162-07: the box shows only the rows that fit in about half the map (maxRows, max 6),
+   so the list never needs its own scroll bar. */
 .address-search-results {
   list-style: none;
   margin: 0;
   padding: var(--space-1) 0;
-  max-height: 13.5em;
-  overflow-y: auto;
 }
 
+/* Two-line row (162-07): name, then muted "Type · short address". About 40px tall
+   (SUGGESTION_ROW_PX in lib/addressSearchView.ts). */
 .address-search-option {
   padding: var(--space-1) var(--space-3);
   color: var(--text);
   cursor: pointer;
+}
+
+.address-search-option-name {
+  display: block;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  line-height: 1.35;
+}
+
+/* Stays muted on the highlighted row (the name turns accent). */
+.address-search-option-detail {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  line-height: 1.35;
+  font-size: var(--text-sm);
+  color: var(--muted);
 }
 
 .address-search-option.is-active,

@@ -37,7 +37,7 @@ describe("useGeocodeStatusStore (ADDR-V24-01)", () => {
     await useGeocodeStatusStore.getState().load();
     expect(fetchGeocodeStatus).toHaveBeenCalledTimes(3);
     expect(useGeocodeStatusStore.getState().status).toEqual({
-      enabled: false, provider: "off", typeahead: false, attribution: "",
+      enabled: false, provider: "off", typeahead: false, suggestions: false, attribution: "",
     });
   });
 });

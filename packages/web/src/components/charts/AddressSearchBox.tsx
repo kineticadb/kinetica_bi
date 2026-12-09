@@ -45,6 +45,8 @@ export type AddressSearchBoxProps = {
   /** A pin is on the map: show the action row and the × button. */
   pinned: boolean;
   radiusAction?: { label: string; disabled: boolean; title: string; onClick: () => void };
+  /** 162-07: show at most this many result rows (the map passes what fits in ~half its height). */
+  maxRows?: number;
   search?: (req: GeocodeSearchRequest, signal: AbortSignal) => Promise<GeocodeResponse>;
 };
 
@@ -52,6 +54,12 @@ const OSM_LINK_TEXT = "OpenStreetMap contributors";
 const OSM_COPYRIGHT_URL = "https://www.openstreetmap.org/copyright";
 
 const stop = (e: SyntheticEvent) => e.stopPropagation();
+
+/** Without a maxRows prop: the provider's own limit. */
+const GEOCODE_MAX_ROWS = 6;
+
+/** 162-07 line 2: "Type · short address" (either part may be missing). */
+const rowDetail = (r: GeocodeResult): string => [r.type, r.shortAddress].filter(Boolean).join(" · ");
 
 function Attribution({ text }: { text: string }) {
   const at = text.indexOf(OSM_LINK_TEXT);
@@ -69,6 +77,7 @@ function Attribution({ text }: { text: string }) {
 
 export default function AddressSearchBox(p: AddressSearchBoxProps) {
   const { typeahead, attribution, narrow, getView, onPick, onClear, pinned, radiusAction } = p;
+  const maxRows = Math.max(1, p.maxRows ?? GEOCODE_MAX_ROWS);
   const search = p.search ?? geocodeSearch;
 
   const listId = useId();
@@ -76,7 +85,9 @@ export default function AddressSearchBox(p: AddressSearchBoxProps) {
 
   const [expanded, setExpanded] = useState(false);
   const [text, setText] = useState("");
-  const [results, setResults] = useState<GeocodeResult[]>([]);
+  const [allResults, setResults] = useState<GeocodeResult[]>([]);
+  // 162-07: only the rows that fit are shown (and reachable with the arrow keys).
+  const results = allResults.slice(0, maxRows);
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(-1);
   const [message, setMessage] = useState<string | null>(null);
@@ -345,7 +356,8 @@ export default function AddressSearchBox(p: AddressSearchBoxProps) {
                       }}
                       onMouseEnter={() => setActive(i)}
                     >
-                      {r.label}
+                      <span className="address-search-option-name">{r.name || r.label}</span>
+                      {rowDetail(r) && <span className="address-search-option-detail">{rowDetail(r)}</span>}
                     </li>
                   ))}
                 </ul>

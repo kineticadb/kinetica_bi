@@ -9,7 +9,7 @@ import { create } from "zustand";
 import type { GeocodeStatus } from "@kinetica-bi/shared";
 import { fetchGeocodeStatus } from "../api/client";
 
-const OFF_STATUS: GeocodeStatus = { enabled: false, provider: "off", typeahead: false, attribution: "" };
+const OFF_STATUS: GeocodeStatus = { enabled: false, provider: "off", typeahead: false, suggestions: false, attribution: "" };
 
 type GeocodeStatusState = {
   status: GeocodeStatus | null;
