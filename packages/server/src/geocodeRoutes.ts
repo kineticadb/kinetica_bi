@@ -42,7 +42,7 @@ function sendGeocodeError(res: Response, e: unknown): void {
       return;
     case "suggestNotAllowed":
       res.status(400).json({
-        error: "Suggestions are not available with this provider. Press Enter to search.",
+        error: "Suggestions while typing are off for address search. Press Enter to search.",
         code: GEOCODE_ERROR_CODES.suggestNotAllowed,
       });
       return;

@@ -90,7 +90,9 @@ export function createGeocodeService(deps: GeocodeServiceDeps = {}) {
     status(): GeocodeStatus {
       const c = getConfig();
       const enabled = c.provider === "nominatim_public" || (c.provider === "photon" && !!c.url);
-      return { enabled, provider: c.provider, typeahead: c.provider === "photon", attribution: GEOCODE_ATTRIBUTION };
+      // 162-07: only Photon can suggest, and only while "Suggestions while typing" is on.
+      const typeahead = c.provider === "photon" && c.suggestions !== false;
+      return { enabled, provider: c.provider, typeahead, suggestions: c.suggestions !== false, attribution: GEOCODE_ATTRIBUTION };
     },
 
     async search(req: GeocodeSearchRequest): Promise<GeocodeResponse> {
@@ -100,6 +102,8 @@ export function createGeocodeService(deps: GeocodeServiceDeps = {}) {
         return { results: await nominatimSearch(req.q, req.mode, req.view), attribution: GEOCODE_ATTRIBUTION };
       }
       if (c.provider === "photon" && c.url) {
+        // 162-07: with suggestions off, Photon is Enter-only like public Nominatim.
+        if (req.mode === "suggest" && c.suggestions === false) throw new GeocodeError("suggestNotAllowed");
         return { results: await photonSearch(c.url, req.q, req.view), attribution: GEOCODE_ATTRIBUTION };
       }
       throw new GeocodeError("off");

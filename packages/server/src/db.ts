@@ -351,7 +351,9 @@ const SCHEMA_DDL = `
     provider    TEXT NOT NULL DEFAULT 'off',
     url         TEXT,
     updated_at  TEXT,
-    updated_by  TEXT
+    updated_by  TEXT,
+    -- 162-07: "Suggestions while typing" (1 = on, the default).
+    suggestions INTEGER NOT NULL DEFAULT 1
   );
 
   -- v1.25 Phase 125 (SSYNC-V125-16/-17): per-table sync history. Shape copied from
@@ -624,6 +626,15 @@ export const createDb = (dbPath: string): Database.Database => {
   }
   if (!brandColNames.has("favicon_updated_at")) {
     instance.exec("ALTER TABLE brand_config ADD COLUMN favicon_updated_at TEXT");
+  }
+
+  // v2.4 Phase 162-07: "Suggestions while typing" on geocoder_config for DBs created before
+  // it existed. Additive; the existing row gets the default (on).
+  const geoCols = new Set(
+    (instance.prepare("PRAGMA table_info(geocoder_config)").all() as Array<{ name: string }>).map((c) => c.name),
+  );
+  if (!geoCols.has("suggestions")) {
+    instance.exec("ALTER TABLE geocoder_config ADD COLUMN suggestions INTEGER NOT NULL DEFAULT 1");
   }
 
   return instance;

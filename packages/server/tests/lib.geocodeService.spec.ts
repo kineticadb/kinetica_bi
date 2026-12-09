@@ -76,7 +76,10 @@ describe("geocode service", () => {
     expect(init.signal).toBeInstanceOf(AbortSignal);
     expect(res.attribution).toBe(GEOCODE_ATTRIBUTION);
     expect(res.results).toEqual([
-      { label: "Times Square, Manhattan", lon: -73.9862656, lat: 40.756984, bbox: [-73.9906088, 40.7536202, -73.9819367, 40.762204] },
+      {
+        label: "Times Square, Manhattan", name: "Times Square", shortAddress: "Manhattan",
+        lon: -73.9862656, lat: 40.756984, bbox: [-73.9906088, 40.7536202, -73.9819367, 40.762204],
+      },
     ]);
   });
 

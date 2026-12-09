@@ -8,12 +8,14 @@ export type GeocoderProviderId = (typeof GEOCODER_PROVIDERS)[number];
 export type GeocoderSettings = {
   provider: GeocoderProviderId;
   url: string | null;
+  /** 162-07: "Suggestions while typing" (default on). Only Photon can suggest; public Nominatim is always Enter-only. */
+  suggestions: boolean;
   updatedAt: string | null;
   updatedBy: string | null;
 };
 
 /** PUT body and POST /api/settings/geocoder/test body. */
-export type GeocoderSettingsInput = { provider: GeocoderProviderId; url?: string | null };
+export type GeocoderSettingsInput = { provider: GeocoderProviderId; url?: string | null; suggestions?: boolean };
 
 /** Public Nominatim is fixed server-side; a sent url is never used for it. */
 export const NOMINATIM_PUBLIC_URL = "https://nominatim.openstreetmap.org";
@@ -25,10 +27,30 @@ export type GeocodeView = { lon: number; lat: number; zoom: number; bbox: [numbe
 export type GeocodeMode = "suggest" | "search";
 /** POST /api/geocode/search body (the search text travels in the body, never the URL). */
 export type GeocodeSearchRequest = { q: string; mode: GeocodeMode; view: GeocodeView };
-export type GeocodeResult = { label: string; lon: number; lat: number; bbox?: [number, number, number, number] };
+export type GeocodeResult = {
+  /** Full one-line text: the row's hover title and the box text after picking. */
+  label: string;
+  lon: number;
+  lat: number;
+  bbox?: [number, number, number, number];
+  /** 162-07 two-line rows: line 1. */
+  name?: string;
+  /** 162-07 line 2, first part: human words for the kind of place ("Station", "Square", "Shop"). */
+  type?: string;
+  /** 162-07 line 2, second part: street, locality, postcode (never county, state or country). */
+  shortAddress?: string;
+};
 export type GeocodeResponse = { results: GeocodeResult[]; attribution: string };
 /** GET /api/geocode/status (any signed-in user); never carries the URL. */
-export type GeocodeStatus = { enabled: boolean; provider: GeocoderProviderId; typeahead: boolean; attribution: string };
+export type GeocodeStatus = {
+  enabled: boolean;
+  provider: GeocoderProviderId;
+  /** True when the box may ask while typing: Photon AND the suggestions setting is on. */
+  typeahead: boolean;
+  /** 162-07: the "Suggestions while typing" setting as saved. */
+  suggestions: boolean;
+  attribution: string;
+};
 /** POST /api/settings/geocoder/test response. */
 export type GeocoderTestResult = { ok: boolean; message: string; sample?: string };
 

@@ -12,19 +12,26 @@ export type GeocoderConfigRow = {
   url: string | null;
   updated_at: string | null;
   updated_by: string | null;
+  suggestions: number;
 };
+
+/** A parsed PUT/Test body. `suggestions` absent = keep the stored value. */
+export type GeocoderInput = { provider: GeocoderProviderId; url: string | null; suggestions?: boolean };
 
 const isProvider = (p: unknown): p is GeocoderProviderId =>
   typeof p === "string" && (GEOCODER_PROVIDERS as readonly string[]).includes(p);
 
 export function getGeocoderConfig(db: Database.Database = appDb): GeocoderSettings {
   const row = db
-    .prepare("SELECT provider, url, updated_at, updated_by FROM geocoder_config WHERE id = 1")
-    .get() as { provider: string; url: string | null; updated_at: string | null; updated_by: string | null } | undefined;
-  if (!row) return { provider: "off", url: null, updatedAt: null, updatedBy: null };
+    .prepare("SELECT provider, url, suggestions, updated_at, updated_by FROM geocoder_config WHERE id = 1")
+    .get() as
+    | { provider: string; url: string | null; suggestions: number | null; updated_at: string | null; updated_by: string | null }
+    | undefined;
+  if (!row) return { provider: "off", url: null, suggestions: true, updatedAt: null, updatedBy: null };
   return {
     provider: isProvider(row.provider) ? row.provider : "off",
     url: row.url ?? null,
+    suggestions: row.suggestions !== 0,
     updatedAt: row.updated_at ?? null,
     updatedBy: row.updated_by ?? null,
   };
@@ -34,6 +41,7 @@ const InputSchema = z
   .object({
     provider: z.enum(GEOCODER_PROVIDERS),
     url: z.string().nullable().optional(),
+    suggestions: z.boolean().optional(),
   })
   .strict();
 
@@ -43,6 +51,7 @@ const MSG = {
   credentials: "The URL must not contain a user name or password.",
   query: "The URL must not contain a query or #fragment.",
   tooLong: `The URL is too long (max ${GEOCODER_URL_MAX} characters).`,
+  suggestions: "Suggestions while typing must be on or off.",
 } as const;
 
 /** Validates a non-empty, trimmed URL; returns the normalised URL (trailing slashes removed) or an error message. */
@@ -63,31 +72,39 @@ function checkUrl(trimmed: string): { ok: true; url: string } | { ok: false; err
 
 export function parseGeocoderSettingsInput(
   body: unknown,
-): { ok: true; value: { provider: GeocoderProviderId; url: string | null } } | { ok: false; error: string } {
+): { ok: true; value: GeocoderInput } | { ok: false; error: string } {
   const p = InputSchema.safeParse(body);
-  if (!p.success) return { ok: false, error: "Choose a valid address search provider." };
-  const { provider } = p.data;
+  if (!p.success) {
+    const onSuggestions = p.error.issues.some((i) => i.path[0] === "suggestions");
+    return { ok: false, error: onSuggestions ? MSG.suggestions : "Choose a valid address search provider." };
+  }
+  const { provider, suggestions } = p.data;
+  // `suggestions` is only carried when sent (a save without it keeps the stored value).
+  const withSug = (v: { provider: GeocoderProviderId; url: string | null }): GeocoderInput =>
+    suggestions === undefined ? v : { ...v, suggestions };
   const trimmed = (p.data.url ?? "").trim();
   if (trimmed === "") {
     if (provider === "photon") return { ok: false, error: MSG.required };
-    return { ok: true, value: { provider, url: null } };
+    return { ok: true, value: withSug({ provider, url: null }) };
   }
   const checked = checkUrl(trimmed);
   if (!checked.ok) return checked;
-  return { ok: true, value: { provider, url: checked.url } };
+  return { ok: true, value: withSug({ provider, url: checked.url }) };
 }
 
 /**
  * Saves the setting. A null url keeps the stored one (COALESCE), so switching to "off" or
- * public Nominatim and back to Photon keeps the self-hosted URL.
+ * public Nominatim and back to Photon keeps the self-hosted URL. An absent `suggestions` keeps
+ * the stored one too.
  */
 export function saveGeocoderConfig(
-  input: { provider: GeocoderProviderId; url: string | null },
+  input: GeocoderInput,
   username: string,
   db: Database.Database = appDb,
 ): GeocoderSettings {
+  const sug = input.suggestions === undefined ? null : input.suggestions ? 1 : 0;
   db.prepare(
-    "UPDATE geocoder_config SET provider = ?, url = COALESCE(?, url), updated_at = datetime('now'), updated_by = ? WHERE id = 1",
-  ).run(input.provider, input.url, username);
+    "UPDATE geocoder_config SET provider = ?, url = COALESCE(?, url), suggestions = COALESCE(?, suggestions), updated_at = datetime('now'), updated_by = ? WHERE id = 1",
+  ).run(input.provider, input.url, sug, username);
   return getGeocoderConfig(db);
 }
