@@ -634,8 +634,20 @@ vi.mock("ol/style", () => ({
   Style: vi.fn().mockImplementation(function MockStyle(this: any, opts: any) {
     this._fill = opts?.fill;
     this._stroke = opts?.stroke;
+    // Phase 161: edit handles are Styles with an image (CircleStyle) on a MultiPoint geometry.
+    this._image = opts?.image;
+    this._geometry = opts?.geometry;
     this.getFill = vi.fn(() => this._fill);
     this.getStroke = vi.fn(() => this._stroke);
+    this.getImage = vi.fn(() => this._image);
+    this.getGeometry = vi.fn(() => this._geometry);
+    return this;
+  }),
+  Circle: vi.fn().mockImplementation(function MockCircleStyle(this: any, opts: any) {
+    this._opts = opts;
+    this.getFill = vi.fn(() => opts?.fill);
+    this.getStroke = vi.fn(() => opts?.stroke);
+    this.getRadius = vi.fn(() => opts?.radius);
     return this;
   }),
   Fill: vi.fn().mockImplementation(function MockFill(this: any, opts: any) {
@@ -709,6 +721,18 @@ vi.mock("ol/interaction/Draw", () => ({
   createRegularPolygon: vi.fn((_sides: number) => vi.fn()),
 }));
 
+// Phase 161: ShapeEditInteraction mock — the real interaction is unit-tested in
+// lib/shapeEditInteraction.spec.ts; here only the renderer wiring (mount, options) is asserted.
+const { _editInstances } = vi.hoisted(() => ({ _editInstances: [] as any[] }));
+vi.mock("../../lib/shapeEditInteraction", () => ({
+  ShapeEditInteraction: vi.fn().mockImplementation(function MockEdit(this: any, opts: any) {
+    this._opts = opts;
+    this.abort = vi.fn();
+    _editInstances.push(this);
+    return this;
+  }),
+}));
+
 // ol/Observable unByKey mock
 vi.mock("ol/Observable", () => ({
   unByKey: vi.fn(),
@@ -778,7 +802,7 @@ import { useThemeStore } from "../../store/theme";
 import { useAiSessionStore } from "../../store/aiSessionStore";
 import { DashboardContextProvider } from "../DashboardContext";
 import { useRadiusPrefStore } from "../../store/radiusPrefStore";
-import { readShapeColors } from "../../lib/radiusShape";
+import { readShapeColors, buildRadiusShape } from "../../lib/radiusShape";
 import { lonLatToMercator as lonLatToMercatorForZtl } from "@kinetica-bi/shared";
 
 /* ------------------------------------------------------------------ */
@@ -7461,6 +7485,461 @@ describe("Phase 158 radius from point (RADIUS-V23)", () => {
     expect(inlineField()).toBeNull();
     await clickMap(-8238310, 4970072);
     expect(useSpatialFilterStore.getState().shapes).toHaveLength(0);
+  });
+});
+
+describe("Phase 161 edit shapes (EDIT-V24)", () => {
+  beforeEach(() => {
+    _filterState.filters = {};
+    _filterState.filterVersion = 0;
+    _layersState.layers = [];
+    _filterViewState.views = {};
+    lastMapInstance = null;
+    lastBasemapLayerInstance = null;
+    lastResizeObserverCallback = null;
+    lastResizeObserverInstance = null;
+    lastDrawInstance = null;
+    lastVectorLayerInstance = null;
+    lastVectorSourceInstance = null;
+    allVectorLayerInstances.length = 0;
+    allVectorSourceInstances.length = 0;
+    tileLoadListeners = {};
+    allImageLayerInstances.length = 0;
+    allImageWmsInstances.length = 0;
+    lastViewportElement = null;
+    drawEventHandlers.clear();
+    _editInstances.length = 0;
+    vi.clearAllMocks();
+    vi.stubGlobal("ResizeObserver", MockResizeObserver);
+    _infoQueryMock.mockReset();
+    _infoQueryMock.mockResolvedValue({ rows: [], columns: [], hasMore: false, page: 0 });
+    useSpatialFilterStore.getState().clearAll();
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  const renderMap = async (widget = makeWidget()) =>
+    act(async () => render(<MapChartRenderer widget={widget} tables={defaultTables} />));
+
+  const modeOf = (container: Element) =>
+    container.querySelector("[data-testid='draw-mode-debug']")?.getAttribute("data-draw-mode");
+
+  const selectedOf = (container: Element): string | null => {
+    const v = container.querySelector("[data-testid='selected-shape-id']")?.getAttribute("data-selected-shape-id") ?? null;
+    return v === "" ? null : v;
+  };
+
+  const setMode = async (container: Element, mode: string) => {
+    const canvas = container.querySelector(".widget-map-canvas");
+    await act(async () => {
+      canvas!.dispatchEvent(new CustomEvent("setdrawmode", { detail: mode, bubbles: false }));
+    });
+  };
+
+  const fireSingleclick = async () => {
+    const handlers = lastMapInstance?._singleclickHandlers ?? [];
+    for (const h of [...handlers]) {
+      await act(async () => { await h({ pixel: [400, 300], coordinate: [0, 0] }); });
+    }
+  };
+
+  /** Click on the shape with this id (null = empty map). */
+  const clickShape = async (id: string | null) => {
+    lastMapInstance._hitFeature = id ? { getId: () => id, get: () => undefined } : null;
+    await fireSingleclick();
+  };
+
+  const key = async (k: string, target: EventTarget = window) => {
+    await act(async () => {
+      target.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true }));
+    });
+  };
+
+  const addShape = async (shape: Parameters<ReturnType<typeof useSpatialFilterStore.getState>["addShape"]>[0]) => {
+    await act(async () => { useSpatialFilterStore.getState().addShape(shape); });
+    const shapes = useSpatialFilterStore.getState().shapes;
+    return shapes[shapes.length - 1].id;
+  };
+  const addBbox = () => addShape({ type: "bbox", wkt: "POLYGON((0 0,1 0,1 1,0 1,0 0))", measurement: "5 km × 3 km" });
+  const addLasso = () => addShape({ type: "lasso", wkt: "POLYGON((0 0,1 0,1 1,0 0))", measurement: "12.4 km²" });
+  const addRadius = () =>
+    addShape({
+      type: "radius",
+      wkt: "POLYGON((0 0,1 0,1 1,0 0))",
+      measurement: "500 m",
+      label: "Within 500 m of 0.00000, 0.00000",
+      circle: { lon: 0, lat: 0, radiusM: 500 },
+    });
+
+  const edit = () => _editInstances[_editInstances.length - 1];
+  const version = () => useSpatialFilterStore.getState().spatialFilterVersion;
+  const pillOverlays = () =>
+    (lastMapInstance.addOverlay.mock.calls as any[][])
+      .map((c) => c[0])
+      .filter((o) => o?._opts?.element?.className === "shape-measurement-pill");
+
+  it("EDIT-UI-1: edit mode mounts exactly one ShapeEditInteraction; leaving it removes and aborts it", async () => {
+    const { container } = await renderMap();
+    expect(_editInstances).toHaveLength(0);
+    await setMode(container, "bbox");
+    await setMode(container, "radius");
+    await setMode(container, "info");
+    expect(_editInstances).toHaveLength(0);
+
+    await setMode(container, "edit");
+    expect(_editInstances).toHaveLength(1);
+    const inst = edit();
+    expect(lastMapInstance.addInteraction).toHaveBeenCalledWith(inst);
+    expect(lastMapInstance.removeInteraction).not.toHaveBeenCalledWith(inst);
+
+    await setMode(container, "info");
+    expect(lastMapInstance.removeInteraction).toHaveBeenCalledWith(inst);
+    expect(inst.abort).toHaveBeenCalled();
+    expect(_editInstances).toHaveLength(1);
+  });
+
+  it("EDIT-UI-2: in edit mode a click selects any shape (incl. radius); an empty-map click deselects", async () => {
+    const { container } = await renderMap();
+    const id = await addRadius();
+    await setMode(container, "edit");
+    await clickShape(id);
+    expect(selectedOf(container)).toBe(id);
+    await clickShape(null);
+    expect(selectedOf(container)).toBeNull();
+  });
+
+  it("EDIT-UI-3: a click within 350 ms of a handled edit gesture is ignored; a later one deselects", async () => {
+    const { container } = await renderMap();
+    const id = await addBbox();
+    await setMode(container, "edit");
+    await clickShape(id);
+    expect(selectedOf(container)).toBe(id);
+
+    const t0 = Date.now();
+    const nowSpy = vi.spyOn(Date, "now").mockReturnValue(t0);
+    await act(async () => { edit()._opts.onGestureEnd(); });
+    await clickShape(null);
+    expect(selectedOf(container)).toBe(id);
+
+    nowSpy.mockReturnValue(t0 + 400);
+    await clickShape(null);
+    expect(selectedOf(container)).toBeNull();
+  });
+
+  it("EDIT-UI-4: getTarget returns the selected shape and its OL feature, or null without a selection", async () => {
+    const { container } = await renderMap();
+    const id = await addBbox();
+    await setMode(container, "edit");
+    expect(edit()._opts.getTarget()).toBeNull();
+    await clickShape(id);
+    const t = edit()._opts.getTarget();
+    expect(t).not.toBeNull();
+    expect(t.shape.id).toBe(id);
+    expect(t.feature.getId()).toBe(id);
+    expect(lastVectorSourceInstance.getFeatures()).toContain(t.feature);
+  });
+
+  it("EDIT-UI-5: onCommit is one in-place updateShape (version +1, same id) and Effect 7 re-syncs the feature and pill", async () => {
+    const { container } = await renderMap();
+    const id = await addBbox();
+    await setMode(container, "edit");
+    await clickShape(id);
+    const before = useSpatialFilterStore.getState().shapes[0];
+    const v0 = version();
+    const clears0 = lastVectorSourceInstance.clear.mock.calls.length;
+
+    await act(async () => {
+      edit()._opts.onCommit(id, { wkt: "POLYGON((1 1,2 1,2 2,1 2,1 1))", measurement: "1 m × 1 m" });
+    });
+
+    const after = useSpatialFilterStore.getState().shapes;
+    expect(after).toHaveLength(1);
+    expect(after[0].id).toBe(id);
+    expect(after[0].label).toBe(before.label);
+    expect(after[0].addedAt).toBe(before.addedAt);
+    expect(after[0].wkt).toBe("POLYGON((1 1,2 1,2 2,1 2,1 1))");
+    expect(after[0].measurement).toBe("1 m × 1 m");
+    expect(version()).toBe(v0 + 1);
+    expect(lastVectorSourceInstance.clear.mock.calls.length).toBeGreaterThan(clears0);
+    const pills = pillOverlays();
+    expect(pills).toHaveLength(1);
+    expect(pills[0]._opts.element.textContent).toBe("1 m × 1 m");
+    expect(selectedOf(container)).toBe(id);
+  });
+
+  it("EDIT-UI-6: onReject shows the message as an info toast and leaves the store alone", async () => {
+    const { container } = await renderMap();
+    await addBbox();
+    await setMode(container, "edit");
+    const v0 = version();
+    await act(async () => { edit()._opts.onReject("Shape too small — try again"); });
+    expect(_toastMock).toHaveBeenCalledWith("Shape too small — try again", "info");
+    expect(version()).toBe(v0);
+  });
+
+  it("EDIT-UI-7: Delete removes the selected shape in edit mode; Backspace typed in an input removes nothing", async () => {
+    const { container } = await renderMap();
+    const id = await addBbox();
+    await setMode(container, "edit");
+    await clickShape(id);
+    expect(selectedOf(container)).toBe(id);
+
+    const input = document.createElement("input");
+    document.body.appendChild(input);
+    try {
+      await key("Backspace", input);
+      expect(useSpatialFilterStore.getState().shapes).toHaveLength(1);
+      expect(selectedOf(container)).toBe(id);
+    } finally {
+      input.remove();
+    }
+
+    const v0 = version();
+    await key("Delete");
+    expect(useSpatialFilterStore.getState().shapes).toHaveLength(0);
+    expect(version()).toBe(v0 + 1);
+    expect(selectedOf(container)).toBeNull();
+  });
+
+  it("EDIT-UI-8: Escape aborts any drag and returns to the previous mode (info); no interaction left", async () => {
+    const { container } = await renderMap();
+    await setMode(container, "edit");
+    const inst = edit();
+    await key("Escape");
+    expect(inst.abort).toHaveBeenCalled();
+    expect(modeOf(container)).toBe("info");
+    expect(lastMapInstance.removeInteraction).toHaveBeenCalledWith(inst);
+    expect(_editInstances).toHaveLength(1);
+  });
+
+  it("EDIT-UI-9: Pan -> Edit -> Esc returns to pan; Edit -> Bbox keeps the selection and removes the edit interaction", async () => {
+    const { container } = await renderMap();
+    const id = await addBbox();
+    await setMode(container, "pan");
+    await setMode(container, "edit");
+    await key("Escape");
+    expect(modeOf(container)).toBe("pan");
+
+    await setMode(container, "edit");
+    const inst = edit();
+    await clickShape(id);
+    expect(selectedOf(container)).toBe(id);
+    await setMode(container, "bbox");
+    expect(selectedOf(container)).toBe(id);
+    expect(lastMapInstance.removeInteraction).toHaveBeenCalledWith(inst);
+  });
+
+  it("EDIT-UI-10: the selected shape in edit mode draws handles in the shape palette; none otherwise", async () => {
+    const { container } = await renderMap();
+    const bboxId = await addBbox();
+    const lassoId = await addLasso();
+    const styleFn = lastVectorLayerInstance._styleFn;
+    const colors = readShapeColors();
+    const stub = (id: string, ring: number[][]) => ({
+      getId: () => id,
+      get: (k: string) => (k === "shapeType" ? "bbox" : undefined),
+      getGeometry: () => ({ getCoordinates: () => [ring] }),
+    });
+    const BOX = [[0, 0], [100, 0], [100, 50], [0, 50], [0, 0]];
+    const TRI = [[0, 0], [100, 0], [50, 100], [0, 0]];
+
+    await setMode(container, "edit");
+    await clickShape(bboxId);
+    const styles = styleFn(stub(bboxId, BOX));
+    expect(styles.length).toBeGreaterThan(2);
+    const handle = styles.slice(2).find((s: any) => s.getImage?.()?.getRadius() === 5);
+    expect(handle).toBeDefined();
+    expect(handle.getImage().getFill().getColor()).toBe(colors.stroke);
+    expect(handle.getImage().getStroke().getColor()).toBe(colors.edge);
+    expect(handle.getImage().getStroke().getWidth()).toBe(2);
+    expect(handle.getGeometry().getCoordinates()).toHaveLength(8); // 4 corners + 4 side midpoints
+    // An unselected shape gets no handles.
+    expect(styleFn(stub(lassoId, TRI))).toHaveLength(2);
+
+    // Lasso: vertex handles plus inverse "add point" handles.
+    await clickShape(lassoId);
+    const lassoStyles = styleFn(stub(lassoId, TRI));
+    const add = lassoStyles.slice(2).find((s: any) => s.getImage?.()?.getRadius() === 4);
+    expect(add).toBeDefined();
+    expect(add.getImage().getFill().getColor()).toBe(colors.edge);
+    expect(add.getImage().getStroke().getColor()).toBe(colors.stroke);
+
+    // Same selection in a draw mode: back to the plain 2-style shape.
+    await setMode(container, "bbox");
+    expect(selectedOf(container)).toBe(lassoId);
+    expect(styleFn(stub(lassoId, TRI))).toHaveLength(2);
+  });
+
+  it("EDIT-UI-11: edit mode leaves the cursor to the interaction ('' not crosshair) and clears a stale hover cursor on deselect", async () => {
+    const { container } = await renderMap();
+    const id = await addBbox();
+    await setMode(container, "bbox");
+    expect(lastViewportElement?.style.cursor).toBe("crosshair");
+    await setMode(container, "edit");
+    expect(lastViewportElement?.style.cursor).toBe("");
+
+    await clickShape(id);
+    // The interaction set a hover cursor over a handle; then the selection goes away.
+    lastViewportElement!.style.cursor = "move";
+    await clickShape(null);
+    expect(selectedOf(container)).toBeNull();
+    expect(lastViewportElement?.style.cursor).toBe("");
+  });
+
+  it("EDIT-UI-12: onPreview moves the shape's measurement pill without any store change", async () => {
+    const { container } = await renderMap();
+    const id = await addBbox();
+    await setMode(container, "edit");
+    await clickShape(id);
+    const [pill] = pillOverlays();
+    expect(pill).toBeDefined();
+    pill.setPosition.mockClear();
+    const v0 = version();
+    const geom = { getInteriorPoint: () => ({ getCoordinates: () => [7, 8] }) };
+    await act(async () => { edit()._opts.onPreview(id, geom); });
+    expect(pill.setPosition).toHaveBeenCalledWith([7, 8]);
+    expect(version()).toBe(v0);
+  });
+
+  // 161-05 live defect D1: a refused edit put the shape back but left its pill on the preview
+  // text and position ("14 m × 15 m" next to a 1.3 km box). The store does not change, so
+  // Effect 7 never re-syncs it; the refusal/abort path must.
+  it("EDIT-UI-13: a refused edit puts the selected shape's pill back (store text, restored-geometry position)", async () => {
+    const { container } = await renderMap();
+    const id = await addBbox();
+    await setMode(container, "edit");
+    await clickShape(id);
+    const [pill] = pillOverlays();
+    const geom = { getInteriorPoint: () => ({ getCoordinates: () => [7, 8] }) };
+    await act(async () => { edit()._opts.onPreview(id, geom); });
+    pill._opts.element.textContent = "14 m × 15 m"; // what the live preview showed
+    pill.setPosition.mockClear();
+    const v0 = version();
+    await act(async () => { edit()._opts.onReject("Shape too small — try again"); });
+    expect(pill._opts.element.textContent).toBe("5 km × 3 km");
+    expect(pill.setPosition).toHaveBeenLastCalledWith([MOCK_INTERIOR_COORDS[0], MOCK_INTERIOR_COORDS[1]]);
+    expect(version()).toBe(v0);
+  });
+
+  it("EDIT-UI-14: Escape during a drag aborts it and puts the selected shape's pill back", async () => {
+    const { container } = await renderMap();
+    const id = await addBbox();
+    await setMode(container, "edit");
+    await clickShape(id);
+    const [pill] = pillOverlays();
+    const inst = edit();
+    pill._opts.element.textContent = "14 m × 15 m";
+    pill.setPosition.mockClear();
+    await key("Escape");
+    expect(inst.abort).toHaveBeenCalled();
+    expect(pill._opts.element.textContent).toBe("5 km × 3 km");
+    expect(pill.setPosition).toHaveBeenLastCalledWith([MOCK_INTERIOR_COORDS[0], MOCK_INTERIOR_COORDS[1]]);
+  });
+
+  // ── 161-04 (EDIT-V24-05): typed radius for a selected radius circle ──────
+  const editField = () => screen.queryByRole("group", { name: "Radius of the selected circle" });
+  const addNyRadius = (radiusM = 500, unit: "m" | "km" = "m") =>
+    addShape(buildRadiusShape({ lon: -73.9855, lat: 40.758, radiusM, unit }));
+
+  it("EDIT-RAD-7: a selected radius circle in edit mode shows the typed-radius field, pre-filled in its label's unit", async () => {
+    const { container } = await renderMap();
+    const mId = await addNyRadius(500, "m");
+    const kmId = await addNyRadius(1500, "km");
+    await setMode(container, "edit");
+    expect(editField()).toBeNull();
+
+    await clickShape(mId);
+    const g = editField();
+    expect(g).not.toBeNull();
+    expect((within(g!).getByLabelText("Radius") as HTMLInputElement).value).toBe("500");
+    expect((within(g!).getByLabelText("Unit") as HTMLSelectElement).value).toBe("m");
+
+    await clickShape(kmId);
+    const g2 = editField()!;
+    expect((within(g2).getByLabelText("Radius") as HTMLInputElement).value).toBe("1.5");
+    expect((within(g2).getByLabelText("Unit") as HTMLSelectElement).value).toBe("km");
+  });
+
+  it("EDIT-RAD-8: Enter applies one in-place update (same centre and id, new metres/label/measurement); typing alone changes nothing", async () => {
+    const { container } = await renderMap();
+    const id = await addNyRadius(500, "m");
+    await setMode(container, "edit");
+    await clickShape(id);
+    const v0 = version();
+    const field = within(editField()!).getByLabelText("Radius") as HTMLInputElement;
+
+    await act(async () => { fireEvent.change(field, { target: { value: "750" } }); });
+    expect(version()).toBe(v0);
+    expect(useSpatialFilterStore.getState().shapes[0].circle?.radiusM).toBe(500);
+
+    await act(async () => { fireEvent.keyDown(field, { key: "Enter" }); });
+    const shapes = useSpatialFilterStore.getState().shapes;
+    expect(shapes).toHaveLength(1);
+    expect(shapes[0].id).toBe(id);
+    expect(shapes[0].circle).toEqual({ lon: -73.9855, lat: 40.758, radiusM: 750 });
+    expect(shapes[0].label).toBe("Within 750 m of 40.7580, -73.9855");
+    expect(shapes[0].measurement).toBe("750 m");
+    expect(version()).toBe(v0 + 1);
+  });
+
+  it("EDIT-RAD-9: a typed-radius commit never changes the remembered radius for new circles", async () => {
+    const widget = makeWidget();
+    useRadiusPrefStore.getState().setPref(widget.id, { value: 2, unit: "km" });
+    const before = useRadiusPrefStore.getState().byWidget[widget.id];
+    const { container } = await renderMap(widget);
+    const id = await addNyRadius(500, "m");
+    await setMode(container, "edit");
+    await clickShape(id);
+    const field = within(editField()!).getByLabelText("Radius") as HTMLInputElement;
+    await act(async () => { fireEvent.change(field, { target: { value: "750" } }); });
+    await act(async () => { fireEvent.keyDown(field, { key: "Enter" }); });
+    expect(useSpatialFilterStore.getState().shapes[0].circle?.radiusM).toBe(750);
+    expect(useRadiusPrefStore.getState().byWidget[widget.id]).toEqual(before);
+    expect(useRadiusPrefStore.getState().byWidget[widget.id]).toEqual({ value: 2, unit: "km" });
+    useRadiusPrefStore.setState({ byWidget: {} });
+  });
+
+  it("EDIT-RAD-10: no typed-radius field for a bbox selection or outside edit mode; never the armed field in edit mode", async () => {
+    const { container } = await renderMap();
+    const bboxId = await addBbox();
+    const radId = await addNyRadius(500, "m");
+    await setMode(container, "edit");
+    await clickShape(bboxId);
+    expect(editField()).toBeNull();
+    expect(screen.queryByRole("group", { name: "Radius for next clicks" })).toBeNull();
+
+    await clickShape(radId);
+    expect(editField()).not.toBeNull();
+    expect(screen.queryByRole("group", { name: "Radius for next clicks" })).toBeNull();
+
+    await setMode(container, "bbox");
+    expect(selectedOf(container)).toBe(radId);
+    expect(editField()).toBeNull();
+  });
+
+  it("EDIT-RAD-11: Backspace typed in the field never deletes the selected circle", async () => {
+    const { container } = await renderMap();
+    const id = await addNyRadius(500, "m");
+    await setMode(container, "edit");
+    await clickShape(id);
+    const field = within(editField()!).getByLabelText("Radius");
+    await key("Backspace", field);
+    await key("Delete", field);
+    expect(useSpatialFilterStore.getState().shapes).toHaveLength(1);
+    expect(selectedOf(container)).toBe(id);
+  });
+
+  it("EDIT-RAD-12: Escape in the field leaves edit mode (back to info) and hides the field", async () => {
+    const { container } = await renderMap();
+    const id = await addNyRadius(500, "m");
+    await setMode(container, "edit");
+    await clickShape(id);
+    const field = within(editField()!).getByLabelText("Radius");
+    await act(async () => { fireEvent.keyDown(field, { key: "Escape" }); });
+    expect(modeOf(container)).toBe("info");
+    expect(editField()).toBeNull();
   });
 });
 

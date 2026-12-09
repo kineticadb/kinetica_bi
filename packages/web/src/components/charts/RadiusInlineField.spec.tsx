@@ -95,3 +95,98 @@ describe("RadiusInlineField (RADIUS-V23-05)", () => {
     expect(label.nextElementSibling).toBe(input());
   });
 });
+
+// Phase 161 (EDIT-V24-05): commit mode for the typed radius of a SELECTED circle. Changes are
+// local until Enter or focus leaves the field; one report per commit, none per keystroke.
+describe("RadiusInlineField commit mode (EDIT-V24-05)", () => {
+  beforeEach(() => cleanup());
+
+  it("EDIT-RAD-1: commitOnEnter reports nothing per keystroke and once on Enter", () => {
+    const onChange = vi.fn();
+    render(<RadiusInlineField commitOnEnter value={500} unit="m" onChange={onChange} />);
+    fireEvent.change(input(), { target: { value: "750" } });
+    expect(onChange).not.toHaveBeenCalled();
+    fireEvent.keyDown(input(), { key: "Enter" });
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(onChange).toHaveBeenCalledWith({ radiusM: 750, value: 750, unit: "m" });
+  });
+
+  it("EDIT-RAD-2: a unit change alone is not reported; Enter then commits it", () => {
+    const onChange = vi.fn();
+    render(<RadiusInlineField commitOnEnter value={500} unit="m" onChange={onChange} />);
+    fireEvent.change(unit(), { target: { value: "km" } });
+    expect(onChange).not.toHaveBeenCalled();
+    fireEvent.keyDown(unit(), { key: "Enter" });
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(onChange).toHaveBeenCalledWith({ radiusM: 500000, value: 500, unit: "km" });
+  });
+
+  it("EDIT-RAD-3: focus leaving the group commits once; moving focus inside the group does not", () => {
+    const onChange = vi.fn();
+    const outside = document.createElement("button");
+    document.body.appendChild(outside);
+    try {
+      render(<RadiusInlineField commitOnEnter value={500} unit="m" onChange={onChange} />);
+      fireEvent.change(input(), { target: { value: "1.2" } });
+      fireEvent.change(unit(), { target: { value: "km" } });
+      fireEvent.focusOut(input(), { relatedTarget: unit() });
+      expect(onChange).not.toHaveBeenCalled();
+      fireEvent.focusOut(unit(), { relatedTarget: outside });
+      expect(onChange).toHaveBeenCalledTimes(1);
+      expect(onChange).toHaveBeenCalledWith({ radiusM: 1200, value: 1.2, unit: "km" });
+    } finally {
+      outside.remove();
+    }
+  });
+
+  it("EDIT-RAD-4: invalid text or an unchanged radius commits nothing", () => {
+    const onChange = vi.fn();
+    render(<RadiusInlineField commitOnEnter value={500} unit="m" onChange={onChange} />);
+    fireEvent.change(input(), { target: { value: "0" } });
+    fireEvent.keyDown(input(), { key: "Enter" });
+    expect(onChange).not.toHaveBeenCalled();
+    expect(input().getAttribute("aria-invalid")).toBe("true");
+
+    fireEvent.change(input(), { target: { value: "500" } });
+    fireEvent.keyDown(input(), { key: "Enter" });
+    fireEvent.focusOut(input(), { relatedTarget: null });
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it("EDIT-RAD-5: groupLabel / className / hint props; Phase 158 defaults without them", () => {
+    const { container } = render(
+      <RadiusInlineField
+        commitOnEnter
+        groupLabel="Radius of the selected circle"
+        className="map-radius-inline-edit"
+        hint="Radius of the selected circle. Press Enter to apply."
+        value={500}
+        unit="m"
+        onChange={vi.fn()}
+      />,
+    );
+    const group = screen.getByRole("group", { name: "Radius of the selected circle" });
+    expect(group.classList.contains("map-radius-inline")).toBe(true);
+    expect(group.classList.contains("map-radius-inline-edit")).toBe(true);
+    expect(group.getAttribute("title")).toBe("Radius of the selected circle. Press Enter to apply.");
+    container.remove();
+    cleanup();
+
+    render(<RadiusInlineField value={500} unit="m" onChange={vi.fn()} />);
+    const plain = screen.getByRole("group", { name: "Radius for next clicks" });
+    expect(plain.className).toBe("map-radius-inline");
+    expect(plain.getAttribute("title")).toBe(
+      "Radius for the next circle. Circles already placed keep their size.",
+    );
+  });
+
+  it("EDIT-RAD-6: Escape in commit mode calls onEscape and commits nothing", () => {
+    const onChange = vi.fn();
+    const onEscape = vi.fn();
+    render(<RadiusInlineField commitOnEnter value={500} unit="m" onChange={onChange} onEscape={onEscape} />);
+    fireEvent.change(input(), { target: { value: "800" } });
+    fireEvent.keyDown(input(), { key: "Escape" });
+    expect(onEscape).toHaveBeenCalledTimes(1);
+    expect(onChange).not.toHaveBeenCalled();
+  });
+});

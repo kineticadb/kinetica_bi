@@ -43,10 +43,11 @@ import type Control from "ol/control/Control";
 import Overlay from "ol/Overlay";
 import VectorLayer from "ol/layer/Vector";
 import VectorSource from "ol/source/Vector";
-import { Style, Fill, Stroke } from "ol/style";
+import { Style, Fill, Stroke, Circle as CircleStyle } from "ol/style";
 import Feature from "ol/Feature";
 import WKT from "ol/format/WKT";
 import type Polygon from "ol/geom/Polygon";
+import MultiPoint from "ol/geom/MultiPoint";
 import Draw from "ol/interaction/Draw";
 import { unByKey } from "ol/Observable";
 import type { EventsKey } from "ol/events";
@@ -117,6 +118,8 @@ import {
   type DrawMode,
 } from "../../lib/shapeDraw";
 import { useSpatialFilterStore } from "../../store/spatialFilterStore";
+import { ShapeEditInteraction } from "../../lib/shapeEditInteraction";
+import { editHandles, resizeRadiusShape, unitFromLabel } from "../../lib/shapeEdit";
 import MapDrawToolbar from "./MapDrawToolbar";
 import RadiusPrompt, { type RadiusChoice } from "./RadiusPrompt";
 import RadiusInlineField from "./RadiusInlineField";
@@ -439,6 +442,11 @@ export function pickPopupAnchor(
 /*  Component                                                           */
 /* ------------------------------------------------------------------ */
 
+/** Phase 161: the selected circle's radius in its label unit (same rounding as formatRadiusValue). */
+function selectedRadiusValue(radiusM: number, unit: "m" | "km"): number {
+  return unit === "km" ? Number((radiusM / 1000).toFixed(3)) : Number(radiusM.toFixed(1));
+}
+
 export default function MapChartRenderer({ widget, tables = [] }: Props) {
   const widgetConfig = (widget.config ?? {}) as Record<string, unknown>;
 
@@ -656,6 +664,9 @@ export default function MapChartRenderer({ widget, tables = [] }: Props) {
   // PITFALL S-02 lock: primitive shapesKey selector (joined ids) — Effect 7's dep array key.
   // Reads as string — never the array reference, never the whole store state.
   const shapesKey = useSpatialFilterStore((s) => s.shapes.map((sh) => sh.id).join("|"));
+  // Phase 161 (EDIT-V24-06): an in-place edit keeps every id, so shapesKey does not change.
+  // Effect 7 also keys on the store version so the map and pills re-sync after an edit.
+  const shapesVersion = useSpatialFilterStore((s) => s.spatialFilterVersion);
   // Primitive shapes-count for MapDrawToolbar prop (trash visibility gate).
   const shapesCount = useSpatialFilterStore((s) => s.shapes.length);
 
@@ -946,6 +957,11 @@ export default function MapChartRenderer({ widget, tables = [] }: Props) {
   // popup. Without this guard the V15-P-01 mode-guard misses the case: by the
   // time the singleclick handler reads drawModeRef, mode has already been restored.
   const lastDrawEndAtRef = useRef<number>(0);
+  // Phase 161 (EDIT-V24-01): time the last handled edit gesture ended (drag, Alt-click). The
+  // selection listener ignores the trailing singleclick of that same gesture (350 ms window).
+  const lastEditGestureAtRef = useRef<number>(0);
+  // Phase 161: the mounted ShapeEditInteraction while the Edit shapes mode is on; null otherwise.
+  const editRef = useRef<ShapeEditInteraction | null>(null);
 
   // ── Phase 29 (SHAPE-V15-04): Selection state ──────────────────────────────
   // Component-local — NOT in useSpatialFilterStore (Plan 27 store stays unmodified).
@@ -953,6 +969,10 @@ export default function MapChartRenderer({ widget, tables = [] }: Props) {
   // without re-running the entire Effect 1 setup on every selection change.
   const [selectedShapeId, setSelectedShapeId] = useState<string | null>(null);
   const selectedShapeIdRef = useRef<string | null>(null);
+  // Phase 161 (EDIT-V24-05): the selected shape itself (re-renders when it is edited).
+  const selectedShape = useSpatialFilterStore((s) =>
+    selectedShapeId ? s.shapes.find((sh) => sh.id === selectedShapeId) : undefined,
+  );
 
   // ── Phase 21 Info Popup refs ─────────────────────────────────────────────
   // popupContainerRef: rendered in JSX so it exists in DOM before map.addOverlay() (Pitfall 1).
@@ -1138,7 +1158,41 @@ export default function MapChartRenderer({ widget, tables = [] }: Props) {
         const outlineStyle = new Style({
           stroke: new Stroke({ color: colors.stroke, width: isSelected ? 3 : 2 }),
         });
-        return [edgeStyle, outlineStyle];
+        const styles = [edgeStyle, outlineStyle];
+        // Phase 161 (EDIT-V24-08): edit handles, only for the selected shape in edit mode. Same
+        // palette as the shape: --accent-2 handles with the --bg edge; lasso "add point"
+        // handles (edge midpoints) in the inverse so they read as a different kind of handle.
+        if (isSelected && drawModeRef.current === "edit") {
+          const id = feature.getId();
+          const shape = useSpatialFilterStore.getState().shapes.find((sh) => sh.id === id);
+          const geom = feature.getGeometry() as Polygon | undefined;
+          if (shape && geom && typeof geom.getCoordinates === "function") {
+            const { points, midpoints } = editHandles({ shape, coords: geom.getCoordinates() });
+            styles.push(
+              new Style({
+                geometry: new MultiPoint(points),
+                image: new CircleStyle({
+                  radius: 5,
+                  fill: new Fill({ color: colors.stroke }),
+                  stroke: new Stroke({ color: colors.edge, width: 2 }),
+                }),
+              }),
+            );
+            if (midpoints.length > 0) {
+              styles.push(
+                new Style({
+                  geometry: new MultiPoint(midpoints),
+                  image: new CircleStyle({
+                    radius: 4,
+                    fill: new Fill({ color: colors.edge }),
+                    stroke: new Stroke({ color: colors.stroke, width: 2 }),
+                  }),
+                }),
+              );
+            }
+          }
+        }
+        return styles;
       },
     });
     vectorLayerRef.current = vectorLayer;
@@ -1289,10 +1343,18 @@ export default function MapChartRenderer({ widget, tables = [] }: Props) {
   // Updates the ref so the VectorLayer style function reads current selection imperatively.
   // Calls vectorLayer.changed() to force a style re-evaluation across all features
   // (the style function is invoked on every layer.changed()).
+  // Phase 161: also on drawMode, so edit handles appear / disappear with the Edit shapes mode.
+  // Cursor owner in edit mode is the ShapeEditInteraction (hover cursors over handles). It
+  // leaves the cursor alone when nothing is selected, so a selection change in edit mode resets
+  // a stale hover cursor here. The cursor effect below only sets "" on entering edit mode.
   useEffect(() => {
     selectedShapeIdRef.current = selectedShapeId;
     vectorLayerRef.current?.changed();
-  }, [selectedShapeId]);
+    if (drawMode === "edit") {
+      const viewport = mapRef.current?.getViewport();
+      if (viewport) viewport.style.cursor = "";
+    }
+  }, [selectedShapeId, drawMode]);
 
   // ── 158-06: re-style drawn shapes when the theme or brand tokens change ──
   // The style function reads --accent-2 / --bg per call; the theme toggle flips data-theme and
@@ -1326,7 +1388,13 @@ export default function MapChartRenderer({ widget, tables = [] }: Props) {
   // Captures the last non-draw mode (Pan / Info) so drawend (Plan 04) and ESC (Plan 04)
   // can auto-restore via setDrawMode(previousModeRef.current).
   useEffect(() => {
-    if (drawMode === "bbox" || drawMode === "lasso" || drawMode === "circle" || drawMode === "radius") return;
+    if (
+      drawMode === "bbox" ||
+      drawMode === "lasso" ||
+      drawMode === "circle" ||
+      drawMode === "radius" ||
+      drawMode === "edit"
+    ) return;
     previousModeRef.current = drawMode;
   }, [drawMode]);
 
@@ -1338,6 +1406,7 @@ export default function MapChartRenderer({ widget, tables = [] }: Props) {
     const cursor =
       drawMode === "pan" ? "grab" :
       drawMode === "bbox" || drawMode === "lasso" || drawMode === "circle" || drawMode === "radius" ? "crosshair" :
+      // Edit (Phase 161) and info: "". In edit mode the ShapeEditInteraction sets hover cursors.
       "";
     viewport.style.cursor = cursor;
     return () => {
@@ -2166,7 +2235,8 @@ export default function MapChartRenderer({ widget, tables = [] }: Props) {
     }
     // No explicit cleanup beyond Effect 1's overlay-clear — overlay set/delete is managed in-effect.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [shapesKey, showShapeMeasurements]);
+    // Phase 161: shapesVersion re-runs this after an in-place edit (same ids, new geometry).
+  }, [shapesKey, shapesVersion, showShapeMeasurements]);
 
   // ── Effect 8 (Phase 29 DRAW-V15-04..06): OL Draw interaction lifecycle ───
   // Mounts a new Draw interaction per draw mode; drawstart adds a live measurement tooltip
@@ -2357,6 +2427,93 @@ export default function MapChartRenderer({ widget, tables = [] }: Props) {
     };
   }, [drawMode]);
 
+  // ── Effect 8c (Phase 161 EDIT-V24-01..07): Edit shapes mode ──────────────
+  // One ShapeEditInteraction while the mode is on. It edits the SELECTED shape only: the live
+  // geometry stays on the OL feature during a drag and there is one updateShape at drag end
+  // (one re-filter). It is added after the default interactions, so OL offers it each pointer
+  // event before DragPan; a press on a handle returns false from handleEvent and the map does
+  // not pan. Esc aborts any drag and returns to the previous Pan/Info mode.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    if (drawMode !== "edit") return;
+
+    // 161-05 (D1): a refused or aborted edit puts the feature's geometry back, but the store does
+    // not change, so Effect 7 never re-syncs the pill. Put the selected shape's pill back here:
+    // text from the store, position from the restored geometry.
+    const resyncEditPill = () => {
+      const id = selectedShapeIdRef.current;
+      if (!id) return;
+      const overlay = shapeOverlaysRef.current.get(id);
+      const shape = useSpatialFilterStore.getState().shapes.find((s) => s.id === id);
+      const geom = vectorSourceRef.current?.getFeatures().find((f) => f.getId() === id)?.getGeometry() as
+        | Polygon
+        | undefined;
+      if (!overlay || !shape || !geom) return;
+      const el = overlay.getElement() as HTMLElement | null;
+      if (el) el.textContent = shape.measurement;
+      try {
+        const interior = geom.getInteriorPoint().getCoordinates();
+        overlay.setPosition([interior[0], interior[1]]);
+      } catch { /* keep the current position */ }
+    };
+
+    const edit = new ShapeEditInteraction({
+      getTarget: () => {
+        const id = selectedShapeIdRef.current;
+        if (!id) return null;
+        const shape = useSpatialFilterStore.getState().shapes.find((s) => s.id === id);
+        const feature = vectorSourceRef.current?.getFeatures().find((f) => f.getId() === id);
+        return shape && feature ? { shape, feature: feature as Feature<Polygon> } : null;
+      },
+      onCommit: (id, patch) => {
+        if (!mountedRef.current) return;
+        useSpatialFilterStore.getState().updateShape(id, patch);
+      },
+      onReject: (message) => {
+        useToastStore.getState().showToast(message, "info");
+        resyncEditPill();
+      },
+      onPreview: (id, geom) => {
+        // Live pill: follow the shape and re-measure bbox/lasso/circle. A radius circle keeps
+        // its label text until the commit (its exact radius comes from the circle metadata).
+        const overlay = shapeOverlaysRef.current.get(id);
+        if (!overlay) return;
+        try {
+          const interior = geom.getInteriorPoint().getCoordinates();
+          overlay.setPosition([interior[0], interior[1]]);
+        } catch { /* transient geometry; the commit re-syncs the pill */ }
+        const shape = useSpatialFilterStore.getState().shapes.find((s) => s.id === id);
+        if (!shape || shape.type === "radius") return;
+        try {
+          const el = overlay.getElement() as HTMLElement | null;
+          if (el) el.textContent = computeMeasurement(shape.type, geom);
+        } catch { /* keep the previous text */ }
+      },
+      onGestureEnd: () => {
+        lastEditGestureAtRef.current = Date.now();
+      },
+    });
+    editRef.current = edit;
+    map.addInteraction(edit);
+
+    const escHandler = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      edit.abort();
+      resyncEditPill();
+      setDrawMode(previousModeRef.current);
+    };
+    window.addEventListener("keydown", escHandler);
+
+    return () => {
+      window.removeEventListener("keydown", escHandler);
+      edit.abort();
+      resyncEditPill();
+      try { map.removeInteraction(edit); } catch { /* ignore */ }
+      editRef.current = null;
+    };
+  }, [drawMode]);
+
   // ── Phase 158 (RADIUS-V23-02/03): toolbar mode change + popup handlers ───
   const handleModeChange = useCallback((mode: DrawMode) => {
     if (mode === "radius") {
@@ -2394,6 +2551,25 @@ export default function MapChartRenderer({ widget, tables = [] }: Props) {
   // Esc inside the inline field (its keydown never reaches the window listener in Effect 8b).
   const handleRadiusInlineEscape = useCallback(() => setDrawMode(previousModeRef.current), []);
 
+  // ── Phase 161 (EDIT-V24-05): typed radius for the selected radius circle ──
+  // One updateShape per commit (Enter / focus leaving the field): same id and centre, new
+  // metres, wkt + circle + label + measurement rebuilt, so one re-filter. The radius remembered
+  // for NEW circles (useRadiusPrefStore) is deliberately not touched here.
+  const handleEditRadius = useCallback((r: RadiusChoice) => {
+    const id = selectedShapeIdRef.current;
+    const shape = id ? useSpatialFilterStore.getState().shapes.find((s) => s.id === id) : undefined;
+    if (!shape || shape.type !== "radius" || !shape.circle) return;
+    useSpatialFilterStore
+      .getState()
+      .updateShape(shape.id, resizeRadiusShape({ ...shape, circle: shape.circle }, r.radiusM, r.unit));
+  }, []);
+
+  // Esc inside the edit radius field: same as Esc in edit mode (its keydown never reaches window).
+  const handleEditRadiusEscape = useCallback(() => {
+    editRef.current?.abort();
+    setDrawMode(previousModeRef.current);
+  }, []);
+
   // ── Phase 29 (SHAPE-V15-04): selection-click listener ────────────────────
   // Mode-gated to bbox/lasso/circle (NOT info — would conflict with v1.4 popup;
   // NOT pan — Pan has no shape-interaction surface).
@@ -2405,10 +2581,14 @@ export default function MapChartRenderer({ widget, tables = [] }: Props) {
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
-    if (drawMode !== "bbox" && drawMode !== "lasso" && drawMode !== "circle") return;
+    // Phase 161: also in edit mode, where every shape type (incl. radius) is selectable.
+    if (drawMode !== "bbox" && drawMode !== "lasso" && drawMode !== "circle" && drawMode !== "edit") return;
 
     const handler = (event: { pixel: [number, number] }) => {
       if (!mountedRef.current) return;
+      // Phase 161: the singleclick that ends a handled edit gesture (Alt-click removal, a press
+      // on a handle) must not re-select or deselect.
+      if (drawModeRef.current === "edit" && Date.now() - lastEditGestureAtRef.current < 350) return;
       let hitId: string | null = null;
       map.forEachFeatureAtPixel(
         event.pixel,
@@ -2431,9 +2611,17 @@ export default function MapChartRenderer({ widget, tables = [] }: Props) {
   // Mode-gated to draw modes (NOT info — would interfere with form inputs that
   // bind Backspace; NOT pan). Silent no-op when no selection.
   useEffect(() => {
-    if (drawMode !== "bbox" && drawMode !== "lasso" && drawMode !== "circle") return;
+    if (drawMode !== "bbox" && drawMode !== "lasso" && drawMode !== "circle" && drawMode !== "edit") return;
     const handler = (e: KeyboardEvent) => {
       if (e.key !== "Delete" && e.key !== "Backspace") return;
+      // Phase 161: typing in a field (e.g. the typed-radius field, 161-04) never deletes a shape.
+      const t = e.target;
+      if (
+        t instanceof HTMLInputElement ||
+        t instanceof HTMLSelectElement ||
+        t instanceof HTMLTextAreaElement ||
+        (t instanceof HTMLElement && t.isContentEditable)
+      ) return;
       const id = selectedShapeIdRef.current;
       if (!id) return; // silent no-op (Phase 29 context lock)
       useSpatialFilterStore.getState().removeShape(id);
@@ -2676,6 +2864,22 @@ export default function MapChartRenderer({ widget, tables = [] }: Props) {
           unit={armedRadius.unit}
           onChange={handleRadiusInlineChange}
           onEscape={handleRadiusInlineEscape}
+        />
+      )}
+
+      {/* Phase 161 (EDIT-V24-05): typed radius of the selected radius circle, beside the Edit
+          shapes button. Applies on Enter / blur only (one updateShape, one re-filter). */}
+      {drawMode === "edit" && selectedShape?.type === "radius" && selectedShape.circle && (
+        <RadiusInlineField
+          key={selectedShape.id}
+          commitOnEnter
+          className="map-radius-inline-edit"
+          groupLabel="Radius of the selected circle"
+          hint="Radius of the selected circle. Press Enter to apply."
+          value={selectedRadiusValue(selectedShape.circle.radiusM, unitFromLabel(selectedShape.label))}
+          unit={unitFromLabel(selectedShape.label)}
+          onChange={handleEditRadius}
+          onEscape={handleEditRadiusEscape}
         />
       )}
 

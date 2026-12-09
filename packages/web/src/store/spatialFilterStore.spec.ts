@@ -160,10 +160,13 @@ describe("useSpatialFilterStore — Phase 27 (STORE-V15-01..03)", () => {
 
   // ---------- structural ----------
 
-  it("K1: state keys are exactly { shapes, spatialFilterVersion, shapeCounter, addShape, removeShape, clearAll, reset }", () => {
+  it("K1: state keys are exactly { shapes, spatialFilterVersion, shapeCounter, addShape, removeShape, updateShape, clearAll, reset }", () => {
     const keys = Object.keys(useSpatialFilterStore.getState()).sort();
     expect(keys).toEqual(
-      ["addShape", "clearAll", "removeShape", "reset", "shapeCounter", "shapes", "spatialFilterVersion"].sort(),
+      [
+        "addShape", "clearAll", "removeShape", "reset", "shapeCounter", "shapes", "spatialFilterVersion",
+        "updateShape", // Phase 161
+      ].sort(),
     );
   });
 
@@ -216,5 +219,108 @@ describe("useSpatialFilterStore — Phase 27 (STORE-V15-01..03)", () => {
     const bbox = useSpatialFilterStore.getState().shapes[1];
     expect(bbox.label).toBe("Bbox 2");
     expect("circle" in bbox).toBe(false);
+  });
+});
+
+describe("updateShape — Phase 161 (EDIT-V24-02..07)", () => {
+  function addBboxAndRadius() {
+    const s = useSpatialFilterStore.getState();
+    s.addShape({ type: "bbox", wkt: "POLYGON((0 0,1 0,1 1,0 1,0 0))", measurement: "5 m × 5 m" });
+    s.addShape({
+      type: "radius",
+      wkt: "POLYGON((9 9,10 9,10 10,9 9))",
+      measurement: "500 m",
+      label: "Within 500 m of 40.7580, -73.9855",
+      circle: { lon: -73.9855, lat: 40.758, radiusM: 500 },
+    });
+    const [bbox, radius] = useSpatialFilterStore.getState().shapes;
+    return { bbox, radius };
+  }
+
+  it("EDIT-ST-1: updates wkt/measurement in place; id, type, label, addedAt, position kept; +1 version", () => {
+    const { bbox, radius } = addBboxAndRadius();
+    const before = useSpatialFilterStore.getState();
+    useSpatialFilterStore
+      .getState()
+      .updateShape(bbox.id, { wkt: "POLYGON((1 1,2 1,2 2,1 2,1 1))", measurement: "9 m × 9 m" });
+    const after = useSpatialFilterStore.getState();
+    const edited = after.shapes[0];
+    expect(edited.wkt).toBe("POLYGON((1 1,2 1,2 2,1 2,1 1))");
+    expect(edited.measurement).toBe("9 m × 9 m");
+    expect(edited.id).toBe(bbox.id);
+    expect(edited.type).toBe("bbox");
+    expect(edited.label).toBe("Bbox 1");
+    expect(edited.addedAt).toBe(bbox.addedAt);
+    expect(after.shapes[1]).toBe(radius);
+    expect(after.shapes).toHaveLength(2);
+    expect(after.spatialFilterVersion).toBe(before.spatialFilterVersion + 1);
+    expect(after.shapeCounter).toBe(before.shapeCounter);
+  });
+
+  it("EDIT-ST-2: fields the store does not know about (e.g. drawnOnWidgetId) survive an edit", () => {
+    const { bbox } = addBboxAndRadius();
+    const withExtra = { ...bbox, drawnOnWidgetId: 281 } as Shape;
+    useSpatialFilterStore.setState({
+      shapes: [withExtra, ...useSpatialFilterStore.getState().shapes.slice(1)],
+    });
+    useSpatialFilterStore.getState().updateShape(bbox.id, { wkt: "W2" });
+    const edited = useSpatialFilterStore.getState().shapes[0] as Shape & { drawnOnWidgetId?: number };
+    expect(edited.wkt).toBe("W2");
+    expect(edited.drawnOnWidgetId).toBe(281);
+  });
+
+  it("EDIT-ST-3: a patch cannot change id, type or addedAt", () => {
+    const { bbox } = addBboxAndRadius();
+    useSpatialFilterStore
+      .getState()
+      .updateShape(bbox.id, { wkt: "W2", id: "x", type: "lasso", addedAt: 1 } as never);
+    const edited = useSpatialFilterStore.getState().shapes[0];
+    expect(edited.wkt).toBe("W2");
+    expect(edited.id).toBe(bbox.id);
+    expect(edited.type).toBe("bbox");
+    expect(edited.addedAt).toBe(bbox.addedAt);
+  });
+
+  it("EDIT-ST-4: a radius edit applies wkt, measurement, label and circle; bboxes keep no circle key", () => {
+    const { radius } = addBboxAndRadius();
+    useSpatialFilterStore.getState().updateShape(radius.id, {
+      wkt: "POLYGON((8 8,9 8,9 9,8 8))",
+      measurement: "750 m",
+      label: "Within 750 m of 40.7580, -73.9855",
+      circle: { lon: -73.9855, lat: 40.758, radiusM: 750 },
+    });
+    const [bbox, edited] = useSpatialFilterStore.getState().shapes;
+    expect(edited.wkt).toBe("POLYGON((8 8,9 8,9 9,8 8))");
+    expect(edited.measurement).toBe("750 m");
+    expect(edited.label).toBe("Within 750 m of 40.7580, -73.9855");
+    expect(edited.circle).toEqual({ lon: -73.9855, lat: 40.758, radiusM: 750 });
+    expect(edited.id).toBe(radius.id);
+    expect("circle" in bbox).toBe(false);
+  });
+
+  it("EDIT-ST-5: unknown id and an unchanged patch are strict no-ops (same state reference)", () => {
+    const { bbox, radius } = addBboxAndRadius();
+    const s0 = useSpatialFilterStore.getState();
+    s0.updateShape("nope", { wkt: "W9" });
+    expect(useSpatialFilterStore.getState()).toBe(s0);
+    s0.updateShape(bbox.id, { wkt: bbox.wkt, measurement: bbox.measurement });
+    expect(useSpatialFilterStore.getState()).toBe(s0);
+    s0.updateShape(radius.id, {
+      label: radius.label,
+      circle: { lon: -73.9855, lat: 40.758, radiusM: 500 },
+    });
+    expect(useSpatialFilterStore.getState()).toBe(s0);
+    expect(useSpatialFilterStore.getState().spatialFilterVersion).toBe(s0.spatialFilterVersion);
+  });
+
+  it("EDIT-ST-6: exactly one version bump per changing call", () => {
+    const { bbox } = addBboxAndRadius();
+    const v0 = useSpatialFilterStore.getState().spatialFilterVersion;
+    expect(useSpatialFilterStore.getState().spatialFilterVersion).toBe(v0);
+    const s = useSpatialFilterStore.getState();
+    s.updateShape(bbox.id, { wkt: "A" });
+    s.updateShape(bbox.id, { wkt: "B" });
+    s.updateShape(bbox.id, { wkt: "C" });
+    expect(useSpatialFilterStore.getState().spatialFilterVersion).toBe(v0 + 3);
   });
 });

@@ -25,7 +25,14 @@
  *   - removeShape(non-existent id): NO-OP (state reference preserved)
  *   - clearAll() with shapes.length > 0: +1, shapes=[], shapeCounter=0
  *   - clearAll() with shapes.length === 0: NO-OP
+ *   - updateShape(existing id, changed fields): +1 (Phase 161)
+ *   - updateShape(non-existent id, or every given field equal to the current value): NO-OP
  *   - reset(): hard-set to 0 (NOT an increment — lifecycle wipe, not a mutation signal)
+ *
+ * Phase 161 (EDIT-V24-02..07): edits are IN PLACE. updateShape only takes wkt / measurement /
+ * label / circle and spreads them over the existing shape, so id, type, addedAt, the label
+ * numbering, the shape's position and any future field (Phase 160's drawnOnWidgetId) survive.
+ * Never implement an edit as remove + add.
  *
  * LIFECYCLE — 5-store reset block extended by Plan 27-02 (STORE-V15-04):
  *   Order: filterViewStore → filterStore → infoSelectionStore → lastInfoClickContextStore →
@@ -64,6 +71,16 @@ export type Shape = {
   drawnOnWidgetId?: number;
 };
 
+/** Fields an edit may change. Everything else on the Shape is kept as is. */
+export type ShapePatch = Partial<Pick<Shape, "wkt" | "measurement" | "label" | "circle">>;
+
+const PATCH_KEYS = ["wkt", "measurement", "label", "circle"] as const;
+
+function sameCircle(a: RadiusCircle | undefined, b: RadiusCircle | undefined): boolean {
+  if (!a || !b) return a === b;
+  return a.lon === b.lon && a.lat === b.lat && a.radiusM === b.radiusM;
+}
+
 type State = {
   shapes: Shape[];
   spatialFilterVersion: number;
@@ -74,6 +91,8 @@ type State = {
   /** `label` is optional: radius shapes pass their own; others get `{Type} {N}`. */
   addShape: (shape: Omit<Shape, "id" | "label" | "addedAt"> & { label?: string }) => void;
   removeShape: (id: string) => void;
+  /** Phase 161: in-place edit; one version bump per call that changes something. */
+  updateShape: (id: string, patch: ShapePatch) => void;
   clearAll: () => void;
   reset: () => void;
 };
@@ -122,6 +141,27 @@ export const useSpatialFilterStore = create<State>((set) => ({
         shapes: next,
         spatialFilterVersion: s.spatialFilterVersion + 1,
         // shapeCounter intentionally NOT touched — monotonic no-recycle rule (Phase 27 context).
+      };
+    }),
+
+  updateShape: (id, patch) =>
+    set((s) => {
+      const current = s.shapes.find((sh) => sh.id === id);
+      if (!current) return s; // unknown id — strict no-op
+      // Only the four editable keys are read (identity fields in a stray patch are ignored).
+      const picked: ShapePatch = {};
+      for (const k of PATCH_KEYS) {
+        if (k in patch && patch[k] !== undefined) (picked as Record<string, unknown>)[k] = patch[k];
+      }
+      const changed = PATCH_KEYS.some((k) => {
+        if (!(k in picked)) return false;
+        if (k === "circle") return !sameCircle(picked.circle, current.circle);
+        return picked[k] !== current[k];
+      });
+      if (!changed) return s; // nothing new — no phantom re-materialize
+      return {
+        shapes: s.shapes.map((sh) => (sh.id === id ? { ...sh, ...picked } : sh)),
+        spatialFilterVersion: s.spatialFilterVersion + 1,
       };
     }),
 
