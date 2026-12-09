@@ -31,6 +31,7 @@ import {
 // Using faCropSimple (rectangular crop/selection) as semantic equivalent for bbox drawing.
 import type { IconDefinition } from "@fortawesome/fontawesome-svg-core";
 import type { DrawMode } from "../../lib/shapeDraw";
+import { buildDrawTooltip } from "../../lib/drawTooltip";
 
 type Props = {
   drawMode: DrawMode;
@@ -57,13 +58,6 @@ const MODE_BUTTONS: Array<{ mode: DrawMode; icon: IconDefinition; label: string;
   { mode: "circle", icon: faCircle,             label: "Draw circle",       hint: "Circle" },
   { mode: "radius", icon: faLocationCrosshairs, label: "Radius from point", hint: "Radius" },
 ];
-
-/** "<Tool> filter on t1, t2", or the no-tables warning naming the tool. */
-function buildDrawTooltip(tool: string, names: string[]): string {
-  return names.length === 0
-    ? `${tool} filter: no tables configured; add targets in widget config.`
-    : `${tool} filter on ${names.join(", ")}`;
-}
 
 export default function MapDrawToolbar({
   drawMode,
