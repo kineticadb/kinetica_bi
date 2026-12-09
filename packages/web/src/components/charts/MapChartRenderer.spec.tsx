@@ -7744,6 +7744,24 @@ describe("Phase 162 address search wiring (ADDR-V24-01/03)", () => {
     });
   });
 
+  it("ADDRPIN-13: Radius filter here hides once its circle is placed and comes back with the next pick", async () => {
+    mockGeocodeStatus = ENABLED;
+    await renderMap({ showAddressSearch: true, spatialTargets: TARGETS });
+    await click("stub-pick-point");
+    expect(box()!.getAttribute("data-radius-label")).toBe("Radius filter here (500 m)");
+    await click("stub-radius");
+    expect(useSpatialFilterStore.getState().shapes).toHaveLength(1);
+    expect(box()!.hasAttribute("data-radius-label")).toBe(false);
+    // A second click can no longer stack an identical circle.
+    await click("stub-radius");
+    expect(useSpatialFilterStore.getState().shapes).toHaveLength(1);
+    await click("stub-pick-bbox");
+    expect(box()!.getAttribute("data-radius-label")).toBe("Radius filter here (500 m)");
+    await click("stub-clear");
+    await click("stub-pick-point");
+    expect(box()!.getAttribute("data-radius-label")).toBe("Radius filter here (500 m)");
+  });
+
   it("ADDRPIN-12: while the pin sits on the circle centre the radius label hangs below the centre; clearing the pin puts it back", async () => {
     mockGeocodeStatus = ENABLED;
     await renderMap({ showAddressSearch: true, spatialTargets: TARGETS });

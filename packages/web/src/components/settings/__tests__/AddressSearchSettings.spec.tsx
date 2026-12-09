@@ -211,6 +211,17 @@ describe("AddressSearchSettings (162-03)", () => {
     expect(rule![1]).toMatch(/max-width:\s*480px/);
   });
 
+  it("SETUI-11: the 'Suggestions while typing' label reads at form text size (--text-sm), not the large .config-toggle default", async () => {
+    await renderLoaded(PHOTON);
+    const label = screen.getByRole("checkbox", { name: "Suggestions while typing" }).closest("label");
+    expect(label!.classList.contains("config-toggle")).toBe(true);
+    expect(label!.closest(".app-settings-form")).not.toBeNull();
+    const css = fs.readFileSync(path.resolve(__dirname, "../AppSettingsPage.css"), "utf8");
+    const rule = css.match(/\n\.app-settings-form \.config-toggle\s*\{([^}]*)\}/);
+    expect(rule).not.toBeNull();
+    expect(rule![1]).toMatch(/font-size:\s*var\(--text-sm\)/);
+  });
+
   it("SETUI-8: Self-hosted shows 'Suggestions while typing' (on by default) with its hint; turning it off is saved", async () => {
     await renderLoaded(PHOTON);
     const box = screen.getByRole("checkbox", { name: "Suggestions while typing" }) as HTMLInputElement;
