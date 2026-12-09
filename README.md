@@ -165,6 +165,16 @@ Each map widget has **Light / Dark mode basemap CSS** fields, pre-filled with th
 
 The **CartoDB Voyager / Dark Matter** basemaps remain selectable, but `basemaps.cartocdn.com` watermarks tiles without a key. A key is free within CARTO's fair-use limit ([request one](https://carto.com/basemaps/apikey)); set `VITE_CARTO_API_KEY` in `packages/web/.env`. Without it the config panel labels those options "(API key required)". CARTO is retiring its raster basemaps in favour of vector ones, so treat them as a stopgap.
 
+## Address search (optional)
+
+Map widgets can show an address search box (top centre of the map). Picking a result zooms to it, drops a pin and offers **Radius filter here**, which adds a radius filter around the result with the map's remembered radius.
+
+- Set it up on **Settings > Address search**. The page needs the **Manage settings** permission (Admin only by default; assignable in Roles).
+- Providers: **Self-hosted (Photon)** with suggestions while typing (the recommended choice), or **Public Nominatim** for testing and demos (searches on Enter only, rate-limited, typed text goes to a third party). All searches go through the app server and are never logged.
+- Each map has its own **Show address search** setting, off by default.
+- Google geocoding is not offered: its terms forbid showing its results on a non-Google map.
+- Setting up Photon (New York extract, server shortcut, whole-US option): [`docker/geocoder/README.md`](docker/geocoder/README.md).
+
 ## AI assistant (optional)
 
 Off unless `AI_ENABLED=true`. When it is on:
