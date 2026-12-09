@@ -6,12 +6,14 @@ import {
   DEFAULT_SHOW_SCALE_BAR,
   DEFAULT_SHOW_FULLSCREEN_BUTTON,
   DEFAULT_SHOW_LOADING_INDICATOR,
+  DEFAULT_SHOW_ADDRESS_SEARCH,
   getInfoEnabled,
   getInfoRadiusPx,
   getShowShapeMeasurements,
   getShowScaleBar,
   getShowFullscreenButton,
   getShowLoadingIndicator,
+  getShowAddressSearch,
   getDefaultView,
 } from "./mapInfoConfig";
 import type { MapWidgetConfig } from "./wmsUrlBuilder";
@@ -215,5 +217,14 @@ describe("mapInfoConfig — backward-compatible defaults (CONFIG-V14-02)", () =>
       const stored = { center: [0, 0] as [number, number], zoom: 0 };
       expect(getDefaultView({ defaultView: stored })).toEqual(stored);
     });
+  });
+});
+
+describe("getShowAddressSearch (Phase 162 ADDR-V24-01, off by default)", () => {
+  it("ADDRCFG-1: false when absent, follows the flag, default constant false", () => {
+    expect(DEFAULT_SHOW_ADDRESS_SEARCH).toBe(false);
+    expect(getShowAddressSearch({})).toBe(false);
+    expect(getShowAddressSearch({ showAddressSearch: true })).toBe(true);
+    expect(getShowAddressSearch({ showAddressSearch: false })).toBe(false);
   });
 });
