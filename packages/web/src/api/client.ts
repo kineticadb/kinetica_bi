@@ -5,7 +5,7 @@ import { useToastStore } from "../store/toast";
 import type { FormatSpec } from "../lib/columnFormatter";
 import { comboShortHash } from "../lib/stableComboHash";
 import type { ExportJobStatus } from "../lib/exportFormat";
-import type { RadiusCircle } from "@kinetica-bi/shared";
+import type { RadiusCircle, LonLatBounds } from "@kinetica-bi/shared";
 import type { ViewerAiMode, AskRequest, AiDvSpec, AiDvMaterializeRequest, AiDvMaterializeResponse, AiDvDropRequest, AiKeepRequest, AiKeepResponse, AiOp } from "@kinetica-bi/shared";
 import {
   DASHBOARD_VERSION_HEADER,
@@ -1345,6 +1345,36 @@ export const infoQuery = async (
     await throwForStatus(response, "Failed to fetch info records");
   }
   return response.json() as Promise<InfoQueryResponse>;
+};
+
+// Phase 160 (ZOOM-V24-01..03): exact extent of a map layer's current rows, for the
+// "Zoom to layer" button. POST /api/map/layer-extent, run as the user against the same
+// FROM view the layer's tiles read (viewName omitted -> the registered base table).
+// `bounds` is null when no valid row exists. 504 = the extent query timed out (the
+// server cancels the job). An aborted request rejects with the native AbortError.
+export type LayerExtentRequest = {
+  tableId: number;
+  viewName?: string;
+  spatialMode: InfoSpatialMode;
+  spatialColumns: SpatialColumns;
+};
+
+export type LayerExtentResponse = { bounds: LonLatBounds | null; count: number };
+
+export const layerExtent = async (
+  args: LayerExtentRequest,
+  signal?: AbortSignal
+): Promise<LayerExtentResponse> => {
+  const response = await apiFetch(`${API_BASE}/api/map/layer-extent`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(args),
+    signal,
+  });
+  if (!response.ok) {
+    await throwForStatus(response, "Failed to load the layer extent");
+  }
+  return response.json() as Promise<LayerExtentResponse>;
 };
 
 // ===========================================================================

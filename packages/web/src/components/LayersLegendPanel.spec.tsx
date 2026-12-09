@@ -703,3 +703,96 @@ describe("DVCOMBO legend badge — reason-aware dv status", () => {
     expect(badgeFor("exceeds_max_records").className).toBe(expected);
   });
 });
+
+// ── Phase 160 (ZOOM-V24-01): per-row "Zoom to layer" button ───────────────────────────────────
+
+describe("ZTL zoom to layer button", () => {
+  it("ZTL-PANEL-1: with onZoomToLayer, every layer row has a 'Zoom to layer' button with a matching hover title", () => {
+    const layers = [makeResolvedLayer({ id: 301 }), makeResolvedLayer({ id: 302 })];
+    render(<LayersLegendPanel {...defaultProps()} layers={layers} onZoomToLayer={vi.fn()} />);
+    const buttons = screen.getAllByRole("button", { name: "Zoom to layer" });
+    expect(buttons).toHaveLength(2);
+    for (const b of buttons) expect(b.getAttribute("title")).toBe("Zoom to layer");
+  });
+
+  it("ZTL-PANEL-2: without onZoomToLayer (standalone Legend widget) there is no zoom button", () => {
+    const layers = [makeResolvedLayer({ id: 303 })];
+    render(<LayersLegendPanel {...defaultProps()} layers={layers} onToggleVisible={vi.fn()} />);
+    expect(screen.queryAllByRole("button", { name: "Zoom to layer" })).toHaveLength(0);
+  });
+
+  it("ZTL-PANEL-3: clicking a row's button reports that layer's id and does not toggle the panel", async () => {
+    const onZoomToLayer = vi.fn();
+    const onToggleCollapse = vi.fn();
+    const layers = [makeResolvedLayer({ id: 304 }), makeResolvedLayer({ id: 305 })];
+    render(
+      <LayersLegendPanel
+        {...defaultProps()}
+        onToggleCollapse={onToggleCollapse}
+        layers={layers}
+        onZoomToLayer={onZoomToLayer}
+      />,
+    );
+    await userEvent.click(screen.getAllByRole("button", { name: "Zoom to layer" })[1]);
+    expect(onZoomToLayer).toHaveBeenCalledTimes(1);
+    expect(onZoomToLayer).toHaveBeenCalledWith(305);
+    expect(onToggleCollapse).not.toHaveBeenCalled();
+  });
+
+  it("ZTL-PANEL-4: a dynamic-view layer that is not ready has a disabled zoom button", async () => {
+    const onZoomToLayer = vi.fn();
+    const layers: ResolvedLegendLayer[] = [
+      { layer: makeLayer({ id: 306, dynamic_view_id: 9 }), visible: true, dvStatus: "pending" },
+    ];
+    render(<LayersLegendPanel {...defaultProps()} layers={layers} onZoomToLayer={onZoomToLayer} />);
+    const btn = screen.getByRole("button", { name: "Zoom to layer" }) as HTMLButtonElement;
+    expect(btn.disabled).toBe(true);
+    fireEvent.click(btn);
+    expect(onZoomToLayer).not.toHaveBeenCalled();
+  });
+
+  it("ZTL-PANEL-5: the zoom button is the last button of the row and reuses the eye button class", () => {
+    const layers = [makeResolvedLayer({ id: 307 })];
+    const { container } = render(
+      <LayersLegendPanel {...defaultProps()} layers={layers} onToggleVisible={vi.fn()} onZoomToLayer={vi.fn()} />,
+    );
+    const row = container.querySelector(".layers-legend-panel-layer") as HTMLElement;
+    const buttons = row.querySelectorAll("button");
+    const last = buttons[buttons.length - 1];
+    expect(last.getAttribute("aria-label")).toBe("Zoom to layer");
+    expect(last.classList.contains("layers-legend-panel-eye")).toBe(true);
+  });
+});
+
+// ── 160-05 (operator review 160-1): hover highlight on the Layers-panel icon buttons ──────────
+
+describe("ZHV hover highlight on the eye and Zoom to layer buttons", () => {
+  it("ZHV-1: the eye toggle and the Zoom to layer button both carry layers-legend-panel-icon-btn", () => {
+    const layers = [makeResolvedLayer({ id: 308 })];
+    render(
+      <LayersLegendPanel {...defaultProps()} layers={layers} onToggleVisible={vi.fn()} onZoomToLayer={vi.fn()} />,
+    );
+    const eye = screen.getByRole("button", { name: "Hide layer" });
+    const zoom = screen.getByRole("button", { name: "Zoom to layer" });
+    expect(eye.classList.contains("layers-legend-panel-icon-btn")).toBe(true);
+    expect(zoom.classList.contains("layers-legend-panel-icon-btn")).toBe(true);
+  });
+
+  it("ZHV-2: a hidden layer's eye toggle keeps the hover class", () => {
+    const layers = [makeResolvedLayer({ id: 309 })];
+    layers[0] = { ...layers[0], visible: false };
+    render(<LayersLegendPanel {...defaultProps()} layers={layers} onToggleVisible={vi.fn()} />);
+    const eye = screen.getByRole("button", { name: "Show layer" });
+    expect(eye.classList.contains("layers-legend-panel-icon-btn")).toBe(true);
+  });
+
+  it("ZHV-3: global.css has a hover and a focus-visible rule for that class, using tokens only", () => {
+    const css = fs.readFileSync(path.resolve(__dirname, "../styles/global.css"), "utf8");
+    const hover = css.match(/\.layers-legend-panel-icon-btn:hover[^{]*\{([^}]*)\}/);
+    expect(hover).not.toBeNull();
+    expect(hover![1]).toMatch(/background:\s*(var\(--|color-mix\([^;]*var\(--)/);
+    expect(hover![1]).toMatch(/color:\s*var\(--accent\)/);
+    expect(css).toMatch(/\.layers-legend-panel-icon-btn:focus-visible/);
+    expect(hover![1]).not.toMatch(/#[0-9a-fA-F]{3,8}|rgba?\(/);
+  });
+});
