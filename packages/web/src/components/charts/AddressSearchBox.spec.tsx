@@ -407,9 +407,13 @@ describe("AddressSearchBox (ADDR-V24-01/02/07)", () => {
       const m = css.match(new RegExp(`\\n${sel.replace(/[.-]/g, (c) => `\\${c}`)}\\s*\\{([^}]*)\\}`));
       return m ? m[1] : null;
     };
-    expect(rule(".address-search-option-name")).not.toBeNull();
+    // Line 1 keeps the field's size (--text-sm, inherited); line 2 is one step smaller (live check:
+    // both lines rendered 11px when line 2 used --text-sm).
+    const name = rule(".address-search-option-name");
+    expect(name).not.toBeNull();
+    expect(name).not.toMatch(/font-size/);
     const detail = rule(".address-search-option-detail");
     expect(detail).toMatch(/color:\s*var\(--muted\)/);
-    expect(detail).toMatch(/font-size:\s*var\(--text-sm\)/);
+    expect(detail).toMatch(/font-size:\s*var\(--text-xs\)/);
   });
 });
