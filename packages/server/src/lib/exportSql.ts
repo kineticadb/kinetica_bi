@@ -74,7 +74,12 @@ export type ExportPlan = {
   sortDir: "ASC" | "DESC";
   /** Phase 165: set only for geojson exports; resolved from the REGISTERED table's columns. */
   geo?: GeoJsonSource | null;
+  /** 165-04: registered columns Kinetica cannot ORDER BY (geometry/WKT, bytes/WKB); never used as tiebreaks. */
+  unsortable?: string[];
 };
+
+/** 165-04: Kinetica refuses ORDER BY on these ("Unable to sort on geometry column"). */
+const UNSORTABLE_TYPE_RE = /geometry|wkt|wkb|bytes/i;
 
 export type BuildExportPlanInput = {
   spec: ExportSpec;
@@ -108,6 +113,7 @@ export function buildExportPlan(input: BuildExportPlanInput): ExportPlan {
   let source: string;
   let filterWhere: string;
   let geo: GeoJsonSource | null = null;
+  let unsortable: string[] = [];
   if (typeof cfg.dynamicViewId === "number") {
     const dv = getDashboardDynamicView(cfg.dynamicViewId);
     if (!dv || dv.dashboard_id !== widget.dashboard_id) {
@@ -165,6 +171,7 @@ export function buildExportPlan(input: BuildExportPlanInput): ExportPlan {
       assertColumnsExist(row.columns, clientCols, tableLabel(row));
     }
     filterWhere = composeWhereClause(filters, spatialFilters, spatialTarget);
+    if (row) unsortable = Object.keys(row.columns).filter((c) => UNSORTABLE_TYPE_RE.test(String(row.columns[c] ?? "")));
     // Phase 165: geometry source comes ONLY from the registered table's columns (geoJsonSource
     // never returns a name that is not a key of row.columns); the target merely picks among them.
     if (input.fileType === "geojson" && row) {
@@ -220,6 +227,7 @@ export function buildExportPlan(input: BuildExportPlanInput): ExportPlan {
     sortField,
     sortDir,
     ...(geo ? { geo } : {}),
+    ...(unsortable.length ? { unsortable } : {}),
   };
 }
 
@@ -262,7 +270,11 @@ export function buildBatchRequest(
     };
   }
   // offset: tiebreak on every other exported column so paging is deterministic (D-05/D-06).
-  const keys = plan.columns.length ? plan.columns : headerColumns.filter((c) => EXPORT_IDENT_RE.test(c));
+  // 165-04: geometry/bytes columns can't be sorted on by Kinetica, so they are never tiebreaks.
+  const skip = new Set(plan.unsortable ?? []);
+  const keys = (plan.columns.length ? plan.columns : headerColumns.filter((c) => EXPORT_IDENT_RE.test(c))).filter(
+    (c) => !skip.has(c),
+  );
   const orderBy = plan.sortField
     ? ` ORDER BY ${plan.sortField} ${plan.sortDir}` +
       keys
