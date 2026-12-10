@@ -67,4 +67,14 @@ describe("MapMeasurePanel (163)", () => {
     expect(css).toMatch(/\n\.map-measure-panel\s*\{[^}]*top:/);
     expect(css).toMatch(/\n\.measure-segment-pill\s*\{[^}]*font-size:\s*var\(--text-xs\)/);
   });
+
+  it("MPANEL-6 (163-02 review): compact, toolbar-height panel; Clear shows a short label", () => {
+    setup({ count: 1 });
+    const clear = btn("Clear measurements");
+    expect(clear.textContent).toBe("Clear");
+    expect(clear.getAttribute("title")).toBe("Clear measurements");
+    const css = fs.readFileSync(path.resolve(__dirname, "../../styles/global.css"), "utf8");
+    expect(css).toMatch(/\n\.map-measure-panel \.radiogroup-button,\s*\n\.map-measure-panel \.ghost-sm\s*\{[^}]*padding:\s*0 var\(--space-2\)/);
+    expect(css).toMatch(/\n\.map-measure-panel\s*\{[^}]*padding:\s*2px/);
+  });
 });
