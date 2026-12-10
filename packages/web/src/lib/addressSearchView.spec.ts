@@ -13,7 +13,12 @@ import {
   radiusLabelPlacement,
   SUGGESTION_MAX_ROWS,
   RADIUS_FIT_MS,
+  searchBoxLayout,
+  SEARCH_BOX_MIN_PX,
+  SEARCH_BOX_LEFT_EDGE_PX,
+  LEGEND_PANEL_RESERVE_PX,
 } from "./addressSearchView";
+import { NARROW_MAP_PX } from "./geocodeClient";
 import { buildRadiusShape } from "./radiusShape";
 import { buildDrawTooltip } from "./drawTooltip";
 
@@ -123,5 +128,57 @@ describe("addressSearchView 162-07 helpers", () => {
     expect(radiusLabelPlacement({ type: "radius", circle }, null)).toEqual(centred);
     expect(radiusLabelPlacement({ type: "radius", circle }, { lon: pin.lon + 0.001, lat: pin.lat })).toEqual(centred);
     expect(radiusLabelPlacement({ type: "bbox" }, pin)).toEqual(centred);
+  });
+});
+
+// ── 162-09 (live smoke: the box overlapped a top-right Layers panel) ─────
+
+describe("searchBoxLayout 162-09", () => {
+  it("ADDRLAYOUT-1: no top Layers panel -> centred as before; narrow only below NARROW_MAP_PX", () => {
+    expect(searchBoxLayout(0, null)).toEqual({ narrow: false });
+    expect(searchBoxLayout(800, null)).toEqual({ narrow: false });
+    expect(searchBoxLayout(NARROW_MAP_PX - 1, null)).toEqual({ narrow: true });
+    expect(searchBoxLayout(800, "bottom-right")).toEqual({ narrow: false });
+    expect(searchBoxLayout(800, "bottom-left")).toEqual({ narrow: false });
+    // not measured yet: centred, never collapsed
+    expect(searchBoxLayout(0, "top-right")).toEqual({ narrow: false });
+  });
+
+  it("ADDRLAYOUT-2: a top-right panel -> the box fills the gap between the zoom buttons and the panel", () => {
+    // The live smoke map: 690 px wide.
+    expect(searchBoxLayout(690, "top-right")).toEqual({
+      narrow: false, left: SEARCH_BOX_LEFT_EDGE_PX, width: 690 - SEARCH_BOX_LEFT_EDGE_PX - LEGEND_PANEL_RESERVE_PX,
+    });
+    // Wide map: 360 px, centred in the gap.
+    const wide = searchBoxLayout(1200, "top-right");
+    expect(wide.width).toBe(360);
+    expect(wide.left).toBe(SEARCH_BOX_LEFT_EDGE_PX + (1200 - SEARCH_BOX_LEFT_EDGE_PX - LEGEND_PANEL_RESERVE_PX - 360) / 2);
+  });
+
+  it("ADDRLAYOUT-3: a top-left panel -> the box starts after the panel", () => {
+    const l = searchBoxLayout(900, "top-left");
+    expect(l.narrow).toBe(false);
+    expect(l.left!).toBeGreaterThanOrEqual(LEGEND_PANEL_RESERVE_PX + 42);
+    expect(l.left! + l.width!).toBeLessThanOrEqual(900 - SEARCH_BOX_LEFT_EDGE_PX);
+  });
+
+  it("ADDRLAYOUT-4: gap under SEARCH_BOX_MIN_PX -> the magnifier, placed in the gap", () => {
+    expect(SEARCH_BOX_MIN_PX).toBe(200);
+    const tight = searchBoxLayout(500, "top-right");
+    expect(tight.narrow).toBe(true);
+    expect(tight.width).toBeUndefined();
+    expect(tight.left!).toBeGreaterThanOrEqual(SEARCH_BOX_LEFT_EDGE_PX);
+    expect(tight.left! + 32).toBeLessThanOrEqual(500 - LEGEND_PANEL_RESERVE_PX);
+  });
+
+  it("ADDRLAYOUT-5: never overlaps a top-right panel at any width", () => {
+    for (let w = 300; w <= 2400; w += 7) {
+      const l = searchBoxLayout(w, "top-right");
+      if (l.left === undefined) continue;
+      const right = l.left + (l.width ?? 32);
+      expect(l.left).toBeGreaterThanOrEqual(SEARCH_BOX_LEFT_EDGE_PX);
+      expect(right).toBeLessThanOrEqual(w - LEGEND_PANEL_RESERVE_PX);
+      if (!l.narrow) expect(l.width!).toBeGreaterThanOrEqual(SEARCH_BOX_MIN_PX);
+    }
   });
 });

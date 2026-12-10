@@ -7815,6 +7815,37 @@ describe("Phase 162 address search wiring (ADDR-V24-01/03)", () => {
     await act(async () => { lastResizeObserverCallback?.([], {} as ResizeObserver); });
     expect(_lastAddrProps.maxRows).toBe(6);
   });
+
+  it("ADDRLAYOUT-6: with the Layers panel top-right the box gets a placement that clears it", async () => {
+    mockGeocodeStatus = ENABLED;
+    const { container } = await renderMap({ showAddressSearch: true, legendPanelEnabled: true });
+    const canvas = container.querySelector(".widget-map-canvas") as HTMLElement;
+    Object.defineProperty(canvas, "clientWidth", { value: 690, configurable: true });
+    await act(async () => { lastResizeObserverCallback?.([], {} as ResizeObserver); });
+    expect(_lastAddrProps.narrow).toBe(false);
+    expect(_lastAddrProps.placement).toEqual({ left: 48, width: 690 - 48 - 296 });
+    // Too tight for the field -> the magnifier, still inside the gap.
+    Object.defineProperty(canvas, "clientWidth", { value: 500, configurable: true });
+    await act(async () => { lastResizeObserverCallback?.([], {} as ResizeObserver); });
+    expect(_lastAddrProps.narrow).toBe(true);
+    expect(_lastAddrProps.placement.width).toBeUndefined();
+    expect(_lastAddrProps.placement.left).toBeGreaterThanOrEqual(48);
+  });
+
+  it("ADDRLAYOUT-7: panel off or in a bottom corner -> no placement (centred, as before)", async () => {
+    mockGeocodeStatus = ENABLED;
+    const { container, unmount } = await renderMap({ showAddressSearch: true, legendPanelEnabled: true, legendPanelCorner: "bottom-left" });
+    const canvas = container.querySelector(".widget-map-canvas") as HTMLElement;
+    Object.defineProperty(canvas, "clientWidth", { value: 690, configurable: true });
+    await act(async () => { lastResizeObserverCallback?.([], {} as ResizeObserver); });
+    expect(_lastAddrProps.placement).toBeUndefined();
+    unmount();
+    const again = await renderMap({ showAddressSearch: true });
+    const c2 = again.container.querySelector(".widget-map-canvas") as HTMLElement;
+    Object.defineProperty(c2, "clientWidth", { value: 690, configurable: true });
+    await act(async () => { lastResizeObserverCallback?.([], {} as ResizeObserver); });
+    expect(_lastAddrProps.placement).toBeUndefined();
+  });
 });
 
 describe("Phase 161 edit shapes (EDIT-V24)", () => {

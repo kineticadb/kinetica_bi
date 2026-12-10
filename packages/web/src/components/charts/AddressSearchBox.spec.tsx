@@ -417,3 +417,28 @@ describe("AddressSearchBox (ADDR-V24-01/02/07)", () => {
     expect(detail).toMatch(/font-size:\s*var\(--text-xs\)/);
   });
 });
+
+describe("AddressSearchBox placement (162-09)", () => {
+  const root = () => screen.getByTestId("address-search");
+
+  it("ADDRLAYOUT-8: a placement sets left/width and drops the centring transform", () => {
+    setup({ placement: { left: 48, width: 346 } });
+    expect(root().style.left).toBe("48px");
+    expect(root().style.width).toBe("346px");
+    expect(root().style.transform).toBe("none");
+  });
+
+  it("ADDRLAYOUT-9: collapsed -> only left; once opened -> centred over the map again", () => {
+    setup({ narrow: true, placement: { left: 110 } });
+    expect(root().style.left).toBe("110px");
+    expect(root().style.width).toBe("");
+    fireEvent.click(screen.getByRole("button", { name: "Search address" }));
+    expect(root().style.left).toBe("");
+    expect(root().style.transform).toBe("");
+  });
+
+  it("ADDRLAYOUT-10: no placement -> no inline position (CSS centres it)", () => {
+    setup();
+    expect(root().getAttribute("style")).toBeNull();
+  });
+});
