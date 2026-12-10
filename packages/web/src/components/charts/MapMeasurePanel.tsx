@@ -85,8 +85,15 @@ export default function MapMeasurePanel({ kind, units, count, onKind, onUnits, o
         ]}
         onPick={onUnits}
       />
-      <button type="button" className="ghost-sm" disabled={count === 0} onClick={onClear}>
-        Clear measurements
+      <button
+        type="button"
+        className="ghost-sm"
+        aria-label="Clear measurements"
+        title="Clear measurements"
+        disabled={count === 0}
+        onClick={onClear}
+      >
+        Clear
       </button>
     </div>
   );

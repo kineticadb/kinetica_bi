@@ -2621,6 +2621,20 @@ input[type="checkbox"],
   top: calc(72px + 7 * 28px);
   flex-wrap: wrap;
   max-width: calc(100% - 0.5em - 28px - 2 * var(--space-2));
+  /* 163-02: 28px tall, level with the toolbar button (1 + 2 + 22 + 2 + 1). */
+  padding: 2px;
+  gap: 2px;
+}
+
+.map-measure-panel .radiogroup--buttons {
+  padding: 1px;
+}
+
+.map-measure-panel .radiogroup-button,
+.map-measure-panel .ghost-sm {
+  padding: 0 var(--space-2);
+  font-size: var(--text-xs);
+  line-height: 18px;
 }
 
 /* Overrides .ds-input's width: 100% so the field stays compact. */
