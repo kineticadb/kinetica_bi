@@ -217,7 +217,11 @@ vi.mock("ol/Map", () => ({
     // Store handlers in an array so each can be fired independently in tests.
     const singleclickHandlers: Array<(event: any) => void> = [];
     this._singleclickHandlers = singleclickHandlers;
+    // Phase 164: every handler by event name (pointermove for the cursor readout).
+    const handlersByEvent: Record<string, Array<(event: any) => void>> = {};
+    this._handlers = handlersByEvent;
     this.on = vi.fn((event: string, handler: any) => {
+      (handlersByEvent[event] ??= []).push(handler);
       if (event === "singleclick") {
         capturedSingleclickHandler = handler;
         singleclickHandlers.push(handler);
@@ -228,6 +232,12 @@ vi.mock("ol/Map", () => ({
       }
     });
     this.un = vi.fn((event: string, handler?: any) => {
+      const list = handlersByEvent[event];
+      if (list) {
+        const i = handler ? list.indexOf(handler) : -1;
+        if (i !== -1) list.splice(i, 1);
+        else if (!handler) list.length = 0;
+      }
       if (event === "singleclick") {
         if (handler) {
           const idx = singleclickHandlers.indexOf(handler);
@@ -251,7 +261,17 @@ vi.mock("ol/Map", () => ({
     );
     // Phase 29 (V15-P-02): getViewport mock for cursor tests (M7-M10).
     // Returns a shared mutable viewport object so tests can assert style.cursor.
-    const viewport = { style: { cursor: "" } };
+    // Phase 164: DOM listeners (mouseleave for the cursor readout) are recorded too.
+    const viewportListeners: Record<string, Array<(e: any) => void>> = {};
+    const viewport = {
+      style: { cursor: "" },
+      _listeners: viewportListeners,
+      addEventListener: vi.fn((type: string, fn: any) => { (viewportListeners[type] ??= []).push(fn); }),
+      removeEventListener: vi.fn((type: string, fn: any) => {
+        const l = viewportListeners[type];
+        if (l && l.indexOf(fn) !== -1) l.splice(l.indexOf(fn), 1);
+      }),
+    };
     lastViewportElement = viewport;
     this.getViewport = vi.fn(() => viewport);
     lastMapInstance = this;
@@ -8580,5 +8600,82 @@ describe("AZ auto-zoom wiring (Phase 160)", () => {
     expect(lastMockView.setZoom).not.toHaveBeenCalled();
     expect(_syncStoreState.publish).not.toHaveBeenCalled();
     expect((widget.config as { defaultView?: unknown }).defaultView).toEqual(savedDefault);
+  });
+});
+
+describe("Phase 164 cursor coordinates (CURSOR)", () => {
+  beforeEach(() => {
+    _filterState.filters = {};
+    _filterState.filterVersion = 0;
+    _layersState.layers = [];
+    _filterViewState.views = {};
+    lastMapInstance = null;
+    lastResizeObserverCallback = null;
+    lastResizeObserverInstance = null;
+    allVectorLayerInstances.length = 0;
+    allVectorSourceInstances.length = 0;
+    tileLoadListeners = {};
+    allImageLayerInstances.length = 0;
+    allImageWmsInstances.length = 0;
+    lastViewportElement = null;
+    vi.clearAllMocks();
+    vi.stubGlobal("ResizeObserver", MockResizeObserver);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  const renderMap = async (cfg: Record<string, unknown> = {}) => {
+    let out: ReturnType<typeof render>;
+    await act(async () => {
+      out = render(<MapChartRenderer widget={makeWidget(cfg)} tables={defaultTables} />);
+    });
+    return out!;
+  };
+  const readout = () => document.querySelector("[data-testid='cursor-coords']") as HTMLElement | null;
+  const moveHandlers = () => (lastMapInstance._handlers.pointermove ?? []) as Array<(e: any) => void>;
+
+  it("CCR-1: setting off (default) -> no readout and no pointermove listener", async () => {
+    await renderMap();
+    expect(readout()).toBeNull();
+    expect(moveHandlers()).toHaveLength(0);
+  });
+
+  it("CCR-2: setting on -> hidden until the cursor moves; shows lat/lon; hides when the cursor leaves", async () => {
+    await renderMap({ showCursorCoordinates: true });
+    const el = readout()!;
+    expect(el).not.toBeNull();
+    expect(el.className).toBe("map-cursor-coords");
+    expect(el.hidden).toBe(true);
+    expect(el.getAttribute("aria-hidden")).toBe("true");
+    expect(moveHandlers()).toHaveLength(1);
+    const [x, y] = [-8236000, 4976000]; // ~ -73.98, 40.76 in EPSG:3857
+    await act(async () => { moveHandlers()[0]({ coordinate: [x, y] }); });
+    expect(el.hidden).toBe(false);
+    expect(el.textContent).toMatch(/^Lat 40\.\d{5} · Lon -73\.\d{5}$/);
+    const leave = lastViewportElement._listeners.mouseleave ?? [];
+    expect(leave).toHaveLength(1);
+    await act(async () => { leave[0]({}); });
+    expect(el.hidden).toBe(true);
+  });
+
+  it("CCR-3: moving the cursor re-subscribes and re-mounts nothing (text is written straight to the element)", async () => {
+    await renderMap({ showCursorCoordinates: true });
+    const addInteractionCalls = lastMapInstance.addInteraction.mock.calls.length;
+    const onCalls = lastMapInstance.on.mock.calls.length;
+    for (let i = 0; i < 5; i++) {
+      await act(async () => { moveHandlers()[0]({ coordinate: [-8236000 + i * 100, 4976000] }); });
+    }
+    expect(lastMapInstance.on.mock.calls.length).toBe(onCalls);
+    expect(lastMapInstance.addInteraction.mock.calls.length).toBe(addInteractionCalls);
+  });
+
+  it("CCR-4: unmount removes the listeners", async () => {
+    const { unmount } = await renderMap({ showCursorCoordinates: true });
+    const vp = lastViewportElement;
+    unmount();
+    expect(moveHandlers()).toHaveLength(0);
+    expect(vp._listeners.mouseleave ?? []).toHaveLength(0);
   });
 });
