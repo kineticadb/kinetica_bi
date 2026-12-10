@@ -83,4 +83,10 @@ describe("buildExportRequest", () => {
     expect(b.widgetId).toBe(9);
     expect(b.options).toEqual({ compress: false, format: "raw", name: "My export" });
   });
+  it("EXPREQ-filetype: geojson is sent as options.fileType (never options.format); csv omits it", () => {
+    const g = buildExportRequest(base({ options: { ...opts, fileType: "geojson" } }));
+    expect(g.options).toEqual({ compress: false, format: "raw", name: "My export", fileType: "geojson" });
+    const c = buildExportRequest(base({ options: { ...opts, fileType: "csv" } }));
+    expect("fileType" in c.options).toBe(false);
+  });
 });

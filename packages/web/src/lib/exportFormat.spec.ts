@@ -16,6 +16,11 @@ describe("exportFormat", () => {
     expect(exportFileName(" a b ", false)).toBe("a b.csv");
     expect(exportFileName(" a b ", true)).toBe("a b.zip");
   });
+  it("EXPFMTC-file-name-geojson: geojson file type -> .geojson, compressed -> .zip", () => {
+    expect(exportFileName(" trips ", false, "geojson")).toBe("trips.geojson");
+    expect(exportFileName(" trips ", true, "geojson")).toBe("trips.zip");
+    expect(exportFileName(" trips ", false, "csv")).toBe("trips.csv");
+  });
   it("EXPFMTC-limits: hint composition", () => {
     expect(exportLimitsHint({ maxRows: 10000000, maxFileMb: 2048, maxConcurrentPerUser: 2 })).toBe("Limits: 10,000,000 rows · 2 GB · 2 at a time");
     expect(exportLimitsHint({ maxRows: null, maxFileMb: null, maxConcurrentPerUser: 2 })).toBe("Limits: 2 at a time");

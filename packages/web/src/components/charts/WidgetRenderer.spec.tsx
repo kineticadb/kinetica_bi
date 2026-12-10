@@ -4834,3 +4834,116 @@ describe("WidgetRenderer — heatmap rides the shared aggregated path", () => {
     expect(lastSql()).toMatch(/LIMIT 100$/);
   });
 });
+
+// ---- Phase 165: Download menu (CSV | GeoJSON) for records tables with spatial columns ----
+describe("RecordsTableRenderer Download menu (Phase 165)", () => {
+  const geoTable = (columns: Record<string, string>): import("../../api/client").TableDto => ({
+    id: 50, name: "sales", schema: "", columns, created_at: "", updated_at: "",
+  });
+  const LATLON = geoTable({ region: "string", amount: "double", pickup_latitude: "double", pickup_longitude: "double" });
+  const PLAIN = geoTable({ region: "string", amount: "double" });
+  const cnt = (n: number) => ({ column_headers: ["total"], column_datatypes: ["long"], column_1: [n] });
+
+  beforeEach(() => {
+    (clientModule.runSql as ReturnType<typeof vi.fn>).mockReset();
+    useFilterStore.getState().reset();
+    useFilterViewStore.getState().reset();
+    vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:x");
+    vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+    useAuthStore.setState({ exportLimits: { maxRows: null, maxFileMb: null, maxConcurrentPerUser: 2 } });
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  const renderTable = async (tables: import("../../api/client").TableDto[], count = 1, cfg: Record<string, unknown> = {}) => {
+    const m = clientModule.runSql as ReturnType<typeof vi.fn>;
+    m.mockResolvedValueOnce(buildCsvResponse(["region", "amount"], [["EAST", 100]]))
+      .mockResolvedValueOnce(cnt(count))
+      .mockResolvedValue(buildCsvResponse(["region", "amount"], [["EAST", 100]]));
+    const widget = makeCsvRecordsWidget(Object.keys(cfg).length ? { config: { ...makeCsvRecordsWidget().config, ...cfg } } : {});
+    render(wrap(<WidgetRenderer widget={widget} tables={tables} />));
+    await waitFor(() => screen.getByText(/^Showing .+ of [\d,]+$/));
+    return m;
+  };
+
+  it("DLMENU-1: spatial table -> menu button with aria-haspopup/aria-expanded; no menu until clicked", async () => {
+    await renderTable([LATLON]);
+    const btn = screen.getByRole("button", { name: "Download ▾" });
+    expect(btn).toHaveAttribute("aria-haspopup", "menu");
+    expect(btn).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByRole("menu")).toBeNull();
+    fireEvent.click(btn);
+    expect(btn).toHaveAttribute("aria-expanded", "true");
+    const menu = screen.getByRole("menu");
+    expect(menu.className).toBe("download-menu");
+    const items = screen.getAllByRole("menuitem");
+    expect(items.map((i) => i.textContent)).toEqual(["CSV", "GeoJSON"]);
+    items.forEach((i) => expect(i.className).toBe("download-menu-item"));
+  });
+
+  it("DLMENU-2: plain table keeps the plain Download button (no menu semantics)", async () => {
+    await renderTable([PLAIN]);
+    const btn = screen.getByRole("button", { name: "Download" });
+    expect(btn).not.toHaveAttribute("aria-haspopup");
+    expect(screen.queryByRole("button", { name: "Download ▾" })).toBeNull();
+  });
+
+  it("DLMENU-4: Escape and outside mousedown close the menu", async () => {
+    await renderTable([LATLON]);
+    const btn = screen.getByRole("button", { name: "Download ▾" });
+    fireEvent.click(btn);
+    expect(screen.getByRole("menu")).toBeTruthy();
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(btn).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(btn);
+    expect(screen.getByRole("menu")).toBeTruthy();
+    fireEvent.mouseDown(document.body);
+    expect(screen.queryByRole("menu")).toBeNull();
+    fireEvent.click(btn);
+    fireEvent.mouseDown(screen.getByRole("menuitem", { name: "CSV" }));
+    expect(screen.getByRole("menu")).toBeTruthy(); // inside mousedown keeps it open
+  });
+
+  it("DLMENU-5: CSV item = today's behaviour (small table downloads in-browser, no dialog), menu closes", async () => {
+    const m = await renderTable([LATLON], 1);
+    fireEvent.click(screen.getByRole("button", { name: "Download ▾" }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole("menuitem", { name: "CSV" }));
+      await new Promise((r) => setTimeout(r, 50));
+    });
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(m.mock.calls.slice(2).some((c) => /SELECT region, amount FROM sales/.test(c[0] as string))).toBe(true);
+  });
+
+  it("DLMENU-6: CSV item on a large table opens the dialog with CSV selected", async () => {
+    await renderTable([LATLON], 5_000_000);
+    fireEvent.click(screen.getByRole("button", { name: "Download ▾" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "CSV" }));
+    expect(screen.getByRole("dialog")).toBeTruthy();
+    expect(screen.getByRole("radio", { name: "CSV" })).toBeChecked();
+  });
+
+  it("DLMENU-7: GeoJSON item always opens the dialog (even small tables) with GeoJSON preselected", async () => {
+    const m = await renderTable([LATLON], 1);
+    fireEvent.click(screen.getByRole("button", { name: "Download ▾" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "GeoJSON" }));
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(screen.getByRole("dialog")).toBeTruthy();
+    expect(screen.getByRole("radio", { name: "GeoJSON" })).toBeChecked();
+    expect(m.mock.calls.length).toBe(2); // no in-browser CSV fetch
+  });
+
+  it("DLMENU-8: .download-menu rules exist in global.css (menu opens upward, opaque panel)", async () => {
+    const { readFileSync } = await import("node:fs");
+    const { resolve } = await import("node:path");
+    const css = readFileSync(resolve(__dirname, "../../styles/global.css"), "utf8");
+    const rule = (sel: string) => css.match(new RegExp(`\\n${sel.replace(/\./g, "\\.")}\\s*\\{([^}]*)\\}`))?.[1] ?? "";
+    expect(rule(".download-menu")).toContain("bottom:");
+    expect(rule(".download-menu")).toContain("var(--panel-solid)");
+    expect(rule(".download-menu-item")).not.toBe("");
+    expect(rule(".download-menu-container")).toContain("position: relative");
+  });
+});
