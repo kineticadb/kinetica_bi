@@ -11,7 +11,7 @@
  * - A newer request aborts the older one and responses from older requests are ignored.
  */
 import { useEffect, useId, useRef, useState } from "react";
-import type { KeyboardEvent, SyntheticEvent } from "react";
+import type { CSSProperties, KeyboardEvent, SyntheticEvent } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faMagnifyingGlass, faXmark } from "@fortawesome/free-solid-svg-icons";
 import type {
@@ -47,6 +47,8 @@ export type AddressSearchBoxProps = {
   radiusAction?: { label: string; disabled: boolean; title: string; onClick: () => void };
   /** 162-07: show at most this many result rows (the map passes what fits in ~half its height). */
   maxRows?: number;
+  /** 162-09: set when a top-corner Layers panel is shown (searchBoxLayout); no width = magnifier only. */
+  placement?: { left: number; width?: number };
   search?: (req: GeocodeSearchRequest, signal: AbortSignal) => Promise<GeocodeResponse>;
 };
 
@@ -102,6 +104,16 @@ export default function AddressSearchBox(p: AddressSearchBoxProps) {
   textRef.current = text;
 
   const collapsed = narrow && !expanded;
+  // 162-09: beside a top-corner Layers panel. A magnifier opened on a tight map goes back to
+  // the centred CSS default (above the panel) while it is in use.
+  const pl = p.placement;
+  const placementStyle: CSSProperties | undefined = !pl
+    ? undefined
+    : collapsed
+      ? { left: pl.left, transform: "none" }
+      : pl.width !== undefined
+        ? { left: pl.left, width: pl.width, transform: "none" }
+        : undefined;
 
   const clearDebounce = () => {
     if (debounceRef.current) clearTimeout(debounceRef.current);
@@ -268,6 +280,7 @@ export default function AddressSearchBox(p: AddressSearchBoxProps) {
     <div
       className={collapsed ? "address-search address-search--collapsed" : "address-search"}
       data-testid="address-search"
+      style={placementStyle}
       // Keeps Delete/Backspace/Esc typed here away from the window-level draw/edit hotkeys
       // (research Pitfall 6). Pointer/wheel/dblclick: no-op today (the box is a sibling of the
       // OL viewport), kept so the map never pans or zooms from the box.

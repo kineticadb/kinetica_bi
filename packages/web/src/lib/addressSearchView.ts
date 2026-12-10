@@ -10,6 +10,7 @@ import { circular } from "ol/geom/Polygon";
 import type { GeocodeResult, GeocodeView } from "@kinetica-bi/shared";
 import { buildRadiusShape, formatRadiusValue, parseRadiusInput, type RadiusUnit } from "./radiusShape";
 import type { RadiusCircle } from "@kinetica-bi/shared";
+import { NARROW_MAP_PX } from "./geocodeClient";
 
 /** The pin sits above the drawn-shapes layer (zIndex 10000). */
 export const PIN_Z_INDEX = 10001;
@@ -122,4 +123,42 @@ export function radiusLabelPlacement(
     return { positioning: "top-center", offset: [0, LABEL_BELOW_PX], atPin: true };
   }
   return { positioning: "center-center", offset: [0, 0], atPin: false };
+}
+
+// ── 162-09: keep the box clear of a top-corner Layers panel ─────────────────
+// Geometry from global.css: the zoom buttons sit at left 8px (28px + border); the Layers panel
+// is at most 280px wide, inset 8px (top-right) or 50px (top-left). The panel's real width
+// varies with layer names, so the widest case is reserved.
+
+/** Full-width box (the .address-search CSS cap). */
+export const SEARCH_BOX_MAX_PX = 360;
+/** Below this gap the box shows only the magnifier. */
+export const SEARCH_BOX_MIN_PX = 200;
+/** Clear of the top-left zoom buttons. */
+export const SEARCH_BOX_LEFT_EDGE_PX = 48;
+/** Top-right panel: 8px inset + 280px max width + 8px gap. */
+export const LEGEND_PANEL_RESERVE_PX = 296;
+const LEGEND_TOP_LEFT_END_PX = 50 + 280 + 8;
+/** The lone magnifier button. */
+const SEARCH_ICON_PX = 32;
+
+export type SearchBoxLayout = { narrow: boolean; left?: number; width?: number };
+
+/**
+ * Where the search box goes on a map `mapWidth` px wide. `legendCorner` is the Layers panel's
+ * corner when the panel is shown, else null. No left/width = the CSS default (top centre).
+ */
+export function searchBoxLayout(mapWidth: number, legendCorner: string | null): SearchBoxLayout {
+  const narrow = mapWidth > 0 && mapWidth < NARROW_MAP_PX;
+  if (mapWidth <= 0 || (legendCorner !== "top-right" && legendCorner !== "top-left")) return { narrow };
+  const start = legendCorner === "top-left" ? LEGEND_TOP_LEFT_END_PX : SEARCH_BOX_LEFT_EDGE_PX;
+  const end = legendCorner === "top-right" ? mapWidth - LEGEND_PANEL_RESERVE_PX : mapWidth - SEARCH_BOX_LEFT_EDGE_PX;
+  const gap = end - start;
+  if (narrow || gap < SEARCH_BOX_MIN_PX) {
+    return gap >= SEARCH_ICON_PX
+      ? { narrow: true, left: Math.round(start + (gap - SEARCH_ICON_PX) / 2) }
+      : { narrow: true };
+  }
+  const width = Math.min(SEARCH_BOX_MAX_PX, gap);
+  return { narrow: false, left: start + (gap - width) / 2, width };
 }

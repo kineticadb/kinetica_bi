@@ -129,7 +129,6 @@ import { buildRadiusShape, readShapeColors, RADIUS_DEFAULT } from "../../lib/rad
 import { useRadiusPrefStore } from "../../store/radiusPrefStore";
 import AddressSearchBox from "./AddressSearchBox";
 import { useGeocodeStatusStore } from "../../store/geocodeStatusStore";
-import { NARROW_MAP_PX } from "../../lib/geocodeClient";
 import {
   geocodeViewFrom,
   planPickView,
@@ -140,6 +139,7 @@ import {
   PICK_POINT_MIN_ZOOM,
   PICK_ANIMATE_MS,
   suggestionRowsFor,
+  searchBoxLayout,
   circleFitExtent,
   radiusLabelPlacement,
   RADIUS_FIT_MS,
@@ -964,7 +964,16 @@ export default function MapChartRenderer({ widget, tables = [] }: Props) {
   const geocodeStatus = useGeocodeStatusStore((st) => st.status);
   const searchShown = showAddressSearchSetting && !!geocodeStatus?.enabled;
   const [mapWidth, setMapWidth] = useState(0);
-  const narrow = mapWidth > 0 && mapWidth < NARROW_MAP_PX;
+  // 162-09: beside a top-corner Layers panel the box fills the gap (or shows the magnifier).
+  const searchLayout = searchBoxLayout(
+    mapWidth,
+    getLegendPanelEnabled(widget.config as MapWidgetConfig)
+      ? getLegendPanelCorner(widget.config as MapWidgetConfig)
+      : null,
+  );
+  const narrow = searchLayout.narrow;
+  const searchPlacement =
+    searchLayout.left !== undefined ? { left: searchLayout.left, width: searchLayout.width } : undefined;
   // 162-07: the suggestion list shows only the rows that fit in about half the map height.
   const [mapHeight, setMapHeight] = useState(0);
   const suggestionRows = suggestionRowsFor(mapHeight);
@@ -2980,6 +2989,7 @@ export default function MapChartRenderer({ widget, tables = [] }: Props) {
           typeahead={geocodeStatus.typeahead}
           attribution={geocodeStatus.attribution}
           narrow={narrow}
+          placement={searchPlacement}
           getView={getGeocodeView}
           onPick={handleAddressPick}
           onClear={handleAddressClear}
