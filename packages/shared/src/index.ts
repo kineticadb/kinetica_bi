@@ -15,3 +15,4 @@ export * from "./aiLayerColumns";
 export * from "./aiClassBreaks";
 export * from "./radiusCircle";
 export * from "./geocode";
+export * from "./geoSource";
