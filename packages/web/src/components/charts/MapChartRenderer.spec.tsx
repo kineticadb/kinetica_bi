@@ -584,6 +584,9 @@ vi.mock("./MapDrawToolbar", () => ({
         <button aria-label="Draw bounding box" onClick={() => props.onModeChange("bbox")} />
         {/* Phase 158: the real toolbar's Radius button only signals onModeChange("radius"). */}
         <button aria-label="Radius from point" onClick={() => props.onModeChange("radius")} />
+        {/* Phase 163: Pan + Measure (onModeChange only, like the real toolbar). */}
+        <button aria-label="Pan" onClick={() => props.onModeChange("pan")} />
+        <button aria-label="Measure" onClick={() => props.onModeChange("measure")} />
       </div>
     );
   }),

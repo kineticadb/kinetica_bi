@@ -12,7 +12,7 @@ import { MeasureController, MEASURE_Z_INDEX } from "./measureController";
 const P = (lon: number, lat: number) => fromLonLat([lon, lat]) as [number, number];
 
 let map: OlMap;
-let onChange: ReturnType<typeof vi.fn>;
+let onChange: ReturnType<typeof vi.fn<(n: number) => void>>;
 let ctrl: MeasureController;
 
 const draws = () => map.getInteractions().getArray().filter((i) => i instanceof Draw) as Draw[];
@@ -32,8 +32,10 @@ function sketchLine(coords: [number, number][]) {
 }
 
 beforeEach(() => {
+  // jsdom has no ResizeObserver; OL's Map observes its (absent) target with one.
+  vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
   map = new OlMap({});
-  onChange = vi.fn();
+  onChange = vi.fn<(n: number) => void>();
   ctrl = new MeasureController(map, { onChange });
 });
 

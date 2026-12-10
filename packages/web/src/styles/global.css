@@ -2616,6 +2616,13 @@ input[type="checkbox"],
   top: calc(72px + 6 * 28px);
 }
 
+/* Phase 163: the measure panel beside the 8th toolbar button (Measure). Wraps on narrow maps. */
+.map-measure-panel {
+  top: calc(72px + 7 * 28px);
+  flex-wrap: wrap;
+  max-width: calc(100% - 0.5em - 28px - 2 * var(--space-2));
+}
+
 /* Overrides .ds-input's width: 100% so the field stays compact. */
 .map-radius-inline .ds-input {
   width: 5em;
@@ -2799,6 +2806,14 @@ input[type="checkbox"],
   pointer-events: none;
   user-select: none;
   font-family: var(--font-body);
+}
+
+/* Phase 163: per-segment measure labels — the shape pill, one step smaller. */
+.measure-segment-pill {
+  font-size: var(--text-xs);
+  font-weight: var(--font-weight-medium);
+  padding: 0 var(--space-1);
+  border-radius: var(--radius-md);
 }
 
 .widget-map-empty {

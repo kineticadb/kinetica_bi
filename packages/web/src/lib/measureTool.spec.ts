@@ -15,22 +15,23 @@ import {
 const P = (lon: number, lat: number) => fromLonLat([lon, lat]) as [number, number];
 
 describe("measureTool formatting (163)", () => {
-  it("MEAS-1: metric length: whole m under 1 km, 2 decimals in km under 100 km, then whole km", () => {
+  it("MEAS-1: metric length: whole m under 1 km, 2 decimals in km under 1,000 km, then whole km", () => {
     expect(formatMeasureLength(0.4, "metric")).toBe("0 m");
     expect(formatMeasureLength(999.4, "metric")).toBe("999 m");
     expect(formatMeasureLength(999.6, "metric")).toBe("1.00 km");
     expect(formatMeasureLength(1234, "metric")).toBe("1.23 km");
     expect(formatMeasureLength(99_994, "metric")).toBe("99.99 km");
-    expect(formatMeasureLength(99_996, "metric")).toBe("100 km");
+    expect(formatMeasureLength(99_996, "metric")).toBe("100.00 km");
+    expect(formatMeasureLength(999_996, "metric")).toBe("1,000 km");
     expect(formatMeasureLength(1_234_567, "metric")).toBe("1,235 km");
   });
 
-  it("MEAS-2: imperial length: ft under 0.1 mi, 2 decimals in mi under 100 mi, then whole mi", () => {
+  it("MEAS-2: imperial length: ft under 0.1 mi, 2 decimals in mi under 1,000 mi, then whole mi", () => {
     expect(formatMeasureLength(10, "imperial")).toBe("33 ft");
     expect(formatMeasureLength(160, "imperial")).toBe("525 ft");
     expect(formatMeasureLength(161, "imperial")).toBe("0.10 mi");
     expect(formatMeasureLength(1609.344, "imperial")).toBe("1.00 mi");
-    expect(formatMeasureLength(200_000, "imperial")).toBe("124 mi");
+    expect(formatMeasureLength(200_000, "imperial")).toBe("124.27 mi");
     expect(formatMeasureLength(3_000_000, "imperial")).toBe("1,864 mi");
   });
 
