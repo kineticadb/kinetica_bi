@@ -8644,6 +8644,11 @@ describe("Phase 163 measure tool (MEASURE)", () => {
     await act(async () => { window.dispatchEvent(new KeyboardEvent("keydown", { key: k })); });
   };
   const ctrl = () => _measureInstances[0];
+  const pickUnits = async (u: string) => {
+    await act(async () => {
+      fireEvent.change(screen.getByRole("combobox", { name: "Units" }), { target: { value: u } });
+    });
+  };
 
   it("MEAS-R1: Measure arms distance/metric on one controller for this map; no filter shape, no filter Draw", async () => {
     const { container } = await renderMap();
@@ -8661,9 +8666,9 @@ describe("Phase 163 measure tool (MEASURE)", () => {
   it("MEAS-R2: Area restarts as area; Imperial relabels via setUnits", async () => {
     await renderMap();
     await press("Measure");
-    await press("Area");
+    await press("Measure area");
     expect(ctrl().start).toHaveBeenLastCalledWith("area", "metric");
-    await press("Imperial");
+    await pickUnits("imperial");
     expect(ctrl().setUnits).toHaveBeenLastCalledWith("imperial");
     expect(_measureInstances).toHaveLength(1);
   });
@@ -8710,8 +8715,8 @@ describe("Phase 163 measure tool (MEASURE)", () => {
   it("MEAS-R6: the map remembers Area + Imperial when Measure is armed again", async () => {
     await renderMap();
     await press("Measure");
-    await press("Area");
-    await press("Imperial");
+    await press("Measure area");
+    await pickUnits("imperial");
     await press("Pan");
     expect(ctrl().stop).toHaveBeenCalled();
     await press("Measure");
@@ -8724,5 +8729,13 @@ describe("Phase 163 measure tool (MEASURE)", () => {
     await press("Measure");
     unmount();
     expect(ctrl().dispose).toHaveBeenCalledTimes(1);
+  });
+
+  it("MEAS-R8 (163-03): the card shows the controller's readout (live / last total)", async () => {
+    await renderMap();
+    await press("Measure");
+    expect(screen.getByTestId("measure-total").textContent).toBe("Click the map to start");
+    await act(async () => { ctrl()._opts.onReadout("9.21 km"); });
+    expect(screen.getByTestId("measure-total").textContent).toBe("9.21 km");
   });
 });

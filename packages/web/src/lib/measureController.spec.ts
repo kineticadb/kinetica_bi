@@ -139,4 +139,26 @@ describe("MeasureController (163)", () => {
     expect(map.getLayers().getArray()).not.toContain(ctrl.layer);
     expect(draws()).toHaveLength(0);
   });
+
+  it("MCTRL-9 (163-03): onReadout gives the card's total: the sketch while drawing, else the last finished", () => {
+    const onReadout = vi.fn<(t: string) => void>();
+    const c = new MeasureController(map, { onReadout });
+    c.start("distance", "metric");
+    const f = new Feature(new LineString([P(0, 0), P(1, 0)]));
+    c.draw!.dispatchEvent(new DrawEvent("drawstart", f));
+    expect(onReadout).toHaveBeenLastCalledWith("111.20 km");
+    (f.getGeometry() as LineString).setCoordinates([P(0, 0), P(1, 0), P(1, 1)]);
+    expect(onReadout).toHaveBeenLastCalledWith("222.39 km");
+    c.draw!.dispatchEvent(new DrawEvent("drawend", f));
+    expect(onReadout).toHaveBeenLastCalledWith("222.39 km");
+    c.setUnits("imperial");
+    expect(onReadout).toHaveBeenLastCalledWith("138.19 mi");
+    const g = new Feature(new LineString([P(0, 0), P(0.5, 0)]));
+    c.draw!.dispatchEvent(new DrawEvent("drawstart", g));
+    expect(onReadout).toHaveBeenLastCalledWith("34.55 mi");
+    c.cancel();
+    expect(onReadout).toHaveBeenLastCalledWith("138.19 mi");
+    c.clear();
+    expect(onReadout).toHaveBeenLastCalledWith("");
+  });
 });
