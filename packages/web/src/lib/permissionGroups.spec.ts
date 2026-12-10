@@ -82,7 +82,7 @@ describe("NOUN_TO_GROUP", () => {
   it("maps all known permission nouns", () => {
     const expectedNouns = [
       "dashboards", "widgets", "layers", "dynamic_views",
-      "data_filters", "datasets", "users", "roles", "audit", "ai",
+      "data_filters", "datasets", "users", "roles", "audit", "ai", "settings",
     ];
     for (const noun of expectedNouns) {
       expect(NOUN_TO_GROUP[noun]).toBeDefined();
@@ -91,8 +91,8 @@ describe("NOUN_TO_GROUP", () => {
 });
 
 describe("GROUP_ORDER", () => {
-  it("has the seven expected group names in order", () => {
-    expect(GROUP_ORDER).toEqual(["Dashboards", "Design", "Users", "Roles", "Audit", "Branding", "AI"]);
+  it("has the eight expected group names in order (Phase 162 appended Settings)", () => {
+    expect(GROUP_ORDER).toEqual(["Dashboards", "Design", "Users", "Roles", "Audit", "Branding", "AI", "Settings"]);
   });
 });
 
@@ -100,6 +100,15 @@ describe("audit:view description", () => {
   it("AUDNAV-5: describes the AI activity page", () => {
     expect(PERMISSION_DESCRIPTIONS["audit:view"]).toBe(
       "View the AI activity page (AI answers, generated dashboards and Keeps)",
+    );
+  });
+});
+
+describe("settings:manage grouping", () => {
+  it("GEOPERM-2: settings:manage is grouped under Settings and has a description", () => {
+    expect(NOUN_TO_GROUP["settings"]).toBe("Settings");
+    expect(PERMISSION_DESCRIPTIONS["settings:manage"]).toBe(
+      "Manage app settings such as address search (geocoder provider and URL)",
     );
   });
 });

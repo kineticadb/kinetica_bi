@@ -1,0 +1,169 @@
+{
+ "type": "FeatureCollection",
+ "features": [
+  {
+   "type": "Feature",
+   "properties": {
+    "osm_type": "N",
+    "osm_id": 2709307509,
+    "osm_key": "shop",
+    "osm_value": "gift",
+    "type": "house",
+    "housenumber": "22",
+    "name": "Empire State Gifts & Luggage",
+    "street": "West 34th Street",
+    "locality": "Herald Square",
+    "district": "Manhattan",
+    "city": "New York",
+    "country": "United States",
+    "postcode": "10001",
+    "countrycode": "US"
+   },
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     -73.9862711,
+     40.7489903
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "osm_type": "W",
+    "osm_id": 34633854,
+    "osm_key": "office",
+    "osm_value": "yes",
+    "type": "house",
+    "housenumber": "350",
+    "name": "Empire State Building",
+    "street": "5th Avenue",
+    "locality": "Koreatown",
+    "district": "Manhattan",
+    "city": "New York",
+    "state": "NY",
+    "country": "United States",
+    "postcode": "10118",
+    "countrycode": "US",
+    "extent": [
+     -73.9865012,
+     40.7489585,
+     -73.9848166,
+     40.7479255
+    ]
+   },
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     -73.9856589,
+     40.7484421
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "osm_type": "N",
+    "osm_id": 7787746807,
+    "osm_key": "amenity",
+    "osm_value": "driving_school",
+    "type": "house",
+    "housenumber": "226",
+    "name": "Empire State Driving School",
+    "street": "West 61st Street",
+    "locality": "Lincoln Square",
+    "district": "Manhattan",
+    "city": "New York",
+    "state": "NY",
+    "country": "United States",
+    "postcode": "10069",
+    "countrycode": "US"
+   },
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     -73.9883243,
+     40.7722353
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "osm_type": "N",
+    "osm_id": 11359366642,
+    "osm_key": "shop",
+    "osm_value": "alcohol",
+    "type": "house",
+    "housenumber": "61",
+    "name": "Empire State of Wine",
+    "street": "West 23rd Street",
+    "locality": "Flatiron District",
+    "district": "Manhattan",
+    "city": "New York",
+    "country": "United States",
+    "postcode": "10010",
+    "countrycode": "US"
+   },
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     -73.9917926,
+     40.7426499
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "osm_type": "N",
+    "osm_id": 13137128577,
+    "osm_key": "railway",
+    "osm_value": "signal_box",
+    "type": "house",
+    "name": "EMPIRE",
+    "street": "Lincoln Tunnel",
+    "locality": "Hudson Yards",
+    "district": "Manhattan",
+    "city": "New York",
+    "country": "United States",
+    "postcode": "10199",
+    "countrycode": "US"
+   },
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     -73.998327,
+     40.7580098
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "osm_type": "N",
+    "osm_id": 9487723017,
+    "osm_key": "amenity",
+    "osm_value": "restaurant",
+    "type": "house",
+    "housenumber": "237",
+    "name": "Empire Steak House",
+    "street": "West 54th Street",
+    "locality": "Midtown",
+    "district": "Manhattan",
+    "city": "New York",
+    "state": "NY",
+    "country": "United States",
+    "postcode": "10019",
+    "countrycode": "US"
+   },
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     -73.9830805,
+     40.7644424
+    ]
+   }
+  }
+ ]
+}

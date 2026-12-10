@@ -45,6 +45,7 @@ import VectorLayer from "ol/layer/Vector";
 import VectorSource from "ol/source/Vector";
 import { Style, Fill, Stroke, Circle as CircleStyle } from "ol/style";
 import Feature from "ol/Feature";
+import Point from "ol/geom/Point";
 import WKT from "ol/format/WKT";
 import type Polygon from "ol/geom/Polygon";
 import MultiPoint from "ol/geom/MultiPoint";
@@ -80,7 +81,7 @@ import { useDynamicViewStore } from "../../store/dynamicViewStore";
 import { isViewExpired } from "../../lib/viewExpiry";
 import { resolveLayerViewName } from "../../lib/resolveLayerViewName";
 import { toOlZoomBounds, isLayerActiveAtZoom, type ZoomRangeConfig } from "../../lib/zoomRangeBounds";
-import { buildLayerExtentRequest, fitViewToBounds, ZOOM_TO_LAYER_MAX_ZOOM } from "../../lib/zoomToLayer";
+import { buildLayerExtentRequest, fitViewToBounds, zoomPaddingPx, ZOOM_TO_LAYER_MAX_ZOOM } from "../../lib/zoomToLayer";
 import { useAutoZoomOnFilterChange } from "../../hooks/useAutoZoomOnFilterChange";
 import { useToastStore } from "../../store/toast";
 import { buildWmsParams, type MapWidgetConfig, coalesceTrackConfig } from "../../lib/wmsUrlBuilder";
@@ -105,6 +106,7 @@ import {
   getShowFullscreenButton,
   getShowLoadingIndicator,
   getSyncViewportEnabled,
+  getShowAddressSearch,
   getAutoZoomToFilteredData,
 } from "../../lib/mapInfoConfig";
 import { useMapViewportSyncStore } from "../../store/mapViewportSyncStore";
@@ -125,6 +127,26 @@ import RadiusPrompt, { type RadiusChoice } from "./RadiusPrompt";
 import RadiusInlineField from "./RadiusInlineField";
 import { buildRadiusShape, readShapeColors, RADIUS_DEFAULT } from "../../lib/radiusShape";
 import { useRadiusPrefStore } from "../../store/radiusPrefStore";
+import AddressSearchBox from "./AddressSearchBox";
+import { useGeocodeStatusStore } from "../../store/geocodeStatusStore";
+import {
+  geocodeViewFrom,
+  planPickView,
+  radiusShapeForPick,
+  radiusActionLabel,
+  PIN_Z_INDEX,
+  PICK_FIT,
+  PICK_POINT_MIN_ZOOM,
+  PICK_ANIMATE_MS,
+  suggestionRowsFor,
+  searchBoxLayout,
+  circleFitExtent,
+  radiusLabelPlacement,
+  RADIUS_FIT_MS,
+} from "../../lib/addressSearchView";
+import { createPinStyleCache } from "../../lib/addressPin";
+import { buildDrawTooltip } from "../../lib/drawTooltip";
+import type { GeocodeResult } from "@kinetica-bi/shared";
 import MapZoomToolbar from "./MapZoomToolbar";
 import { LayersLegendPanel } from "../LayersLegendPanel";
 import type { ResolvedLegendLayer, DvLayerStatus } from "../LayersLegendPanel";
@@ -933,6 +955,38 @@ export default function MapChartRenderer({ widget, tables = [] }: Props) {
   const [radiusArmCount, setRadiusArmCount] = useState(0);
   const radiusPref = useRadiusPrefStore((st) => st.byWidget[widget.id]) ?? RADIUS_DEFAULT;
 
+  // ── Phase 162 (ADDR-V24-01/03): address search ──────────────────────────
+  // Shown only when this map's "Show address search" setting is on AND the server says a
+  // provider is set up (status loaded only for maps with the setting on). mapWidth comes from
+  // Effect 1's ResizeObserver (0 = not measured yet = not narrow). The pin lives on its own
+  // vector layer, created lazily on the first pick, above the drawn shapes.
+  const showAddressSearchSetting = getShowAddressSearch(widget.config as MapWidgetConfig);
+  const geocodeStatus = useGeocodeStatusStore((st) => st.status);
+  const searchShown = showAddressSearchSetting && !!geocodeStatus?.enabled;
+  const [mapWidth, setMapWidth] = useState(0);
+  // 162-09: beside a top-corner Layers panel the box fills the gap (or shows the magnifier).
+  const searchLayout = searchBoxLayout(
+    mapWidth,
+    getLegendPanelEnabled(widget.config as MapWidgetConfig)
+      ? getLegendPanelCorner(widget.config as MapWidgetConfig)
+      : null,
+  );
+  const narrow = searchLayout.narrow;
+  const searchPlacement =
+    searchLayout.left !== undefined ? { left: searchLayout.left, width: searchLayout.width } : undefined;
+  // 162-07: the suggestion list shows only the rows that fit in about half the map height.
+  const [mapHeight, setMapHeight] = useState(0);
+  const suggestionRows = suggestionRowsFor(mapHeight);
+  const pinLayerRef = useRef<VectorLayer<VectorSource> | null>(null);
+  const pinSourceRef = useRef<VectorSource | null>(null);
+  const [pinned, setPinned] = useState<GeocodeResult | null>(null);
+  // 162-08: set once 'Radius filter here' placed its circle; the action hides until the next pick or clear.
+  const [radiusPlacedFor, setRadiusPlacedFor] = useState<GeocodeResult | null>(null);
+  // 162-07: Effect 7 (shape sync) reads the pin through a ref and re-runs on this primitive key.
+  const pinnedRef = useRef<GeocodeResult | null>(null);
+  pinnedRef.current = pinned;
+  const pinKey = pinned ? `${pinned.lon},${pinned.lat}` : "";
+
   // ── Phase 29 (SHAPE-V15-01..03): Vector overlay refs ─────────────────────
   // vectorLayerRef + vectorSourceRef are set in Effect 1 and disposed in Effect 1's cleanup.
   // shapeOverlaysRef tracks per-shape persistent measurement-pill Overlays (one per committed
@@ -1201,6 +1255,12 @@ export default function MapChartRenderer({ widget, tables = [] }: Props) {
     // Fix D: ResizeObserver handles zero-size container on mount (see Phase 11 Fix D notes).
     const ro = new ResizeObserver(() => {
       map.updateSize();
+      // 162: same observer feeds the search box's narrow mode; a second observer would break
+      // the Fix D spec mock (it keeps only the last instance). 162-07: height feeds the list rows.
+      if (mountedRef.current) {
+        setMapWidth(containerRef.current?.clientWidth ?? 0);
+        setMapHeight(containerRef.current?.clientHeight ?? 0);
+      }
     });
     ro.observe(containerRef.current);
 
@@ -1246,6 +1306,9 @@ export default function MapChartRenderer({ widget, tables = [] }: Props) {
       basemapLayerRef.current = null;
       vectorLayerRef.current = null;
       vectorSourceRef.current = null;
+      // 162: the pin layer belonged to the disposed map; the next pick creates a fresh one.
+      pinLayerRef.current = null;
+      pinSourceRef.current = null;
       // Clear per-layer refs on map disposal.
       imageLayersRef.current.clear();
       imageSourcesRef.current.clear();
@@ -1363,6 +1426,7 @@ export default function MapChartRenderer({ widget, tables = [] }: Props) {
     if (typeof MutationObserver === "undefined") return;
     const observer = new MutationObserver(() => {
       vectorLayerRef.current?.changed();
+      pinLayerRef.current?.changed();
     });
     observer.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme", "style"] });
     return () => observer.disconnect();
@@ -2229,14 +2293,24 @@ export default function MapChartRenderer({ widget, tables = [] }: Props) {
         const el = overlay.getElement() as HTMLElement | null;
         if (el) el.textContent = shape.measurement;
       }
-      // Position overlay at polygon interior point (works for non-convex lassos).
-      const interior = geom.getInteriorPoint().getCoordinates();
-      overlay.setPosition([interior[0], interior[1]]);
+      // 162-07: while a search pin stands on this circle's centre, hang the label below the
+      // centre so the pin stays visible; otherwise centre it on the shape.
+      const pin = pinnedRef.current;
+      const place = radiusLabelPlacement(shape, pin);
+      overlay.setPositioning(place.positioning);
+      overlay.setOffset(place.offset);
+      if (place.atPin && pin) {
+        overlay.setPosition(transform([pin.lon, pin.lat], "EPSG:4326", "EPSG:3857"));
+      } else {
+        // Position overlay at polygon interior point (works for non-convex lassos).
+        const interior = geom.getInteriorPoint().getCoordinates();
+        overlay.setPosition([interior[0], interior[1]]);
+      }
     }
     // No explicit cleanup beyond Effect 1's overlay-clear — overlay set/delete is managed in-effect.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     // Phase 161: shapesVersion re-runs this after an in-place edit (same ids, new geometry).
-  }, [shapesKey, shapesVersion, showShapeMeasurements]);
+  }, [shapesKey, shapesVersion, showShapeMeasurements, pinKey]);
 
   // ── Effect 8 (Phase 29 DRAW-V15-04..06): OL Draw interaction lifecycle ───
   // Mounts a new Draw interaction per draw mode; drawstart adds a live measurement tooltip
@@ -2551,6 +2625,87 @@ export default function MapChartRenderer({ widget, tables = [] }: Props) {
   // Esc inside the inline field (its keydown never reaches the window listener in Effect 8b).
   const handleRadiusInlineEscape = useCallback(() => setDrawMode(previousModeRef.current), []);
 
+  // ── Phase 162 (ADDR-V24-01/03): address search handlers ─────────────────
+  useEffect(() => {
+    if (showAddressSearchSetting) void useGeocodeStatusStore.getState().load();
+  }, [showAddressSearchSetting]);
+
+  const getGeocodeView = useCallback(() => {
+    const m = mapRef.current;
+    return m ? geocodeViewFrom(m.getView(), m.getSize()) : null;
+  }, []);
+
+  const handleAddressPick = useCallback((r: GeocodeResult) => {
+    const map = mapRef.current;
+    if (!map) return;
+    const view = map.getView();
+    const plan = planPickView(r);
+    if (plan.kind === "fit") {
+      view.fit(plan.extent, { ...PICK_FIT, padding: [...PICK_FIT.padding] });
+    } else {
+      view.animate({
+        center: plan.center,
+        zoom: Math.max(view.getZoom() ?? 0, PICK_POINT_MIN_ZOOM),
+        duration: PICK_ANIMATE_MS,
+      });
+    }
+    let source = pinSourceRef.current;
+    if (!source || !pinLayerRef.current) {
+      source = new VectorSource();
+      // 162-07: a map-pin marker (lib/addressPin), tip on the point. Colours read the same tokens
+      // as drawn shapes (--accent-2 fill, --bg edge) per call; the style is rebuilt only when
+      // they change (theme/brand: the token observer calls layer.changed()).
+      const pinStyleFor = createPinStyleCache();
+      const layer = new VectorLayer({
+        source,
+        zIndex: PIN_Z_INDEX,
+        style: () => pinStyleFor(readShapeColors()),
+      });
+      map.addLayer(layer);
+      pinLayerRef.current = layer;
+      pinSourceRef.current = source;
+    }
+    source.clear();
+    source.addFeature(new Feature({ geometry: new Point(transform([r.lon, r.lat], "EPSG:4326", "EPSG:3857")) }));
+    setPinned(r);
+    setRadiusPlacedFor(null);
+  }, []);
+
+  const handleAddressClear = useCallback(() => {
+    pinSourceRef.current?.clear();
+    setPinned(null);
+    setRadiusPlacedFor(null);
+  }, []);
+
+  // Turning the setting off (or the provider going away) removes the pin.
+  useEffect(() => {
+    if (!searchShown) handleAddressClear();
+  }, [searchShown, handleAddressClear]);
+
+  const addressRadiusAction = useMemo(
+    () => ({
+      label: radiusActionLabel(radiusPref),
+      disabled: eligibleTargetTableNames.length === 0,
+      title: buildDrawTooltip("Radius", eligibleTargetTableNames),
+      onClick: () => {
+        if (!pinned) return;
+        // Same per-map remembered radius the Radius tool pre-fills and the inline field updates.
+        const shape = radiusShapeForPick(pinned, useRadiusPrefStore.getState().getPref(widget.id));
+        if (!shape) return;
+        useSpatialFilterStore.getState().addShape(shape);
+        setRadiusPlacedFor(pinned);
+        // 162-07: show the whole circle.
+        const map = mapRef.current;
+        if (map) {
+          // One padding rule for every fit (160's Zoom to layer).
+          const pad = zoomPaddingPx((map.getSize() ?? [0, 0]) as [number, number]);
+          map.getView().fit(circleFitExtent(shape.circle), { padding: [pad, pad, pad, pad], duration: RADIUS_FIT_MS });
+        }
+      },
+    }),
+    [radiusPref, eligibleTargetTableNames, pinned, widget.id],
+  );
+
   // ── Phase 161 (EDIT-V24-05): typed radius for the selected radius circle ──
   // One updateShape per commit (Enter / focus leaving the field): same id and centre, new
   // metres, wkt + circle + label + measurement rebuilt, so one re-filter. The radius remembered
@@ -2818,10 +2973,30 @@ export default function MapChartRenderer({ widget, tables = [] }: Props) {
           the existing .widget-filtering-spinner for the spinner. pointer-events:none so
           the badge never blocks map interaction. */}
       {isMapLoading && getShowLoadingIndicator(widgetConfig as MapWidgetConfig) && (
-        <div className="widget-map-loading-badge" role="status" aria-live="polite">
+        <div
+          className={`widget-map-loading-badge${searchShown ? " widget-map-loading-badge--below-search" : ""}`}
+          role="status"
+          aria-live="polite"
+        >
           <span className="widget-filtering-spinner" aria-hidden="true" />
           <span>Loading…</span>
         </div>
+      )}
+
+      {/* Phase 162 (ADDR-V24-01..03): top-centre address search. */}
+      {searchShown && geocodeStatus && (
+        <AddressSearchBox
+          typeahead={geocodeStatus.typeahead}
+          attribution={geocodeStatus.attribution}
+          narrow={narrow}
+          placement={searchPlacement}
+          getView={getGeocodeView}
+          onPick={handleAddressPick}
+          onClear={handleAddressClear}
+          pinned={!!pinned}
+          radiusAction={radiusPlacedFor ? undefined : addressRadiusAction}
+          maxRows={suggestionRows}
+        />
       )}
 
       {/* Custom zoom toolbar (visual parity with MapDrawToolbar). Sibling to OL canvas

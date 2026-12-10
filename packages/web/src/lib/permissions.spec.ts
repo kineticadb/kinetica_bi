@@ -1,7 +1,7 @@
 /**
  * Byte-parity spec for packages/web/src/lib/permissions.ts.
  *
- * Rule: all 19 expected strings are HARDCODED here as literals — never derived
+ * Rule: all 20 expected strings are HARDCODED here as literals — never derived
  * from the source under test. Mirrors the Phase 46 catalog spec rule. Any
  * single-character drift between server and client PERMISSIONS is caught here
  * before it silently bypasses a gate.
@@ -9,14 +9,15 @@
  * Updated Phase 56 Plan 01: added DASHBOARDS_MANAGE_ACCESS (17th entry).
  * Updated Phase 81 Plan 01: added BRANDING_MANAGE (18th entry).
  * Updated Phase 135 Plan 01: added AI_USE (19th entry).
+ * Updated Phase 162 Plan 01: added SETTINGS_MANAGE (20th entry).
  */
 
 import { describe, it, expect } from "vitest";
 import { PERMISSIONS } from "./permissions";
 
 describe("PERMISSIONS mirror — byte-parity with server catalog", () => {
-  it("has exactly 19 permission keys", () => {
-    expect(Object.values(PERMISSIONS).length).toBe(19);
+  it("has exactly 20 permission keys", () => {
+    expect(Object.values(PERMISSIONS).length).toBe(20);
   });
 
   it("each permission value matches its independently hardcoded string", () => {
@@ -39,10 +40,11 @@ describe("PERMISSIONS mirror — byte-parity with server catalog", () => {
     expect(PERMISSIONS.DASHBOARDS_MANAGE_ACCESS).toBe("dashboards:manage_access");
     expect(PERMISSIONS.BRANDING_MANAGE).toBe("branding:manage");
     expect(PERMISSIONS.AI_USE).toBe("ai:use");
+    expect((PERMISSIONS as Record<string, string>).SETTINGS_MANAGE).toBe("settings:manage");
   });
 
   it("has no duplicate permission string values", () => {
     const values = Object.values(PERMISSIONS);
-    expect(new Set(values).size).toBe(19);
+    expect(new Set(values).size).toBe(20);
   });
 });

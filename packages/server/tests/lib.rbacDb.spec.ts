@@ -34,7 +34,7 @@ function assignRole(db: ReturnType<typeof createDb>, username: string, roleName:
 }
 
 describe("rbacDb — getEffectivePermissions", () => {
-  it("admin short-circuit: 'admin' returns all 19 permissions on EMPTY db (before seed)", () => {
+  it("admin short-circuit: 'admin' returns all 20 permissions on EMPTY db (before seed)", () => {
     // Use a raw fresh DB with NO seedRbac to prove the short-circuit fires before any DB read.
     // We can't easily get a pre-seed DB via createDb(), so use the already-seeded one — the
     // short-circuit must fire BEFORE any query regardless of DB state.
@@ -44,37 +44,37 @@ describe("rbacDb — getEffectivePermissions", () => {
     db.prepare("DELETE FROM roles").run();
     const result = getEffectivePermissions("admin", db);
     expect(result).toBeInstanceOf(Set);
-    expect(result.size).toBe(19);
+    expect(result.size).toBe(20);
     expect([...result].sort()).toEqual([...ALL_PERMISSIONS].sort());
   });
 
-  it("admin short-circuit: 'ADMIN' (uppercase) also returns all 19 — case-insensitive bootstrap", () => {
+  it("admin short-circuit: 'ADMIN' (uppercase) also returns all 20 — case-insensitive bootstrap", () => {
     const db = createDb(":memory:");
     const result = getEffectivePermissions("ADMIN", db);
-    expect(result.size).toBe(19);
+    expect(result.size).toBe(20);
     expect([...result].sort()).toEqual([...ALL_PERMISSIONS].sort());
   });
 
-  it("admin short-circuit: '  Admin  ' (whitespace + mixed case) returns all 19", () => {
+  it("admin short-circuit: '  Admin  ' (whitespace + mixed case) returns all 20", () => {
     const db = createDb(":memory:");
     const result = getEffectivePermissions("  Admin  ", db);
-    expect(result.size).toBe(19);
+    expect(result.size).toBe(20);
   });
 
-  it("APP_ADMIN_USERNAME override: 'alice@corp.com' returns all 19; 'admin' does NOT short-circuit", () => {
+  it("APP_ADMIN_USERNAME override: 'alice@corp.com' returns all 20; 'admin' does NOT short-circuit", () => {
     const db = createDb(":memory:");
     const original = process.env.APP_ADMIN_USERNAME;
     try {
       process.env.APP_ADMIN_USERNAME = "alice@corp.com";
       // alice@corp.com (case variations) gets admin short-circuit
-      expect(getEffectivePermissions("Alice@Corp.com", db).size).toBe(19);
-      expect(getEffectivePermissions("ALICE@CORP.COM", db).size).toBe(19);
+      expect(getEffectivePermissions("Alice@Corp.com", db).size).toBe(20);
+      expect(getEffectivePermissions("ALICE@CORP.COM", db).size).toBe(20);
       // "admin" must NOT short-circuit when APP_ADMIN_USERNAME is overridden
       // (it may still have permissions from DB; the point is it doesn't short-circuit)
       // With an empty user_roles for "admin", it should fall back to analyst (dashboards:view).
       const adminResult = getEffectivePermissions("admin", db);
-      // Should NOT be 18 (no short-circuit → no full-catalog grant)
-      expect(adminResult.size).not.toBe(19);
+      // Should NOT be 20 (no short-circuit → no full-catalog grant)
+      expect(adminResult.size).not.toBe(20);
       // Should be analyst fallback (1 permission: dashboards:view)
       expect(adminResult.has("dashboards:view")).toBe(true);
       expect(adminResult.size).toBe(1);
@@ -207,11 +207,11 @@ describe("rbacDb — getEffectiveRolesAndPermissions", () => {
     expect(result.permissions).toContain("datasets:manage");
   });
 
-  it("admin: roles=['admin'], permissions has all 19", () => {
+  it("admin: roles=['admin'], permissions has all 20", () => {
     const db = createDb(":memory:");
     const result = getEffectiveRolesAndPermissions("admin", db);
     expect(result.roles).toEqual(["admin"]);
-    expect(result.permissions).toHaveLength(19);
+    expect(result.permissions).toHaveLength(20);
   });
 
   it("zero user_roles: roles=['analyst'], permissions has dashboards:view", () => {

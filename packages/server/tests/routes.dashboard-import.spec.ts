@@ -379,8 +379,8 @@ describe("ROUTE: POST /api/dashboards/import", () => {
     expect(res.body.data).toHaveProperty("tablesMatched");
   });
 
-  it("PARITY: the permission catalog still has exactly 19 entries", () => {
-    expect(ALL_PERMISSIONS.length).toBe(19);
+  it("PARITY: the permission catalog has exactly 20 entries (Phase 162 added settings:manage)", () => {
+    expect(ALL_PERMISSIONS.length).toBe(20);
   });
 
   it("PARITY: no import-specific permission string exists", () => {

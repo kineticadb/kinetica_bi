@@ -165,17 +165,17 @@ describe("RBAC seed correctness (SCHEMA-V18-01)", () => {
     }
   });
 
-  it("seeds 37 role_permissions rows total (19+11+6+1)", () => {
+  it("seeds 38 role_permissions rows total (20+11+6+1)", () => {
     const x = createDb(":memory:");
     const count = (
       x
         .prepare("SELECT COUNT(*) AS c FROM role_permissions")
         .get() as { c: number }
     ).c;
-    expect(count).toBe(37);
+    expect(count).toBe(38);
   });
 
-  it("admin role maps to exactly 19 permissions", () => {
+  it("admin role maps to exactly 20 permissions", () => {
     const x = createDb(":memory:");
     const count = (
       x
@@ -184,7 +184,7 @@ describe("RBAC seed correctness (SCHEMA-V18-01)", () => {
         )
         .get() as { c: number }
     ).c;
-    expect(count).toBe(19);
+    expect(count).toBe(20);
   });
 
   it("designer role maps to exactly 11 permissions", () => {
@@ -250,7 +250,7 @@ describe("RBAC seed idempotency (SCHEMA-V18-01)", () => {
           .prepare("SELECT COUNT(*) AS c FROM role_permissions")
           .get() as { c: number }
       ).c;
-      expect(permCount).toBe(37);
+      expect(permCount).toBe(38);
 
       second.close();
     }).not.toThrow();
@@ -458,7 +458,7 @@ describe("RBAC FK cascade (SCHEMA-V18-01)", () => {
 // ─────────────────────────────────────────────────────────────────────────────
 
 describe("RBAC seed-history contract (addendum 2026-06-05)", () => {
-  it("rbac_seed_history has exactly 37 rows after first boot (one per default mapping)", () => {
+  it("rbac_seed_history has exactly 38 rows after first boot (one per default mapping)", () => {
     const dbPath = mkTempDbPath();
     const x = createDb(dbPath);
 
@@ -466,8 +466,8 @@ describe("RBAC seed-history contract (addendum 2026-06-05)", () => {
       x.prepare("SELECT COUNT(*) AS c FROM rbac_seed_history").get() as { c: number }
     ).c;
 
-    // 19 (admin) + 11 (designer) + 6 (user_admin) + 1 (analyst) = 37
-    expect(histCount).toBe(37);
+    // 20 (admin, Phase 162 added settings:manage) + 11 (designer) + 6 (user_admin) + 1 (analyst) = 38
+    expect(histCount).toBe(38);
     x.close();
   });
 
@@ -528,7 +528,7 @@ describe("RBAC seed-history contract (addendum 2026-06-05)", () => {
   it("a permission newly added to DEFAULT_ROLE_MAPPINGS (simulated by deleting its history row) is seeded exactly once on next boot", () => {
     const dbPath = mkTempDbPath();
 
-    // First boot — seeds all 37 defaults and records 37 history rows.
+    // First boot — seeds all 38 defaults and records 38 history rows.
     const first = createDb(dbPath);
 
     // Simulate a future catalog addition: delete the history row for (analyst, dashboards:view)

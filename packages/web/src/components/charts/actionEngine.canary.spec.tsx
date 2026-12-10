@@ -261,6 +261,7 @@ vi.mock("../../lib/mapInfoConfig", () => ({
   getShowShapeMeasurements: () => false,
   getShowScaleBar: (c: any) => c?.showScaleBar ?? false,
   getShowFullscreenButton: (c: any) => c?.showFullscreenButton ?? false,
+  getShowAddressSearch: (c: any) => c?.showAddressSearch ?? false,
   getShowLoadingIndicator: () => false,
   // Phase 104 (MAPSYNC-V119-06): opt-in sync — default false (legacy byte-identical)
   getSyncViewportEnabled: () => false,

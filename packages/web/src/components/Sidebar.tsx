@@ -35,7 +35,8 @@ const nav: NavItem[] = [
   { label: "Roles", key: "roles", icon: faUserShield, permission: PERMISSIONS.ROLES_VIEW },
   { label: "AI activity", key: "ai-activity", icon: faClockRotateLeft, permission: PERMISSIONS.AUDIT_VIEW },
   { label: "Branding", key: "branding", icon: faPalette, permission: PERMISSIONS.BRANDING_MANAGE },
-  { label: "Settings", key: "settings", icon: faGear },
+  // 162: Settings (address search) needs settings:manage.
+  { label: "Settings", key: "settings", icon: faGear, permission: PERMISSIONS.SETTINGS_MANAGE },
 ];
 
 type Props = {

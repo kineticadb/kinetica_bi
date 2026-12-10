@@ -142,6 +142,20 @@ export function getShowLoadingIndicator(
   return config.showLoadingIndicator ?? DEFAULT_SHOW_LOADING_INDICATOR;
 }
 
+/** Default for `showAddressSearch` — opt-in (false): existing maps show no address search. */
+export const DEFAULT_SHOW_ADDRESS_SEARCH = false;
+
+/**
+ * Read the per-widget "Show address search" toggle. Returns DEFAULT_SHOW_ADDRESS_SEARCH (false)
+ * when the config carries no `showAddressSearch` field — existing maps are unchanged.
+ *
+ * Phase 162 (ADDR-V24-01): consumed by MapChartRenderer (162-05), which also requires a
+ * configured geocoder provider (GET /api/geocode/status) before rendering the box.
+ */
+export function getShowAddressSearch(config: Pick<MapWidgetConfig, "showAddressSearch">): boolean {
+  return config.showAddressSearch ?? DEFAULT_SHOW_ADDRESS_SEARCH;
+}
+
 /** Default for `syncViewport` — opt-in (false): legacy maps are byte-identical to today. */
 export const DEFAULT_SYNC_VIEWPORT = false;
 

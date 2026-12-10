@@ -489,6 +489,7 @@ vi.mock("../../lib/mapInfoConfig", () => ({
   // quick-260608-j5k: opt-in controls — default false so legacy tests are byte-identical
   getShowScaleBar: (cfg: any) => cfg?.showScaleBar ?? false,
   getShowFullscreenButton: (cfg: any) => cfg?.showFullscreenButton ?? false,
+  getShowAddressSearch: (cfg: any) => cfg?.showAddressSearch ?? false,
   // quick-260608-rbq: loading indicator — default TRUE (opt-out; legacy widgets get indicator ON)
   getShowLoadingIndicator: (cfg: any) => cfg?.showLoadingIndicator ?? true,
   // Phase 104 (MAPSYNC-V119-01/06): opt-in sync — default false (legacy byte-identical)

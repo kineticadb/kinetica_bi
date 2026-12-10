@@ -165,6 +165,7 @@ import { registerExportRoutes } from "./exportRoutes";
 import { registerAiRoutes } from "./aiRoutes";
 import { registerAiAuditRoutes } from "./aiAuditRoutes";
 import { registerAiFeedbackRoutes } from "./aiFeedbackRoutes";
+import { registerGeocodeRoutes } from "./geocodeRoutes";
 import { registerAiProposalRoutes } from "./aiProposalRoutes";
 import { registerAiInsightRoutes } from "./aiInsightRoutes";
 import { registerAiDvRoutes } from "./aiDvRoutes";
@@ -1370,6 +1371,7 @@ export const createApp = async (): Promise<express.Express> => {
   registerAiRoutes(app);
   registerAiAuditRoutes(app);
   registerAiFeedbackRoutes(app);
+  registerGeocodeRoutes(app, { wrap: asyncHandler });
   registerAiProposalRoutes(app);
   // v2.2 Phase 155: Find insights - Add chart
   registerAiInsightRoutes(app);

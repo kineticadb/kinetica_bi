@@ -27,6 +27,7 @@ export const PERMISSIONS = {
   DASHBOARDS_MANAGE_ACCESS: "dashboards:manage_access",
   BRANDING_MANAGE:          "branding:manage",
   AI_USE:                   "ai:use",
+  SETTINGS_MANAGE:          "settings:manage",
 } as const;
 
 export type Permission = (typeof PERMISSIONS)[keyof typeof PERMISSIONS];

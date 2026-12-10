@@ -7,7 +7,8 @@ import { render, fireEvent, screen, cleanup } from "@testing-library/react";
 import Sidebar from "./Sidebar";
 import { useAuthStore } from "../store/auth";
 import { useBrandStore } from "../store/brandStore";
-import { seedAnalystStore, seedAdminStore } from "../test/seedAuthStore";
+import { seedAnalystStore, seedAdminStore, seedPermissionsStore } from "../test/seedAuthStore";
+import { PERMISSIONS } from "../lib/permissions";
 
 function renderSidebar(
   overrides: Partial<{
@@ -35,11 +36,11 @@ describe("Sidebar", () => {
     useBrandStore.setState({ appName: "Kinetica BI", logoUrl: null });
   });
 
-  it("renders the three nav items with their labels (expanded)", () => {
+  it("renders the base nav items with their labels (expanded); Settings is gated (162)", () => {
     renderSidebar();
     expect(screen.getByRole("button", { name: "Dashboards" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Datasets" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Settings" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Settings" })).toBeNull();
   });
 
   it("EXPNAV-visible: a user with no permissions sees Exports", () => {
@@ -149,16 +150,17 @@ describe("Sidebar", () => {
   });
 
   describe("Phase 48 — gated nav items (GATE-V18-05)", () => {
-    it("analyst: User Management and Roles nav items are hidden; base 3 items still present", () => {
+    it("analyst: User Management, Roles and Settings nav items are hidden; base items still present", () => {
       seedAnalystStore();
       renderSidebar();
       // Gated items must NOT be present
       expect(screen.queryByRole("button", { name: "User Management" })).toBeNull();
       expect(screen.queryByRole("button", { name: "Roles" })).toBeNull();
-      // Base 3 items always visible
+      // 162: Settings needs settings:manage
+      expect(screen.queryByRole("button", { name: "Settings" })).toBeNull();
+      // Base items always visible
       expect(screen.getByRole("button", { name: "Dashboards" })).toBeInTheDocument();
       expect(screen.getByRole("button", { name: "Datasets" })).toBeInTheDocument();
-      expect(screen.getByRole("button", { name: "Settings" })).toBeInTheDocument();
     });
 
     it("admin (users:view + roles:view): User Management and Roles nav items are visible", () => {
@@ -167,7 +169,7 @@ describe("Sidebar", () => {
       // Gated items must be present
       expect(screen.getByRole("button", { name: "User Management" })).toBeInTheDocument();
       expect(screen.getByRole("button", { name: "Roles" })).toBeInTheDocument();
-      // Base 3 items still present
+      // Base items still present; admin holds settings:manage so Settings shows (162)
       expect(screen.getByRole("button", { name: "Dashboards" })).toBeInTheDocument();
       expect(screen.getByRole("button", { name: "Datasets" })).toBeInTheDocument();
       expect(screen.getByRole("button", { name: "Settings" })).toBeInTheDocument();
@@ -186,14 +188,21 @@ describe("Sidebar", () => {
       expect(screen.queryByRole("button", { name: "AI activity" })).toBeNull();
     });
 
-    it("unauthenticated user: gated items hidden, base 3 items present", () => {
+    it("unauthenticated user: gated items hidden, base items present", () => {
       // user is null — default state after beforeEach reset
       renderSidebar();
       expect(screen.queryByRole("button", { name: "User Management" })).toBeNull();
       expect(screen.queryByRole("button", { name: "Roles" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Settings" })).toBeNull();
       expect(screen.getByRole("button", { name: "Dashboards" })).toBeInTheDocument();
       expect(screen.getByRole("button", { name: "Datasets" })).toBeInTheDocument();
+    });
+
+    it("GEOPERM-3: Settings nav needs settings:manage", () => {
+      seedPermissionsStore([PERMISSIONS.SETTINGS_MANAGE]);
+      renderSidebar();
       expect(screen.getByRole("button", { name: "Settings" })).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Branding" })).toBeNull();
     });
   });
 });

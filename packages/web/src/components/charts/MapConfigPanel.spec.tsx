@@ -1593,3 +1593,26 @@ describe("MapConfigPanel — Phase 111 DEFAULT VIEW (MAPVIEW-V121-01/04)", () =>
     expect(btn.textContent).not.toContain("LL[7,8]");
   });
 });
+
+describe("MapConfigPanel — Phase 162 Show address search", () => {
+  beforeEach(() => {
+    _storeState.layers = [];
+    vi.clearAllMocks();
+  });
+
+  it("ADDRCFG-2: unchecked by default, ticks to showAddressSearch true, checked when true, hint, in MAP CONTROLS", () => {
+    const onChange = vi.fn();
+    const { unmount } = render(<MapConfigPanel config={makeConfig()} onChange={onChange} />);
+    const cb = screen.getByLabelText("Show address search") as HTMLInputElement;
+    expect(cb.checked).toBe(false);
+    fireEvent.click(cb);
+    expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ showAddressSearch: true }));
+    expect(screen.getByText("Shown only when address search is set up on the Settings page.")).toBeInTheDocument();
+    const group = cb.closest(".config-group");
+    expect(group?.textContent).toContain("MAP CONTROLS");
+    unmount();
+
+    render(<MapConfigPanel config={makeConfig({ showAddressSearch: true })} onChange={vi.fn()} />);
+    expect((screen.getByLabelText("Show address search") as HTMLInputElement).checked).toBe(true);
+  });
+});
