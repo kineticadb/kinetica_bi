@@ -20,6 +20,7 @@ import { composeWhereClause, type SpatialFilter, type SpatialTarget } from "./sp
 import { buildDynamicViewName } from "./dynamicViewName";
 import { assertColumnsExist, tableLabel } from "./columnGuard";
 import type { Widget } from "../types";
+import { geoJsonSource, type GeoJsonSource } from "@kinetica-bi/shared";
 
 export const EXPORT_IDENT_RE = /^[a-zA-Z_][a-zA-Z0-9_.]*$/; // same as WidgetRenderer.tsx:1909
 
@@ -43,7 +44,10 @@ export type ExportSpecErrorCode =
   | "invalid_column"
   | "invalid_sort"
   | "invalid_filter"
-  | "unsupported_filter";
+  | "unsupported_filter"
+  | "no_geometry";
+
+export const NO_GEOMETRY_MESSAGE = "This table has no geometry or lat/lon columns.";
 
 export class ExportSpecError extends Error {
   constructor(
@@ -68,6 +72,8 @@ export type ExportPlan = {
   columns: string[];
   sortField: string | null;
   sortDir: "ASC" | "DESC";
+  /** Phase 165: set only for geojson exports; resolved from the REGISTERED table's columns. */
+  geo?: GeoJsonSource | null;
 };
 
 export type BuildExportPlanInput = {
@@ -78,6 +84,7 @@ export type BuildExportPlanInput = {
   getTable: (id: number) => { name: string; schema: string; columns: Record<string, string> } | undefined;
   getDashboardDynamicView: (id: number) => { dashboard_id: number } | undefined;
   mechanism?: ExportPagingMechanism;
+  fileType?: "csv" | "geojson";
 };
 
 export function buildExportPlan(input: BuildExportPlanInput): ExportPlan {
@@ -100,6 +107,7 @@ export function buildExportPlan(input: BuildExportPlanInput): ExportPlan {
 
   let source: string;
   let filterWhere: string;
+  let geo: GeoJsonSource | null = null;
   if (typeof cfg.dynamicViewId === "number") {
     const dv = getDashboardDynamicView(cfg.dynamicViewId);
     if (!dv || dv.dashboard_id !== widget.dashboard_id) {
@@ -157,7 +165,16 @@ export function buildExportPlan(input: BuildExportPlanInput): ExportPlan {
       assertColumnsExist(row.columns, clientCols, tableLabel(row));
     }
     filterWhere = composeWhereClause(filters, spatialFilters, spatialTarget);
+    // Phase 165: geometry source comes ONLY from the registered table's columns (geoJsonSource
+    // never returns a name that is not a key of row.columns); the target merely picks among them.
+    if (input.fileType === "geojson" && row) {
+      geo = geoJsonSource(row.columns, spatialTarget);
+      const cols = geo ? (geo.kind === "wkt" ? [geo.col] : [geo.lonCol, geo.latCol]) : [];
+      if (cols.some((c) => !EXPORT_IDENT_RE.test(c))) geo = null;
+    }
   }
+  // dv-bound / cfg.table-only widgets have no registered schema: never GeoJSON.
+  if (input.fileType === "geojson" && !geo) throw new ExportSpecError("no_geometry", NO_GEOMETRY_MESSAGE);
 
   const cw = String(cfg.customWhere ?? "").trim();
   const parts: string[] = [];
@@ -202,8 +219,17 @@ export function buildExportPlan(input: BuildExportPlanInput): ExportPlan {
     columns,
     sortField,
     sortDir,
+    ...(geo ? { geo } : {}),
   };
 }
+
+/** Phase 165: internal select-list extras appended after the exported columns in geojson mode. */
+export const geoSelectExtras = (geo: GeoJsonSource | null | undefined): string[] =>
+  !geo
+    ? []
+    : geo.kind === "wkt"
+      ? [`ST_ASGEOJSON(${geo.col}) AS __kbi_geojson`]
+      : [`${geo.lonCol} AS __kbi_lon`, `${geo.latCol} AS __kbi_lat`];
 
 /** Header probe: the runner sends it with extra {limit: 1} to learn the column names. */
 export function buildHeaderProbeSql(plan: ExportPlan): string {
@@ -221,7 +247,7 @@ export function buildBatchRequest(
   limit: number,
   pagingTtlMinutes: number,
 ): { sql: string; extra: Record<string, unknown> } {
-  const selectList = plan.columns.length ? plan.columns.join(", ") : "*";
+  const selectList = [plan.columns.length ? plan.columns.join(", ") : "*", ...geoSelectExtras(plan.geo)].join(", ");
   const base = `SELECT ${selectList} FROM ${plan.snapshotView}`;
   if (plan.mechanism === "paging_table") {
     const orderBy = plan.sortField ? ` ORDER BY ${plan.sortField} ${plan.sortDir}` : "";
