@@ -102,6 +102,17 @@ describe("ExportsPage", () => {
     expect(screen.getByText(/^Export /)).toBeTruthy();
   });
 
+  it("EXPPAGE165-filetype: GeoJSON exports say so in the meta line; CSV rows unchanged", async () => {
+    listExportJobs.mockResolvedValue([
+      job({ id: "g1", name: "Geo", fileType: "geojson" }),
+      job({ id: "c1", name: "Plain", fileType: "csv" }),
+    ]);
+    render(<ExportsPage />);
+    await screen.findByText("Geo");
+    expect(within(rowOf("Geo")).getByText("GeoJSON · Sales · Trips table")).toBeTruthy();
+    expect(within(rowOf("Plain")).getByText("Sales · Trips table")).toBeTruthy();
+  });
+
   it("EXPPAGE-rows-col: running N of M, complete total", async () => {
     listExportJobs.mockResolvedValue([
       job({ id: "r", name: "Run", status: "running", rowsWritten: 1240000, totalRows: 5000000 }),
