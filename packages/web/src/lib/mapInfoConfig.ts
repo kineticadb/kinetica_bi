@@ -156,6 +156,16 @@ export function getShowAddressSearch(config: Pick<MapWidgetConfig, "showAddressS
   return config.showAddressSearch ?? DEFAULT_SHOW_ADDRESS_SEARCH;
 }
 
+/** Default for `showCursorCoordinates` — opt-in (false): existing maps are unchanged. */
+export const DEFAULT_SHOW_CURSOR_COORDINATES = false;
+
+/** Phase 164 (CURSOR-01): per-map "Show cursor coordinates" (lat/lon readout at the bottom centre). */
+export function getShowCursorCoordinates(
+  config: Pick<MapWidgetConfig, "showCursorCoordinates">,
+): boolean {
+  return config.showCursorCoordinates ?? DEFAULT_SHOW_CURSOR_COORDINATES;
+}
+
 /** Default for `syncViewport` — opt-in (false): legacy maps are byte-identical to today. */
 export const DEFAULT_SYNC_VIEWPORT = false;
 

@@ -172,7 +172,8 @@ const allImageWmsInstances: any[] = [];
 let tileLoadListeners: Record<string, Array<(evt?: any) => void>> = {};
 
 // Phase 29: mock viewport element for cursor tests (M7-M10)
-let lastViewportElement: { style: { cursor: string } } | null = null;
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+let lastViewportElement: any = null;
 
 vi.mock("ol/Map", () => ({
   default: vi.fn().mockImplementation(function MockMap(this: any) {
@@ -524,6 +525,7 @@ vi.mock("../../lib/mapInfoConfig", () => ({
   getShowScaleBar: (cfg: any) => cfg?.showScaleBar ?? false,
   getShowFullscreenButton: (cfg: any) => cfg?.showFullscreenButton ?? false,
   getShowAddressSearch: (cfg: any) => cfg?.showAddressSearch ?? false,
+  getShowCursorCoordinates: (cfg: any) => cfg?.showCursorCoordinates ?? false,
   // quick-260608-rbq: loading indicator — default TRUE (opt-out; legacy widgets get indicator ON)
   getShowLoadingIndicator: (cfg: any) => cfg?.showLoadingIndicator ?? true,
   // Phase 104 (MAPSYNC-V119-01/06): opt-in sync — default false (legacy byte-identical)
@@ -8653,7 +8655,8 @@ describe("Phase 164 cursor coordinates (CURSOR)", () => {
     const [x, y] = [-8236000, 4976000]; // ~ -73.98, 40.76 in EPSG:3857
     await act(async () => { moveHandlers()[0]({ coordinate: [x, y] }); });
     expect(el.hidden).toBe(false);
-    expect(el.textContent).toMatch(/^Lat 40\.\d{5} · Lon -73\.\d{5}$/);
+    // Format only: the spec's ol/proj mock is a fake conversion; real numbers are in cursorCoords.spec.
+    expect(el.textContent).toMatch(/^Lat -?\d+\.\d{5} · Lon -?\d+\.\d{5}$/);
     const leave = lastViewportElement._listeners.mouseleave ?? [];
     expect(leave).toHaveLength(1);
     await act(async () => { leave[0]({}); });

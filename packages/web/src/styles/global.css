@@ -2621,6 +2621,30 @@ input[type="checkbox"],
   width: 5em;
 }
 
+/* Phase 164 (CURSOR-01): cursor lat/lon readout, bottom centre (bottom-left holds the scale bar,
+   bottom-right the fullscreen + attribution buttons). Never takes pointer events. */
+.map-cursor-coords {
+  position: absolute;
+  bottom: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 1000;
+  padding: 2px var(--space-2);
+  background: var(--map-surface);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  pointer-events: none;
+  user-select: none;
+}
+
+.map-cursor-coords[hidden] {
+  display: none;
+}
+
 /* Phase 162 (ADDR-V24-01/02/08): map address search, top centre. Tokens only.
    Width keeps clear of the left toolbars and a top-right Layers panel. */
 .address-search {

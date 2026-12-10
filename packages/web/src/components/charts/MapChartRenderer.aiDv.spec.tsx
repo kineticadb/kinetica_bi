@@ -490,6 +490,7 @@ vi.mock("../../lib/mapInfoConfig", () => ({
   getShowScaleBar: (cfg: any) => cfg?.showScaleBar ?? false,
   getShowFullscreenButton: (cfg: any) => cfg?.showFullscreenButton ?? false,
   getShowAddressSearch: (cfg: any) => cfg?.showAddressSearch ?? false,
+  getShowCursorCoordinates: (cfg: any) => cfg?.showCursorCoordinates ?? false,
   // quick-260608-rbq: loading indicator — default TRUE (opt-out; legacy widgets get indicator ON)
   getShowLoadingIndicator: (cfg: any) => cfg?.showLoadingIndicator ?? true,
   // Phase 104 (MAPSYNC-V119-01/06): opt-in sync — default false (legacy byte-identical)
