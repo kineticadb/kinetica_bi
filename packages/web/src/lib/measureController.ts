@@ -41,6 +41,8 @@ type Entry = {
 export type MeasureControllerOptions = {
   /** Called with the number of finished measurements whenever it changes. */
   onChange?: (count: number) => void;
+  /** 163-03: the card's total — the sketch's while drawing, else the last finished one ("" for none). */
+  onReadout?: (total: string) => void;
 };
 
 // ── Colours: the theme's text colour on a background-coloured halo (not the filter-shape accent,
@@ -92,6 +94,8 @@ export class MeasureController {
   private readonly source: VectorSource;
   private readonly map: OlMap;
   private readonly onChange?: (count: number) => void;
+  private readonly onReadout?: (total: string) => void;
+  private lastReadout: string | null = null;
   private _draw: Draw | null = null;
   private kind: MeasureKind = "distance";
   private units: MeasureUnits = "metric";
@@ -101,6 +105,7 @@ export class MeasureController {
   constructor(map: OlMap, opts: MeasureControllerOptions = {}) {
     this.map = map;
     this.onChange = opts.onChange;
+    this.onReadout = opts.onReadout;
     this.source = new VectorSource();
     this.layer = new VectorLayer({ source: this.source, zIndex: MEASURE_Z_INDEX, style: measureStyle });
     map.addLayer(this.layer);
@@ -159,6 +164,7 @@ export class MeasureController {
     this.units = units;
     for (const e of this.finished) this.relabel(e, true);
     if (this.sketch) this.relabel(this.sketch, false);
+    this.emitReadout();
   }
 
   count(): number {
@@ -172,6 +178,7 @@ export class MeasureController {
     this.finished = [];
     this.source.clear();
     this.onChange?.(0);
+    this.emitReadout();
   }
 
   dispose(): void {
@@ -190,9 +197,15 @@ export class MeasureController {
     this.map.addOverlay(total);
     const entry: Entry = { feature, kind: this.kind, total, segs: [], geomKey: null };
     const geom = feature.getGeometry();
-    if (geom) entry.geomKey = geom.on("change", () => this.relabel(entry, false)) as EventsKey;
+    if (geom) {
+      entry.geomKey = geom.on("change", () => {
+        this.relabel(entry, false);
+        this.emitReadout();
+      }) as EventsKey;
+    }
     this.sketch = entry;
     this.relabel(entry, false);
+    this.emitReadout();
   }
 
   private endSketch(feature: Feature): void {
@@ -210,6 +223,7 @@ export class MeasureController {
     this.source.addFeature(feature);
     this.finished.push(entry);
     this.onChange?.(this.finished.length);
+    this.emitReadout();
   }
 
   private dropSketch(): void {
@@ -218,6 +232,17 @@ export class MeasureController {
     this.sketch = null;
     if (s.geomKey) unByKey(s.geomKey);
     this.removeOverlays(s);
+    this.emitReadout();
+  }
+
+  private emitReadout(): void {
+    if (!this.onReadout) return;
+    const text = (e: Entry | undefined) => (e ? (e.total.getElement() as HTMLElement).textContent ?? "" : "");
+    const sketchText = text(this.sketch ?? undefined);
+    const next = sketchText || text(this.finished[this.finished.length - 1]);
+    if (next === this.lastReadout) return;
+    this.lastReadout = next;
+    this.onReadout(next);
   }
 
   private removeOverlays(e: Entry): void {

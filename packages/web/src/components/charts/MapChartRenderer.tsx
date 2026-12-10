@@ -949,6 +949,7 @@ export default function MapChartRenderer({ widget, tables = [] }: Props) {
   // Measure is armed; disposed with the map.
   const measureRef = useRef<MeasureController | null>(null);
   const [measureCount, setMeasureCount] = useState(0);
+  const [measureTotal, setMeasureTotal] = useState("");
   const measurePref = useMeasurePrefStore((st) => st.byWidget[widget.id]) ?? MEASURE_DEFAULT;
   const measureUnitsRef = useRef(measurePref.units);
   measureUnitsRef.current = measurePref.units;
@@ -2619,6 +2620,9 @@ export default function MapChartRenderer({ widget, tables = [] }: Props) {
         onChange: (n) => {
           if (mountedRef.current) setMeasureCount(n);
         },
+        onReadout: (t) => {
+          if (mountedRef.current) setMeasureTotal(t);
+        },
       });
     }
     measureRef.current.start(measurePref.kind, measureUnitsRef.current);
@@ -3101,6 +3105,7 @@ export default function MapChartRenderer({ widget, tables = [] }: Props) {
           kind={measurePref.kind}
           units={measurePref.units}
           count={measureCount}
+          total={measureTotal}
           onKind={(kind) => setMeasurePref({ kind })}
           onUnits={(units) => setMeasurePref({ units })}
           onClear={() => measureRef.current?.clear()}
