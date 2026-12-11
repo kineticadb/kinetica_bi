@@ -27,7 +27,9 @@
  * Spatial filter menu (operator request 2026-12-11): Bbox / Lasso / Circle / Radius are no longer
  * separate toolbar buttons. One "Spatial filter" button (funnel + map-pin badge) arms the tool used
  * last (box first); while any of them is armed, a side column beside it lists the four tools —
- * the same pattern as the Measure panel. Toolbar: Pan, Info, Spatial filter, Edit shapes, Measure.
+ * the same pattern as the Measure panel.
+ * Review (2026-12-11): Edit shapes and Clear all shapes also live in that column (it stays open while
+ * editing); the icon is just the funnel. Toolbar: Pan, Info, Spatial filter, Measure.
  */
 import { useEffect, useState } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
@@ -42,7 +44,6 @@ import {
   faRuler,
   faTrash,
   faFilter,
-  faLocationDot,
 } from "@fortawesome/free-solid-svg-icons";
 // Note: faVectorSquare is not in @fortawesome/free-solid-svg-icons at this version.
 // Using faCropSimple (rectangular crop/selection) as semantic equivalent for bbox drawing.
@@ -89,16 +90,6 @@ const EDIT_SHAPES_HELP =
 const editTitle = (names: string[]) =>
   names.length === 0 ? "Edit shapes: no tables configured; add targets in widget config." : EDIT_SHAPES_HELP;
 
-/** Funnel with a small map pin: a filter that works on the map. */
-function SpatialFilterIcon() {
-  return (
-    <span className="map-filter-icon" aria-hidden="true">
-      <FontAwesomeIcon icon={faFilter} />
-      <FontAwesomeIcon icon={faLocationDot} className="map-filter-icon-badge" />
-    </span>
-  );
-}
-
 export default function MapDrawToolbar({
   drawMode,
   onModeChange,
@@ -110,7 +101,8 @@ export default function MapDrawToolbar({
   // drawing a shape would silently produce no chip and no materialize (orphan-shape UX).
   // The button stays focusable so the title-attribute tooltip still surfaces on hover.
   const drawingDisabled = eligibleTargetTableNames.length === 0;
-  const filterOn = isFilterMode(drawMode);
+  // The column is open while a filter tool OR Edit shapes is armed.
+  const filterOn = isFilterMode(drawMode) || drawMode === "edit";
 
   // The Spatial filter button re-arms the tool used last on this map (box until one is chosen).
   const [lastFilter, setLastFilter] = useState<FilterMode>("bbox");
@@ -158,36 +150,9 @@ export default function MapDrawToolbar({
             if (!filterOn) onModeChange(lastFilter);
           }}
         >
-          <SpatialFilterIcon />
-        </button>
-        <button
-          type="button"
-          className={`map-draw-toolbar-btn${editActive ? " is-active" : ""}`}
-          aria-label="Edit shapes"
-          aria-pressed={editActive}
-          aria-disabled={drawingDisabled || undefined}
-          disabled={drawingDisabled}
-          title={editTitle(eligibleTargetTableNames)}
-          onClick={() => {
-            if (!editActive) onModeChange("edit");
-          }}
-        >
-          <FontAwesomeIcon icon={faPenToSquare} />
+          <FontAwesomeIcon icon={faFilter} />
         </button>
         {simple("measure")}
-        {shapesCount > 0 && (
-          <>
-            <div className="map-draw-toolbar-divider" aria-hidden="true" />
-            <button
-              type="button"
-              className="map-draw-toolbar-btn map-draw-toolbar-trash"
-              aria-label="Clear all shapes"
-              onClick={onClearAll}
-            >
-              <FontAwesomeIcon icon={faTrash} />
-            </button>
-          </>
-        )}
       </div>
       {filterOn && (
         <div className="map-draw-toolbar map-filter-panel" role="group" aria-label="Spatial filter tools">
@@ -211,6 +176,33 @@ export default function MapDrawToolbar({
               </button>
             );
           })}
+          <button
+            type="button"
+            className={`map-draw-toolbar-btn${editActive ? " is-active" : ""}`}
+            aria-label="Edit shapes"
+            aria-pressed={editActive}
+            aria-disabled={drawingDisabled || undefined}
+            disabled={drawingDisabled}
+            title={editTitle(eligibleTargetTableNames)}
+            onClick={() => {
+              if (!editActive) onModeChange("edit");
+            }}
+          >
+            <FontAwesomeIcon icon={faPenToSquare} />
+          </button>
+          {shapesCount > 0 && (
+            <>
+              <div className="map-draw-toolbar-divider" aria-hidden="true" />
+              <button
+                type="button"
+                className="map-draw-toolbar-btn map-draw-toolbar-trash"
+                aria-label="Clear all shapes"
+                onClick={onClearAll}
+              >
+                <FontAwesomeIcon icon={faTrash} />
+              </button>
+            </>
+          )}
         </div>
       )}
     </>

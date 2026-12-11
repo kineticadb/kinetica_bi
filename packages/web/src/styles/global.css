@@ -2637,62 +2637,63 @@ input[type="checkbox"],
   pointer-events: none;
 }
 
-/* Phase 158 (RADIUS-V23-05): armed-radius inline field. Spatial filter menu (2026-12-11): it sits
-   right of the filter tools column, top-aligned with "Radius from point" (column row 4, which starts
-   on toolbar row 3): toolbar top 72px + 5 × 28px. Tokens only. */
+/* Phase 158 (RADIUS-V23-05): armed-radius inline field. Spatial filter menu (2026-12-11): a strip
+   attached to "Radius from point" in the filter column (column row 4, which starts on toolbar row 3:
+   72px + 5 × 28px). Review: same 28px height as the button, flush against it with square inner
+   corners and an accent left edge, so it reads as the button's own extension (Leaflet.draw-style
+   actions strip). Tokens only. */
 .map-radius-inline {
   position: absolute;
   top: calc(72px + 5 * 28px);
-  left: calc(0.5em + 2 * 28px + 2 * var(--space-2));
+  left: calc(0.5em + 2 * 28px + var(--space-2));
+  height: 28px;
+  box-sizing: border-box;
   z-index: 1001;
   display: flex;
   align-items: center;
   gap: var(--space-1);
-  padding: var(--space-1);
+  padding: 0 var(--space-1);
   background: var(--map-surface);
   border: 1px solid var(--border);
-  border-radius: var(--radius-md);
+  border-left: 2px solid var(--accent);
+  border-radius: 0 var(--radius-md) var(--radius-md) 0;
   pointer-events: auto;
 }
 
-/* Phase 161 (EDIT-V24-05): the typed radius of a selected circle sits beside the 4th toolbar
-   button (Edit shapes). */
+/* Phase 161 (EDIT-V24-05): the typed radius of a selected circle — the same strip, attached to
+   Edit shapes (column row 5). */
 .map-radius-inline.map-radius-inline-edit {
-  top: calc(72px + 3 * 28px);
-  left: calc(0.5em + 28px + var(--space-2));
+  top: calc(72px + 6 * 28px);
 }
 
-/* Spatial filter menu (2026-12-11): box / lasso / circle / radius in a second toolbar column beside
-   the Spatial filter button (toolbar row 3), top-aligned with it and growing downward. */
+/* Compact controls so the strip stays 28px tall. */
+.map-radius-inline .ds-field-label,
+.map-radius-inline .ds-input,
+.map-radius-inline .ds-select {
+  font-size: var(--text-xs);
+}
+
+.map-radius-inline .ds-input,
+.map-radius-inline .ds-select {
+  height: 22px;
+  box-sizing: border-box;
+  padding-top: 0;
+  padding-bottom: 0;
+}
+
+/* Spatial filter menu (2026-12-11): box / lasso / circle / radius / edit (+ clear all) in a second
+   toolbar column beside the Spatial filter button (toolbar row 3), top-aligned with it and growing
+   downward. */
 .map-draw-toolbar.map-filter-panel {
   top: calc(72px + 2 * 28px);
   left: calc(0.5em + 28px + var(--space-2));
-}
-
-/* The Spatial filter icon: a funnel with a small map pin at its lower right. The pin gets a ring in
-   the button colour so it stays readable where it overlaps the funnel. */
-.map-filter-icon {
-  position: relative;
-  display: inline-flex;
-}
-
-.map-filter-icon-badge {
-  position: absolute;
-  right: -5px;
-  bottom: -4px;
-  font-size: 0.6em;
-  filter: drop-shadow(0 0 1px var(--map-surface)) drop-shadow(0 0 1px var(--map-surface));
-}
-
-.map-draw-toolbar-btn.is-active .map-filter-icon-badge {
-  filter: drop-shadow(0 0 1px var(--accent)) drop-shadow(0 0 1px var(--accent));
 }
 
 /* Phase 163 / 163-04: the measure controls — a second toolbar column (.map-draw-toolbar look)
    beside the Measure button. Its bottom edge sits on the button's bottom edge and it grows
    upward, so it fits short maps. */
 .map-draw-toolbar.map-measure-panel {
-  top: calc(72px + 5 * 28px);
+  top: calc(72px + 4 * 28px);
   left: calc(0.5em + 28px + var(--space-2));
   transform: translateY(-100%);
 }

@@ -88,8 +88,8 @@ describe("MapMeasurePanel column (163-04)", () => {
       return m ? m[1] : null;
     };
     const col = rule(".map-draw-toolbar.map-measure-panel");
-    // Spatial filter menu (2026-12-11): Measure is now the 5th toolbar button → its bottom is 72px + 5 × 28px.
-    expect(col).toMatch(/top:\s*calc\(72px \+ 5 \* 28px\)/);
+    // Spatial filter menu (2026-12-11 review): Measure is now the 4th toolbar button → its bottom is 72px + 4 × 28px.
+    expect(col).toMatch(/top:\s*calc\(72px \+ 4 \* 28px\)/);
     expect(col).toMatch(/left:\s*calc\(0\.5em \+ 28px \+ var\(--space-2\)\)/);
     expect(col).toMatch(/transform:\s*translateY\(-100%\)/);
     expect(rule(".map-measure-unit")).toMatch(/font-size:\s*var\(--text-xs\)/);
