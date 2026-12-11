@@ -2,6 +2,8 @@ import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
 import { render, screen, act, fireEvent } from "@testing-library/react";
 import { StrictMode } from "react";
 import userEvent from "@testing-library/user-event";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import type { ExportJobDto } from "../api/client";
 
 vi.mock("../api/client", async (orig) => ({
@@ -131,6 +133,17 @@ describe("ExportDialog", () => {
     await userEvent.click(screen.getByLabelText("Compress (.zip)"));
     expect(screen.getByText(`${input.value}.zip`)).toBeInTheDocument();
     expect(screen.queryByText(`${input.value}.csv.gz`)).toBeNull();
+  });
+
+  it("EXPDLG-compress-size: the Compress (.zip) label reads at form text size (--text-sm), not the large .config-toggle default", () => {
+    setup();
+    const label = screen.getByLabelText("Compress (.zip)").closest("label");
+    expect(label!.classList.contains("config-toggle")).toBe(true);
+    expect(label!.closest(".export-form")).not.toBeNull();
+    const css = readFileSync(resolve(__dirname, "../styles/global.css"), "utf-8");
+    const rule = css.match(/\n\.export-form \.config-toggle\s*\{([^}]*)\}/);
+    expect(rule).not.toBeNull();
+    expect(rule![1]).toMatch(/font-size:\s*var\(--text-sm\)/);
   });
 
   it("EXPDLG-limits: shows set caps", () => {
