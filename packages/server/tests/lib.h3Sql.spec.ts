@@ -102,7 +102,7 @@ describe("H3S-4: stats + breaks", () => {
   });
   it("normalizeH3Breaks keeps min < b <= max, sorted, deduped, at most 4 (5 classes)", () => {
     expect(normalizeH3Breaks([1, 1, 3, 3, 90], 1, 100)).toEqual([3, 90]);
-    expect(normalizeH3Breaks([50, 10, 20, 30, 40, 45], 0, 100)).toEqual([10, 20, 30, 40]);
+    expect(normalizeH3Breaks([50, 10, 20, 30, 40, 45], 0, 100)).toEqual([10, 30, 40, 50]); // evenly spaced subset, ends kept
     expect(normalizeH3Breaks([5, 200], 0, 100)).toEqual([5]);
   });
   it("single-valued view → no breaks (one class)", () => {
