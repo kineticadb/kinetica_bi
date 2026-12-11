@@ -60,7 +60,8 @@ describe("H3L-2: runtime class breaks → CbConfig", () => {
       expect(b.color).toMatch(/^FF[0-9A-F]{6}$/);
       expect(b.shapeFillColor).toMatch(/^8C[0-9A-F]{6}$/);
       expect(b.shapeFillColor!.slice(2)).toBe(b.color.slice(2));
-      expect(b.shapeLineColor).toMatch(/^[0-9A-F]{8}$/);
+      // 166-04 live UAT: ~0.7 alpha edges overpowered the map; edges stay faint (~0.3)
+      expect(b.shapeLineColor).toBe(`4D${b.color.slice(2)}`);
     }
     expect(new Set(cb.breaks.map((b) => b.color)).size).toBe(5);
     expect(cb.breaks.map((b) => b.label)).toEqual(["1 – 2", "2 – 5", "5 – 20", "20 – 60", "60 – 100"]);
