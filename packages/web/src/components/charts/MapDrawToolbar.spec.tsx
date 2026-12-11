@@ -34,13 +34,14 @@ describe("MapDrawToolbar (DRAW-V15-01)", () => {
     return { ...utils, onModeChange, onClearAll };
   }
 
-  it("T1: renders all 5 mode buttons with exact aria-labels", () => {
+  // Spatial filter menu (2026-12-11): box / lasso / circle / radius moved from the toolbar into a
+  // side column that is open while one of them is armed (see MapDrawToolbar.filter.spec.tsx).
+  const panelLabels = () =>
+    [...screen.getByRole("group", { name: "Spatial filter tools" }).querySelectorAll("button")].map((b) => b.getAttribute("aria-label"));
+
+  it("T1: renders the 5 toolbar buttons with exact aria-labels", () => {
     renderToolbar();
-    expect(screen.getByLabelText("Pan")).toBeInTheDocument();
-    expect(screen.getByLabelText("Info")).toBeInTheDocument();
-    expect(screen.getByLabelText("Draw bounding box")).toBeInTheDocument();
-    expect(screen.getByLabelText("Draw lasso")).toBeInTheDocument();
-    expect(screen.getByLabelText("Draw circle")).toBeInTheDocument();
+    for (const l of ["Pan", "Info", "Spatial filter", "Edit shapes", "Measure"]) expect(screen.getByLabelText(l)).toBeInTheDocument();
   });
 
   it("T2: Trash hidden when shapesCount === 0", () => {
@@ -62,13 +63,12 @@ describe("MapDrawToolbar (DRAW-V15-01)", () => {
     renderToolbar({ drawMode: "info" });
     expect(screen.getByLabelText("Info").className).toContain("is-active");
     expect(screen.getByLabelText("Pan").className).not.toContain("is-active");
-    expect(screen.getByLabelText("Draw bounding box").className).not.toContain("is-active");
-    expect(screen.getByLabelText("Draw lasso").className).not.toContain("is-active");
-    expect(screen.getByLabelText("Draw circle").className).not.toContain("is-active");
+    expect(screen.getByLabelText("Spatial filter").className).not.toContain("is-active");
   });
 
-  it("T6: active mode = bbox → only Bbox has is-active", () => {
-    renderToolbar({ drawMode: "bbox" });
+  it("T6: active mode = bbox → Spatial filter and Bbox are active, the other tools are not", () => {
+    renderToolbar({ drawMode: "bbox", eligibleTargetTableNames: ["demo.nyctaxi"] });
+    expect(screen.getByLabelText("Spatial filter").className).toContain("is-active");
     expect(screen.getByLabelText("Draw bounding box").className).toContain("is-active");
     expect(screen.getByLabelText("Pan").className).not.toContain("is-active");
     expect(screen.getByLabelText("Info").className).not.toContain("is-active");
@@ -76,19 +76,15 @@ describe("MapDrawToolbar (DRAW-V15-01)", () => {
     expect(screen.getByLabelText("Draw circle").className).not.toContain("is-active");
   });
 
-  it("T7: clicking non-active mode fires onModeChange with that mode", () => {
-    const { onModeChange } = renderToolbar({
-      drawMode: "info",
-      // Drawing buttons require eligible spatial targets to be enabled.
-      eligibleTargetTableNames: ["demo.nyctaxi"],
-    });
-    fireEvent.click(screen.getByLabelText("Draw bounding box"));
+  it("T7: clicking a non-active tool fires onModeChange with that mode", () => {
+    const { onModeChange } = renderToolbar({ drawMode: "bbox", eligibleTargetTableNames: ["demo.nyctaxi"] });
+    fireEvent.click(screen.getByLabelText("Draw lasso"));
     expect(onModeChange).toHaveBeenCalledTimes(1);
-    expect(onModeChange).toHaveBeenCalledWith("bbox");
+    expect(onModeChange).toHaveBeenCalledWith("lasso");
   });
 
   it("T8: clicking already-active mode is a no-op (the phase context re-click lock)", () => {
-    const { onModeChange } = renderToolbar({ drawMode: "bbox" });
+    const { onModeChange } = renderToolbar({ drawMode: "bbox", eligibleTargetTableNames: ["demo.nyctaxi"] });
     fireEvent.click(screen.getByLabelText("Draw bounding box"));
     expect(onModeChange).not.toHaveBeenCalled();
   });
@@ -100,8 +96,9 @@ describe("MapDrawToolbar (DRAW-V15-01)", () => {
   });
 
   it("T10: aria-pressed reflects active state", () => {
-    renderToolbar({ drawMode: "bbox" });
+    renderToolbar({ drawMode: "bbox", eligibleTargetTableNames: ["demo.nyctaxi"] });
     expect(screen.getByLabelText("Draw bounding box").getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByLabelText("Spatial filter").getAttribute("aria-pressed")).toBe("true");
     expect(screen.getByLabelText("Info").getAttribute("aria-pressed")).toBe("false");
     expect(screen.getByLabelText("Pan").getAttribute("aria-pressed")).toBe("false");
   });
@@ -111,45 +108,33 @@ describe("MapDrawToolbar (DRAW-V15-01)", () => {
     expect(screen.getByRole("toolbar", { name: /Drawing tools/i })).toBeInTheDocument();
   });
 
-  // Phase 158: the Radius button sits between Draw circle and Trash; the first five are unchanged.
-  it("T12: button order is Pan, Info, Bbox, Lasso, Circle, Radius, Edit, Measure, [Trash]", () => {
+  it("T12: toolbar order is Pan, Info, Spatial filter, Edit, Measure, [Trash]", () => {
     const { container } = renderToolbar({ shapesCount: 1 });
-    const buttons = container.querySelectorAll("button");
-    const labels = Array.from(buttons).map((b) => b.getAttribute("aria-label"));
-    expect(labels).toEqual([
-      "Pan",
-      "Info",
-      "Draw bounding box",
-      "Draw lasso",
-      "Draw circle",
-      "Radius from point",
-      "Edit shapes",
-      "Measure",
-      "Clear all shapes",
-    ]);
+    const labels = Array.from(container.querySelectorAll("button")).map((b) => b.getAttribute("aria-label"));
+    expect(labels).toEqual(["Pan", "Info", "Spatial filter", "Edit shapes", "Measure", "Clear all shapes"]);
   });
 
-  it("T13: with NO eligible targets → bbox/lasso/circle title=action-oriented warning", () => {
-    renderToolbar({ eligibleTargetTableNames: [] });
+  it("T13: with NO eligible targets → tool titles = action-oriented warning", () => {
+    renderToolbar({ drawMode: "bbox", eligibleTargetTableNames: [] });
     const tail = " filter: no tables configured; add targets in widget config.";
     expect(screen.getByLabelText("Draw bounding box").getAttribute("title")).toBe(`Bounding box${tail}`);
     expect(screen.getByLabelText("Draw lasso").getAttribute("title")).toBe(`Lasso${tail}`);
     expect(screen.getByLabelText("Draw circle").getAttribute("title")).toBe(`Circle${tail}`);
+    expect(screen.getByLabelText("Spatial filter").getAttribute("title")).toBe(`Spatial${tail}`);
   });
 
-  it("T14: with eligible targets → title lists table names joined by comma+space", () => {
-    renderToolbar({ eligibleTargetTableNames: ["demo.nyctaxi", "demo.zones"] });
+  it("T14: with eligible targets → titles list table names joined by comma+space", () => {
+    renderToolbar({ drawMode: "bbox", eligibleTargetTableNames: ["demo.nyctaxi", "demo.zones"] });
     const tables = "demo.nyctaxi, demo.zones";
     expect(screen.getByLabelText("Draw bounding box").getAttribute("title")).toBe(`Bounding box filter on ${tables}`);
     expect(screen.getByLabelText("Draw lasso").getAttribute("title")).toBe(`Lasso filter on ${tables}`);
     expect(screen.getByLabelText("Draw circle").getAttribute("title")).toBe(`Circle filter on ${tables}`);
+    expect(screen.getByLabelText("Spatial filter").getAttribute("title")).toBe(`Spatial filter on ${tables}`);
   });
 
   it("T15: single target → title shows single name", () => {
-    renderToolbar({ eligibleTargetTableNames: ["demo.nyctaxi"] });
-    expect(screen.getByLabelText("Draw bounding box").getAttribute("title")).toBe(
-      "Bounding box filter on demo.nyctaxi",
-    );
+    renderToolbar({ drawMode: "bbox", eligibleTargetTableNames: ["demo.nyctaxi"] });
+    expect(screen.getByLabelText("Draw bounding box").getAttribute("title")).toBe("Bounding box filter on demo.nyctaxi");
   });
 
   it("T16: Pan / Info carry mode-only titles (no tables); Trash has no title", () => {
@@ -159,18 +144,18 @@ describe("MapDrawToolbar (DRAW-V15-01)", () => {
     expect(screen.getByLabelText("Clear all shapes").hasAttribute("title")).toBe(false);
   });
 
-  it("T17: with NO eligible targets → bbox/lasso/circle are disabled", () => {
-    renderToolbar({ eligibleTargetTableNames: [] });
-    expect((screen.getByLabelText("Draw bounding box") as HTMLButtonElement).disabled).toBe(true);
-    expect((screen.getByLabelText("Draw lasso") as HTMLButtonElement).disabled).toBe(true);
-    expect((screen.getByLabelText("Draw circle") as HTMLButtonElement).disabled).toBe(true);
+  it("T17: with NO eligible targets → Spatial filter and the tools are disabled", () => {
+    renderToolbar({ drawMode: "bbox", eligibleTargetTableNames: [] });
+    for (const l of ["Spatial filter", "Draw bounding box", "Draw lasso", "Draw circle", "Radius from point"]) {
+      expect((screen.getByLabelText(l) as HTMLButtonElement).disabled).toBe(true);
+    }
   });
 
-  it("T18: with eligible targets → bbox/lasso/circle are enabled", () => {
-    renderToolbar({ eligibleTargetTableNames: ["demo.nyctaxi"] });
-    expect((screen.getByLabelText("Draw bounding box") as HTMLButtonElement).disabled).toBe(false);
-    expect((screen.getByLabelText("Draw lasso") as HTMLButtonElement).disabled).toBe(false);
-    expect((screen.getByLabelText("Draw circle") as HTMLButtonElement).disabled).toBe(false);
+  it("T18: with eligible targets → Spatial filter and the tools are enabled", () => {
+    renderToolbar({ drawMode: "bbox", eligibleTargetTableNames: ["demo.nyctaxi"] });
+    for (const l of ["Spatial filter", "Draw bounding box", "Draw lasso", "Draw circle", "Radius from point"]) {
+      expect((screen.getByLabelText(l) as HTMLButtonElement).disabled).toBe(false);
+    }
   });
 
   it("T19: Pan / Info are NEVER disabled regardless of target state", () => {
@@ -179,50 +164,36 @@ describe("MapDrawToolbar (DRAW-V15-01)", () => {
     expect((screen.getByLabelText("Info") as HTMLButtonElement).disabled).toBe(false);
   });
 
-  it("T20: disabled draw buttons keep their title-attribute tooltip", () => {
-    renderToolbar({ eligibleTargetTableNames: [] });
+  it("T20: disabled filter buttons keep their title-attribute tooltip", () => {
+    renderToolbar({ drawMode: "bbox", eligibleTargetTableNames: [] });
     expect(screen.getByLabelText("Draw bounding box").getAttribute("title")).toBe(
       "Bounding box filter: no tables configured; add targets in widget config.",
     );
   });
 
-  it("T21: clicking a disabled draw button does NOT fire onModeChange", () => {
-    const { onModeChange } = renderToolbar({ eligibleTargetTableNames: [] });
-    fireEvent.click(screen.getByLabelText("Draw bounding box"));
+  it("T21: clicking a disabled filter button does NOT fire onModeChange", () => {
+    const { onModeChange } = renderToolbar({ drawMode: "bbox", eligibleTargetTableNames: [] });
     fireEvent.click(screen.getByLabelText("Draw lasso"));
     fireEvent.click(screen.getByLabelText("Draw circle"));
+    fireEvent.click(screen.getByLabelText("Radius from point"));
     expect(onModeChange).not.toHaveBeenCalled();
   });
-  // Phase 158 (RADIUS-V23-01/09): the 6th "Radius from point" button.
-  it("RAD-TB-1: buttons in DOM order end with Radius from point after Draw circle", () => {
-    renderToolbar({ shapesCount: 2, eligibleTargetTableNames: ["demo.nyctaxi"] });
-    const labels = screen
-      .getAllByRole("button")
-      .map((b) => b.getAttribute("aria-label"))
-      .filter((l) => l !== "Clear all shapes");
-    expect(labels).toEqual([
-      "Pan",
-      "Info",
-      "Draw bounding box",
-      "Draw lasso",
-      "Draw circle",
-      "Radius from point",
-      "Edit shapes",
-      "Measure",
-    ]);
+
+  // Phase 158 (RADIUS-V23-01/09): "Radius from point" — now the 4th tool of the side column.
+  it("RAD-TB-1: the side column ends with Radius from point after Draw circle", () => {
+    renderToolbar({ drawMode: "lasso", shapesCount: 2, eligibleTargetTableNames: ["demo.nyctaxi"] });
+    expect(panelLabels()).toEqual(["Draw bounding box", "Draw lasso", "Draw circle", "Radius from point"]);
   });
 
   it("RAD-TB-2: no eligible targets -> Radius disabled with its own no-tables tooltip", () => {
-    renderToolbar({ eligibleTargetTableNames: [] });
+    renderToolbar({ drawMode: "bbox", eligibleTargetTableNames: [] });
     const radius = screen.getByLabelText("Radius from point") as HTMLButtonElement;
     expect(radius.disabled).toBe(true);
-    expect(radius.getAttribute("title")).toBe(
-      "Radius filter: no tables configured; add targets in widget config.",
-    );
+    expect(radius.getAttribute("title")).toBe("Radius filter: no tables configured; add targets in widget config.");
   });
 
   it("RAD-TB-3: eligible targets -> enabled, Filters tooltip, click arms radius; active re-click is a no-op", () => {
-    const { onModeChange, unmount } = renderToolbar({ eligibleTargetTableNames: ["demo.nyctaxi"] });
+    const { onModeChange, unmount } = renderToolbar({ drawMode: "bbox", eligibleTargetTableNames: ["demo.nyctaxi"] });
     const radius = screen.getByLabelText("Radius from point") as HTMLButtonElement;
     expect(radius.disabled).toBe(false);
     expect(radius.getAttribute("title")).toBe("Radius filter on demo.nyctaxi");
@@ -238,21 +209,21 @@ describe("MapDrawToolbar (DRAW-V15-01)", () => {
     fireEvent.click(btn);
     expect(active.onModeChange).not.toHaveBeenCalled();
   });
-  // Phase 158-06 (operator review): hover text names the tool and its tables; new radius icon.
-  it("R6: every toolbar button names its tool and tables on hover", () => {
-    const { container, unmount } = renderToolbar({ eligibleTargetTableNames: ["demo.nyctaxi"] });
-    const titles = screen
-      .getAllByRole("button")
-      .map((b) => [b.getAttribute("aria-label"), b.getAttribute("title")]);
+
+  // Phase 158-06 (operator review): hover text names the tool and its tables; radius icon.
+  it("R6: every button names its tool and tables on hover", () => {
+    const { container, unmount } = renderToolbar({ drawMode: "bbox", eligibleTargetTableNames: ["demo.nyctaxi"] });
+    const titles = screen.getAllByRole("button").map((b) => [b.getAttribute("aria-label"), b.getAttribute("title")]);
     expect(titles).toEqual([
       ["Pan", "Pan"],
       ["Info", "Info: click a point to see its details"],
+      ["Spatial filter", "Spatial filter on demo.nyctaxi"],
+      ["Edit shapes", EDIT_TITLE],
+      ["Measure", "Measure distance or area (does not filter)"],
       ["Draw bounding box", "Bounding box filter on demo.nyctaxi"],
       ["Draw lasso", "Lasso filter on demo.nyctaxi"],
       ["Draw circle", "Circle filter on demo.nyctaxi"],
       ["Radius from point", "Radius filter on demo.nyctaxi"],
-      ["Edit shapes", EDIT_TITLE],
-      ["Measure", "Measure distance or area (does not filter)"],
     ]);
     // Radius icon is location-crosshairs (crosshair + ring), not the old bullseye.
     const radiusSvg = screen.getByLabelText("Radius from point").querySelector("svg");
@@ -260,21 +231,17 @@ describe("MapDrawToolbar (DRAW-V15-01)", () => {
     expect(container.querySelector("svg[data-icon='bullseye']")).toBeNull();
     unmount();
 
-    renderToolbar({ eligibleTargetTableNames: [] });
+    renderToolbar({ drawMode: "bbox", eligibleTargetTableNames: [] });
     expect(screen.getByLabelText("Radius from point").getAttribute("title")).toBe(
       "Radius filter: no tables configured; add targets in widget config.",
     );
     expect(screen.getByLabelText("Pan").getAttribute("title")).toBe("Pan");
   });
 
-  // Phase 161 (EDIT-V24-01): the 7th "Edit shapes" button.
-  // 161-06 (operator review): the hover text explains the edit gestures.
+  // Phase 161 (EDIT-V24-01): "Edit shapes". 161-06 (operator review): the hover text explains the gestures.
   it("EDIT-TB-6: the enabled Edit shapes title explains the gestures; disabled keeps the no-tables wording", () => {
     const { unmount } = renderToolbar({ eligibleTargetTableNames: ["demo.nyctaxi"] });
-    const btn = screen.getByLabelText("Edit shapes");
-    expect(btn.getAttribute("title")).toBe(
-      "Edit shapes: drag to move or reshape; Alt-click (Option-click) a lasso point to remove it; Delete removes the selected shape",
-    );
+    expect(screen.getByLabelText("Edit shapes").getAttribute("title")).toBe(EDIT_TITLE);
     unmount();
     renderToolbar({ eligibleTargetTableNames: [] });
     expect(screen.getByLabelText("Edit shapes").getAttribute("title")).toBe(
@@ -282,14 +249,14 @@ describe("MapDrawToolbar (DRAW-V15-01)", () => {
     );
   });
 
-  it("EDIT-TB-2: Edit shapes is the 7th mode button, before Clear all shapes, with the pen-to-square icon", () => {
+  it("EDIT-TB-2: Edit shapes is the 4th toolbar button, after Spatial filter, with the pen-to-square icon", () => {
     renderToolbar({ shapesCount: 2, eligibleTargetTableNames: ["demo.nyctaxi"] });
     const labels = screen.getAllByRole("button").map((b) => b.getAttribute("aria-label"));
-    expect(labels.indexOf("Edit shapes")).toBe(6);
-    expect(labels[5]).toBe("Radius from point");
-    expect(labels[7]).toBe("Measure");
-    expect(labels[8]).toBe("Clear all shapes");
-    expect(labels).toHaveLength(9);
+    expect(labels.indexOf("Edit shapes")).toBe(3);
+    expect(labels[2]).toBe("Spatial filter");
+    expect(labels[4]).toBe("Measure");
+    expect(labels[5]).toBe("Clear all shapes");
+    expect(labels).toHaveLength(6);
     const svg = screen.getByLabelText("Edit shapes").querySelector("svg");
     expect(svg?.getAttribute("data-icon")).toBe("pen-to-square");
   });
@@ -326,11 +293,11 @@ describe("MapDrawToolbar (DRAW-V15-01)", () => {
     expect((screen.getByLabelText("Edit shapes") as HTMLButtonElement).disabled).toBe(false);
   });
 
-  it("MEAS-TB-1: Measure is the 8th button (ruler icon), after Edit shapes and before the trash", () => {
+  it("MEAS-TB-1: Measure is the 5th button (ruler icon), after Edit shapes and before the trash", () => {
     renderToolbar({ shapesCount: 1, eligibleTargetTableNames: ["demo.nyctaxi"] });
     const labels = screen.getAllByRole("button").map((b) => b.getAttribute("aria-label"));
-    expect(labels.indexOf("Measure")).toBe(7);
-    expect(labels[6]).toBe("Edit shapes");
+    expect(labels.indexOf("Measure")).toBe(4);
+    expect(labels[3]).toBe("Edit shapes");
     const svg = screen.getByLabelText("Measure").querySelector("svg");
     expect(svg?.getAttribute("data-icon")).toBe("ruler");
   });

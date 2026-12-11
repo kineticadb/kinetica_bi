@@ -23,7 +23,13 @@
  * All state lives in MapChartRenderer (Plans 01 + 03).
  *
  * Re-click already-active button = no-op (Phase 29 context operator lock).
+ *
+ * Spatial filter menu (operator request 2026-12-11): Bbox / Lasso / Circle / Radius are no longer
+ * separate toolbar buttons. One "Spatial filter" button (funnel + map-pin badge) arms the tool used
+ * last (box first); while any of them is armed, a side column beside it lists the four tools —
+ * the same pattern as the Measure panel. Toolbar: Pan, Info, Spatial filter, Edit shapes, Measure.
  */
+import { useEffect, useState } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import {
   faHand,
@@ -35,6 +41,8 @@ import {
   faPenToSquare,
   faRuler,
   faTrash,
+  faFilter,
+  faLocationDot,
 } from "@fortawesome/free-solid-svg-icons";
 // Note: faVectorSquare is not in @fortawesome/free-solid-svg-icons at this version.
 // Using faCropSimple (rectangular crop/selection) as semantic equivalent for bbox drawing.
@@ -48,39 +56,47 @@ type Props = {
   shapesCount: number;
   onClearAll: () => void;
   // Eligible spatial-target table names (e.g. ["demo.nyctaxi", "demo.zones"]) — used by
-  // the bbox/lasso/circle buttons' hover tooltip so the user knows BEFORE drawing whether
+  // the filter buttons' hover tooltip so the user knows BEFORE drawing whether
   // their shape will actually filter anything. Empty array → action-oriented warning.
   eligibleTargetTableNames: string[];
 };
 
-// Bbox/lasso/circle/radius/edit share the no-tables disable rule; pan/info are always enabled.
-const DRAWING_MODES = new Set<DrawMode>(["bbox", "lasso", "circle", "radius", "edit"]);
+type FilterMode = "bbox" | "lasso" | "circle" | "radius";
 
-// Render order locked by Phase 29 UI spec Component Inventory.
-// `hint` is the hover name: drawing modes append their tables (buildDrawTooltip), Pan/Info use
-// it as the whole title (158-06 operator review wording).
-const MODE_BUTTONS: Array<{ mode: DrawMode; icon: IconDefinition; label: string; hint: string }> = [
-  { mode: "pan",    icon: faHand,               label: "Pan",               hint: "Pan" },
-  { mode: "info",   icon: faCircleInfo,         label: "Info",              hint: "Info: click a point to see its details" },
+/** The spatial filter tools, in side-column order. */
+const FILTER_TOOLS: Array<{ mode: FilterMode; icon: IconDefinition; label: string; hint: string }> = [
   { mode: "bbox",   icon: faCropSimple,         label: "Draw bounding box", hint: "Bounding box" },
   { mode: "lasso",  icon: faDrawPolygon,        label: "Draw lasso",        hint: "Lasso" },
   { mode: "circle", icon: faCircle,             label: "Draw circle",       hint: "Circle" },
   { mode: "radius", icon: faLocationCrosshairs, label: "Radius from point", hint: "Radius" },
-  { mode: "edit",   icon: faPenToSquare,        label: "Edit shapes",       hint: "Edit shapes" },
-  // Phase 163: always enabled — measuring filters nothing, so it needs no spatial tables.
-  { mode: "measure", icon: faRuler,             label: "Measure",           hint: "Measure distance or area (does not filter)" },
 ];
+const FILTER_MODES = new Set<DrawMode>(FILTER_TOOLS.map((t) => t.mode));
+
+/** One of the four spatial filter tools is armed. */
+export const isFilterMode = (m: DrawMode): m is FilterMode => FILTER_MODES.has(m);
+
+const SIMPLE_BUTTONS: Record<"pan" | "info" | "measure", { icon: IconDefinition; label: string; hint: string }> = {
+  pan:     { icon: faHand,       label: "Pan",     hint: "Pan" },
+  info:    { icon: faCircleInfo, label: "Info",    hint: "Info: click a point to see its details" },
+  // Phase 163: always enabled — measuring filters nothing, so it needs no spatial tables.
+  measure: { icon: faRuler,      label: "Measure", hint: "Measure distance or area (does not filter)" },
+};
 
 /** Edit shapes hover help (161-06): the gestures that are not otherwise discoverable. */
 const EDIT_SHAPES_HELP =
   "Edit shapes: drag to move or reshape; Alt-click (Option-click) a lasso point to remove it; Delete removes the selected shape";
 
-/** Hover title: pan/info use the hint; Edit shapes names no tables (it filters nothing itself). */
-function titleFor(mode: DrawMode, hint: string, names: string[]): string {
-  if (mode === "edit") {
-    return names.length === 0 ? `${hint}: no tables configured; add targets in widget config.` : EDIT_SHAPES_HELP;
-  }
-  return DRAWING_MODES.has(mode) ? buildDrawTooltip(hint, names) : hint;
+const editTitle = (names: string[]) =>
+  names.length === 0 ? "Edit shapes: no tables configured; add targets in widget config." : EDIT_SHAPES_HELP;
+
+/** Funnel with a small map pin: a filter that works on the map. */
+function SpatialFilterIcon() {
+  return (
+    <span className="map-filter-icon" aria-hidden="true">
+      <FontAwesomeIcon icon={faFilter} />
+      <FontAwesomeIcon icon={faLocationDot} className="map-filter-icon-badge" />
+    </span>
+  );
 }
 
 export default function MapDrawToolbar({
@@ -90,49 +106,113 @@ export default function MapDrawToolbar({
   onClearAll,
   eligibleTargetTableNames,
 }: Props) {
-  // Bbox/lasso/circle/radius/edit are disabled when this map has no eligible spatial targets —
+  // Filter tools + Edit are disabled when this map has no eligible spatial targets —
   // drawing a shape would silently produce no chip and no materialize (orphan-shape UX).
   // The button stays focusable so the title-attribute tooltip still surfaces on hover.
   const drawingDisabled = eligibleTargetTableNames.length === 0;
+  const filterOn = isFilterMode(drawMode);
+
+  // The Spatial filter button re-arms the tool used last on this map (box until one is chosen).
+  const [lastFilter, setLastFilter] = useState<FilterMode>("bbox");
+  useEffect(() => {
+    if (isFilterMode(drawMode)) setLastFilter(drawMode);
+  }, [drawMode]);
+
+  const simple = (mode: "pan" | "info" | "measure") => {
+    const { icon, label, hint } = SIMPLE_BUTTONS[mode];
+    const isActive = drawMode === mode;
+    return (
+      <button
+        key={mode}
+        type="button"
+        className={`map-draw-toolbar-btn${isActive ? " is-active" : ""}`}
+        aria-label={label}
+        aria-pressed={isActive}
+        title={hint}
+        onClick={() => {
+          // Phase 29 context re-click lock: clicking the already-active mode is a no-op.
+          if (!isActive) onModeChange(mode);
+        }}
+      >
+        <FontAwesomeIcon icon={icon} />
+      </button>
+    );
+  };
+
+  const editActive = drawMode === "edit";
   return (
-    <div className="map-draw-toolbar" role="toolbar" aria-label="Drawing tools">
-      {MODE_BUTTONS.map(({ mode, icon, label, hint }) => {
-        const isActive = drawMode === mode;
-        const isDrawing = DRAWING_MODES.has(mode);
-        const disabled = isDrawing && drawingDisabled;
-        return (
-          <button
-            key={mode}
-            type="button"
-            className={`map-draw-toolbar-btn${isActive ? " is-active" : ""}`}
-            aria-label={label}
-            aria-pressed={isActive}
-            aria-disabled={disabled || undefined}
-            disabled={disabled}
-            title={titleFor(mode, hint, eligibleTargetTableNames)}
-            onClick={() => {
-              // Phase 29 context re-click lock: clicking the already-active mode is a no-op.
-              if (isActive) return;
-              onModeChange(mode);
-            }}
-          >
-            <FontAwesomeIcon icon={icon} />
-          </button>
-        );
-      })}
-      {shapesCount > 0 && (
-        <>
-          <div className="map-draw-toolbar-divider" aria-hidden="true" />
-          <button
-            type="button"
-            className="map-draw-toolbar-btn map-draw-toolbar-trash"
-            aria-label="Clear all shapes"
-            onClick={onClearAll}
-          >
-            <FontAwesomeIcon icon={faTrash} />
-          </button>
-        </>
+    <>
+      <div className="map-draw-toolbar" role="toolbar" aria-label="Drawing tools">
+        {simple("pan")}
+        {simple("info")}
+        <button
+          type="button"
+          className={`map-draw-toolbar-btn${filterOn ? " is-active" : ""}`}
+          aria-label="Spatial filter"
+          aria-pressed={filterOn}
+          aria-expanded={filterOn}
+          aria-disabled={drawingDisabled || undefined}
+          disabled={drawingDisabled}
+          title={buildDrawTooltip("Spatial", eligibleTargetTableNames)}
+          onClick={() => {
+            if (!filterOn) onModeChange(lastFilter);
+          }}
+        >
+          <SpatialFilterIcon />
+        </button>
+        <button
+          type="button"
+          className={`map-draw-toolbar-btn${editActive ? " is-active" : ""}`}
+          aria-label="Edit shapes"
+          aria-pressed={editActive}
+          aria-disabled={drawingDisabled || undefined}
+          disabled={drawingDisabled}
+          title={editTitle(eligibleTargetTableNames)}
+          onClick={() => {
+            if (!editActive) onModeChange("edit");
+          }}
+        >
+          <FontAwesomeIcon icon={faPenToSquare} />
+        </button>
+        {simple("measure")}
+        {shapesCount > 0 && (
+          <>
+            <div className="map-draw-toolbar-divider" aria-hidden="true" />
+            <button
+              type="button"
+              className="map-draw-toolbar-btn map-draw-toolbar-trash"
+              aria-label="Clear all shapes"
+              onClick={onClearAll}
+            >
+              <FontAwesomeIcon icon={faTrash} />
+            </button>
+          </>
+        )}
+      </div>
+      {filterOn && (
+        <div className="map-draw-toolbar map-filter-panel" role="group" aria-label="Spatial filter tools">
+          {FILTER_TOOLS.map(({ mode, icon, label, hint }) => {
+            const isActive = drawMode === mode;
+            return (
+              <button
+                key={mode}
+                type="button"
+                className={`map-draw-toolbar-btn${isActive ? " is-active" : ""}`}
+                aria-label={label}
+                aria-pressed={isActive}
+                aria-disabled={drawingDisabled || undefined}
+                disabled={drawingDisabled}
+                title={buildDrawTooltip(hint, eligibleTargetTableNames)}
+                onClick={() => {
+                  if (!isActive) onModeChange(mode);
+                }}
+              >
+                <FontAwesomeIcon icon={icon} />
+              </button>
+            );
+          })}
+        </div>
       )}
-    </div>
+    </>
   );
 }
