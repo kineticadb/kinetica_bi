@@ -62,14 +62,12 @@ import { UNAUTHORIZED_EVENT, API_BASE } from "../../api/client";
 import { infoQuery, type InfoSpatialMode } from "../../api/client";
 import { layerExtent } from "../../api/client";
 import { lookupH3Cell } from "../../api/client";
-import { h3WmsInput, isH3Layer, h3CbConfig, h3ValueLabel, h3ClickAction, h3ShapeMeasurement, excludeOwnH3Shapes } from "../../lib/h3Layer";
+import { h3WmsInput, isH3Layer, h3ClickAction, h3ShapeMeasurement, excludeOwnH3Shapes } from "../../lib/h3Layer";
 import { useH3LayerStore, h3Slot } from "../../store/h3LayerStore";
 import { useH3LayerViews, isH3TableLayer } from "../../hooks/useH3LayerViews";
 import { lookupBoundaryFeature } from "../../api/client";
 import {
   boundaryWmsInput,
-  boundaryCbConfig,
-  boundaryValueLabel,
   boundaryClickAction,
   boundaryShapeMeasurement,
   boundaryPointsVizKey,
@@ -170,6 +168,7 @@ import { buildDrawTooltip } from "../../lib/drawTooltip";
 import type { GeocodeResult } from "@kinetica-bi/shared";
 import MapZoomToolbar from "./MapZoomToolbar";
 import { LayersLegendPanel } from "../LayersLegendPanel";
+import { withRuntimeLegend } from "../../hooks/useRuntimeLegend";
 import { shapeLabelAnchor } from "../../lib/shapeLabelAnchor";
 import type { ResolvedLegendLayer, DvLayerStatus } from "../LayersLegendPanel";
 import { resolveLegendLayers } from "../../lib/resolveLegendLayers";
@@ -879,38 +878,8 @@ export default function MapChartRenderer({ widget, tables = [] }: Props) {
         totalCount: summary.totalCount,
       };
 
-      // Phase 166: an h3 layer's classes are runtime (server quantiles over its h3 view on THIS map).
-      if (isH3TableLayer(entry.layer)) {
-        const h3cfg = (entry.layer.config as Partial<MapWidgetConfig>).h3 ?? { agg: "count" as const, resolution: "auto" as const };
-        const slot = useH3LayerStore.getState().slots[h3Slot(widget.id, entry.layer.id)];
-        const cb = slot && slot.viewName ? JSON.stringify(h3CbConfig(slot)) : null;
-        return {
-          ...entry,
-          layer: { ...entry.layer, cb_config: cb },
-          dvStatus,
-          dvReason,
-          filterSummary,
-          h3Label: h3ValueLabel(h3cfg),
-        };
-      }
-
-      // Phase 167: a boundaries layer's classes are runtime too (server breaks over its boundary view).
-      // Outlines-only layers get an empty label (legend shows just the layer name).
-      if (isBoundaryTableLayer(entry.layer)) {
-        const bcfg = (entry.layer.config as Partial<MapWidgetConfig>).boundary;
-        const slot = useBoundaryLayerStore.getState().slots[boundarySlot(widget.id, entry.layer.id)];
-        const cb = slot && slot.viewName && slot.hasValue ? JSON.stringify(boundaryCbConfig({ ...slot, integerValues: bcfg?.points?.agg === "count" })) : null;
-        return {
-          ...entry,
-          layer: { ...entry.layer, cb_config: cb },
-          dvStatus,
-          dvReason,
-          filterSummary,
-          boundaryLabel: boundaryValueLabel(bcfg),
-        };
-      }
-
-      return { ...entry, dvStatus, dvReason, filterSummary };
+      // Phase 166/167: h3 + boundaries classes are runtime (server breaks over their view on THIS map).
+      return withRuntimeLegend({ ...entry, dvStatus, dvReason, filterSummary }, widget.id);
     });
     // legendKey is the read-trigger; includedLayerIdsForLegend is the filter trigger;
     // dynamicViewsKey is the dv-state re-render trigger.

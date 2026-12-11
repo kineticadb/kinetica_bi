@@ -30,6 +30,7 @@ import { useDynamicViewStore } from "../../store/dynamicViewStore";
 import { useMapCurrentViewStore } from "../../store/mapCurrentViewStore";
 import { useDashboardContext } from "../DashboardContext";
 import { useLayerVisibilityToggle } from "../../hooks/useLayerVisibilityToggle";
+import { useRuntimeLegendKey, withRuntimeLegend } from "../../hooks/useRuntimeLegend";
 import type { WidgetDto } from "../../api/client";
 
 type Props = {
@@ -105,6 +106,8 @@ export default function LegendRenderer({
   // as the in-map panel for dv-bound layers that aren't currently rendering.
   // dynamicViewVersion ticks on every dv-store mutation — cheap & exhaustive.
   const dynamicViewVersion = useDynamicViewStore((s) => s.dynamicViewVersion);
+  // h3 / boundaries layers: their classes are the BOUND map's runtime views (re-render trigger).
+  const runtimeLegendKey = useRuntimeLegendKey(isMapWidget ? sourceMapWidgetId : undefined, effectiveLayers);
 
   const resolvedLegendLayers = useMemo<ResolvedLegendLayer[]>(() => {
     if (isOrphan) return [];
@@ -114,7 +117,7 @@ export default function LegendRenderer({
     const dvViews = useDynamicViewStore.getState().views;
     return base.map((entry) => {
       const dvId = entry.layer.dynamic_view_id;
-      if (dvId === null || dvId === undefined) return entry; // base-table layer — no status
+      if (dvId === null || dvId === undefined) return withRuntimeLegend(entry, sourceMapWidgetId!); // base-table layer — no status
       const dvEntry = dvViews[dvId];
       const dvStatus: DvLayerStatus = dvEntry ? dvEntry.status : "absent";
       return { ...entry, dvStatus, dvReason: dvEntry?.reason };
@@ -123,7 +126,7 @@ export default function LegendRenderer({
     // trigger; dynamicViewVersion is the dv-state re-render trigger; isOrphan gates render.
     // Phase 118: the live zoom is now a recomputation trigger, so zoom-activity updates live.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [effectiveLayers, includedLayerIds, isOrphan, dynamicViewVersion, currentZoom]);
+  }, [effectiveLayers, includedLayerIds, isOrphan, dynamicViewVersion, currentZoom, runtimeLegendKey]);
 
   if (isOrphan) {
     return (
