@@ -254,6 +254,60 @@ describe("export routes", () => {
     expect(r.body.error).toBe('options.format must be "raw" or "formatted".');
   });
 
+  it("EXPRT165-filetype-invalid: options.fileType other than csv/geojson -> 400", async () => {
+    const { cookie } = session("ft");
+    for (const fileType of ["xml", 5, null]) {
+      const r = await post(cookie, { widgetId, options: { fileType } });
+      expect(r.status).toBe(400);
+      expect(r.body.code).toBe("invalid_export_request");
+      expect(r.body.error).toBe('options.fileType must be "csv" or "geojson".');
+    }
+  });
+
+  it("EXPRT165-no-geometry: geojson on a table without geometry or lat/lon -> 400 no_geometry, no job", async () => {
+    addDashboardGrant(dashId, "user", "ng");
+    const { cookie } = session("ng");
+    const r = await post(cookie, { widgetId, options: { fileType: "geojson" } });
+    expect(r.status).toBe(400);
+    expect(r.body).toEqual({ error: "This table has no geometry or lat/lon columns.", code: "no_geometry" });
+    expect((db.prepare("SELECT COUNT(*) AS n FROM export_jobs").get() as { n: number }).n).toBe(0);
+  });
+
+  it("EXPRT165-geojson-start: geojson on a lat/lon table -> 202, stored, DTO fileType geojson, .geojson file", async () => {
+    installStub(5);
+    const geoTable = createTable({
+      name: "geo_table",
+      schema: "demo_schema",
+      columns: { id: "int", name: "string", amount: "double", lat: "double", lon: "double" },
+    }).id;
+    const geoWidget = createWidget(dashId, {
+      title: "g",
+      type: "records",
+      position: 1,
+      config: { ...recordsConfig(), tableId: geoTable, table: "demo_schema.geo_table" },
+    }).id;
+    addDashboardGrant(dashId, "user", "gj");
+    const { cookie } = session("gj");
+    const r = await post(cookie, { widgetId: geoWidget, options: { fileType: "geojson" } });
+    expect(r.status).toBe(202);
+    expect(r.body.data.fileType).toBe("geojson");
+    const id = r.body.data.id as string;
+    expect(JSON.parse(getExportJob(id)!.optionsJson!).fileType).toBe("geojson");
+    await __exportRunForTest(id);
+    expect(getExportJob(id)!.status).toBe("complete");
+    expect(fs.existsSync(path.join(dir, `${id}.geojson`))).toBe(true);
+  });
+
+  it("EXPRT165-csv-default: fileType csv -> 202, DTO fileType csv", async () => {
+    installStub(5);
+    addDashboardGrant(dashId, "user", "cd");
+    const { cookie } = session("cd");
+    const r = await post(cookie, { widgetId, options: { fileType: "csv" } });
+    expect(r.status).toBe(202);
+    expect(r.body.data.fileType).toBe("csv");
+    await __exportRunForTest(r.body.data.id);
+  });
+
   it("EXPRT131-name-stored: name sanitised and returned in DTO", async () => {
     installStub(5);
     addDashboardGrant(dashId, "user", "nm");

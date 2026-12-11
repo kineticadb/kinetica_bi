@@ -30,6 +30,7 @@ import {
   getShowScaleBar,
   getShowFullscreenButton,
   getShowLoadingIndicator,
+  getShowCursorCoordinates,
   getShowAddressSearch,
   getSyncViewportEnabled,
   getAutoZoomToFilteredData,
@@ -150,6 +151,7 @@ export default function MapConfigPanel({ config, onChange, tables, widgetId }: C
   const showLoadingIndicator = getShowLoadingIndicator({ showLoadingIndicator: widgetCfg.showLoadingIndicator });
   // Phase 162 (ADDR-V24-01): map address search — default FALSE via getter (opt-in)
   const showAddressSearch = getShowAddressSearch({ showAddressSearch: widgetCfg.showAddressSearch });
+  const showCursorCoordinates = getShowCursorCoordinates({ showCursorCoordinates: widgetCfg.showCursorCoordinates });
   // Phase 104 (MAPSYNC-V119-01): viewport sync toggle — default FALSE via getter (opt-in)
   const syncViewport = getSyncViewportEnabled({ syncViewport: widgetCfg.syncViewport });
   // Phase 160 (ZOOM-V24-04): auto-zoom to the filtered data — default FALSE via getter (opt-in)
@@ -547,6 +549,15 @@ export default function MapConfigPanel({ config, onChange, tables, widgetId }: C
             onChange={(e) => onChange({ ...config, showLoadingIndicator: e.target.checked })}
           />
           Show loading indicator
+        </label>
+        <label className="config-toggle">
+          <input
+            type="checkbox"
+            aria-label="Show cursor coordinates"
+            checked={showCursorCoordinates}
+            onChange={(e) => onChange({ ...config, showCursorCoordinates: e.target.checked })}
+          />
+          Show cursor coordinates
         </label>
         <label className="config-toggle">
           <input

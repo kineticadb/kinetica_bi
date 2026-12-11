@@ -43,6 +43,11 @@ export function buildExportRequest(i: ExportRequestInput): StartExportBody {
     filters,
     ...spatial,
     ...(i.sortField ? { sortField: i.sortField, sortDir: i.sortDir } : {}),
-    options: { compress: i.options.compress, format: i.options.format, name: i.options.name.trim() },
+    options: {
+      compress: i.options.compress,
+      format: i.options.format,
+      name: i.options.name.trim(),
+      ...(i.options.fileType === "geojson" ? { fileType: "geojson" as const } : {}),
+    },
   };
 }

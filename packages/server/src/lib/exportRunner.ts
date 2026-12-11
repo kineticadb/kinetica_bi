@@ -52,7 +52,11 @@ import {
 } from "./exportCaps";
 
 /** Phase 131: format "formatted" maps rows through the table's column display config (labels + buildFormatter) before csvLine; name is the user-supplied display name, sanitised by the route (Plan 131-04) and read back by exportJobAccess. */
-export type ExportOptions = { format?: "raw" | "formatted"; compress?: boolean; name?: string };
+export type ExportOptions = { format?: "raw" | "formatted"; compress?: boolean; name?: string; fileType?: "csv" | "geojson" };
+
+/** Phase 165: final (uncompressed) file / zip entry extension for an export. */
+export const exportDataExt = (options: Pick<ExportOptions, "fileType">): ".csv" | ".geojson" =>
+  options.fileType === "geojson" ? ".geojson" : ".csv";
 
 export type FormatPlan = { labels: string[]; fns: (((v: unknown) => unknown) | null)[] };
 /** null = raw fallback (no numeric tableId, e.g. dv-bound widget). Loaded once per run: a config edit mid-run is not applied (snapshot semantics). */
@@ -104,6 +108,69 @@ export async function writeCsv(
       yield chunk;
       opts.onBatch?.(rowsSoFar);
     }
+  }
+  const src = Readable.from(gen());
+  await pipeline(
+    src,
+    ...(opts.zip ? createZipEntryStages(opts.zip) : []),
+    ...(opts.maxBytes ? [byteCap(opts.maxBytes, () => rowsSoFar)] : []),
+    sink,
+    { signal: opts.signal },
+  );
+  return rowsSoFar;
+}
+
+/** Phase 165: how a batch row carries its geometry. Rows are the header columns followed by the
+ *  internal extras from geoSelectExtras: wkt -> [..., __kbi_geojson]; latlon -> [..., __kbi_lon, __kbi_lat].
+ *  geomIndex = the WKT column's index in the header (dropped from properties), -1 when not exported. */
+export type GeoRowLayout = { kind: "wkt"; geomIndex: number } | { kind: "latlon" };
+
+const parseGeometry = (v: unknown): unknown => {
+  if (typeof v !== "string" || v === "") return null;
+  try {
+    const g = JSON.parse(v) as unknown;
+    return typeof g === "object" && g !== null && !Array.isArray(g) && typeof (g as { type?: unknown }).type === "string" ? g : null;
+  } catch {
+    return null;
+  }
+};
+
+const pointGeometry = (lon: unknown, lat: unknown): unknown =>
+  typeof lon === "number" && typeof lat === "number" && Number.isFinite(lon) && Number.isFinite(lat) &&
+  lon >= -180 && lon <= 180 && lat >= -90 && lat <= 90
+    ? { type: "Point", coordinates: [lon, lat] }
+    : null;
+
+/**
+ * Phase 165: streams batches as a GeoJSON FeatureCollection into `sink`, same pipeline shape as writeCsv
+ * (zip stages, byte cap, signal, onBatch, returns rows written). Features are joined by ",\n".
+ */
+export async function writeGeoJson(
+  batches: AsyncIterable<readonly (readonly unknown[])[]>,
+  header: readonly string[],
+  sink: NodeJS.WritableStream,
+  opts: { geo: GeoRowLayout; signal?: AbortSignal; zip?: ZipEntryOptions; maxBytes?: number; onBatch?: (rowsSoFar: number) => void },
+): Promise<number> {
+  const n = header.length;
+  const geo = opts.geo;
+  const propIdx = header.map((_, j) => j).filter((j) => !(geo.kind === "wkt" && j === geo.geomIndex));
+  let rowsSoFar = 0;
+  const feature = (row: readonly unknown[]): string => {
+    const properties: Record<string, unknown> = {};
+    for (const j of propIdx) properties[header[j]] = row[j];
+    const geometry = geo.kind === "wkt" ? parseGeometry(row[n]) : pointGeometry(row[n], row[n + 1]);
+    return JSON.stringify({ type: "Feature", geometry, properties });
+  };
+  async function* gen(): AsyncGenerator<string> {
+    yield '{"type":"FeatureCollection","features":[';
+    for await (const batch of batches) {
+      let chunk = "";
+      for (const row of batch) chunk += (rowsSoFar === 0 && chunk === "" ? "" : ",\n") + feature(row);
+      rowsSoFar += batch.length;
+      yield chunk;
+      opts.onBatch?.(rowsSoFar);
+    }
+    yield "]}\n";
   }
   const src = Readable.from(gen());
   await pipeline(
@@ -222,7 +289,10 @@ const transpose = (r: unknown): unknown[][] => {
 export const exportFilePaths = (jobId: string): string[] => {
   const base = path.join(getExportDir(), jobId);
   // last two: legacy .csv.gz jobs
-  return [`${base}.csv`, `${base}.zip`, `${base}.csv.part`, `${base}.zip.part`, `${base}.csv.gz`, `${base}.csv.gz.part`];
+  return [
+    `${base}.csv`, `${base}.zip`, `${base}.csv.part`, `${base}.zip.part`, `${base}.csv.gz`, `${base}.csv.gz.part`,
+    `${base}.geojson`, `${base}.geojson.part`, // Phase 165
+  ];
 };
 
 export function startExport(args: {
@@ -241,6 +311,7 @@ export function startExport(args: {
     jobId,
     getTable,
     getDashboardDynamicView,
+    fileType: options.fileType === "geojson" ? "geojson" : "csv",
   });
   // Phase 130 D-09/D-10: per-user concurrency cap. MUST stay in this synchronous segment (no await between
   // the count and insertExportJob): better-sqlite3 + single-threaded JS make check-then-insert atomic.
@@ -300,7 +371,8 @@ async function run(
 ): Promise<void> {
   if (!markExportJobRunning(jobId)) return; // cancelled before start
   const dir = getExportDir();
-  const finalPath = path.join(dir, jobId + (options.compress ? ".zip" : ".csv"));
+  const dataExt = exportDataExt(options);
+  const finalPath = path.join(dir, jobId + (options.compress ? ".zip" : dataExt));
   const partPath = finalPath + ".part";
   // Phase 130: hoisted so the catch formats with the same values the run enforced.
   const rowCap = getExportMaxRows();
@@ -360,12 +432,19 @@ async function run(
 
     // Don't open a .part for a run that is already cancelled (pipeline() would still clean it up; this just skips the work).
     if (signal.aborted) throw abortError();
-    const written = await writeCsv(batches(), outHeader, fs.createWriteStream(partPath, { mode: 0o600 }), {
+    const writeOpts = {
       signal,
-      zip: options.compress ? { entryName: exportDownloadBase(options.name, jobId, getExportJob(jobId)?.createdAt ?? new Date().toISOString()) + ".csv" } : undefined,
+      zip: options.compress ? { entryName: exportDownloadBase(options.name, jobId, getExportJob(jobId)?.createdAt ?? new Date().toISOString()) + dataExt } : undefined,
       maxBytes: capMb === null ? undefined : exportMbToBytes(capMb),
-      onBatch: (n) => updateExportJobProgress(jobId, n),
-    });
+      onBatch: (n: number) => updateExportJobProgress(jobId, n),
+    };
+    const sink = fs.createWriteStream(partPath, { mode: 0o600 });
+    const written = plan.geo
+      ? await writeGeoJson(batches(), outHeader, sink, {
+          ...writeOpts,
+          geo: plan.geo.kind === "wkt" ? { kind: "wkt", geomIndex: header.indexOf(plan.geo.col) } : { kind: "latlon" },
+        })
+      : await writeCsv(batches(), outHeader, sink, writeOpts);
     if (written !== total) throw new RowMismatchError(written, total);
     if (signal.aborted) throw abortError();
     fs.renameSync(partPath, finalPath);

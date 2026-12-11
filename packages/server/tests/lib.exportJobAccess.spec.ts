@@ -82,7 +82,7 @@ describe("exportJobAccess", () => {
     const j = mkComplete();
     const dto = toExportJobDto(j);
     expect(Object.keys(dto).sort()).toEqual([
-      "compress", "createdAt", "dashboardId", "dashboardName", "errorCode", "errorMessage", "expiresAt", "fileBytes", "finishedAt",
+      "compress", "createdAt", "dashboardId", "dashboardName", "errorCode", "errorMessage", "expiresAt", "fileBytes", "fileType", "finishedAt",
       "id", "name", "rowsWritten", "startedAt", "status", "totalRows", "widgetId", "widgetTitle",
     ]);
     const json = JSON.stringify(dto);
@@ -116,6 +116,23 @@ describe("exportJobAccess", () => {
     expect(resolveServableExportFile(mkComplete({ file: (id) => path.join(dir, `${id}.zip`) }))).not.toBeNull();
     expect(resolveServableExportFile(mkComplete({ file: (id) => path.join(dir, `${id}.zip.part`) }))).toBeNull();
     expect(resolveServableExportFile(mkComplete({ file: () => path.join(dir, `${randomUUID()}.zip`) }))).toBeNull();
+  });
+
+  it("EXPACC165-geojson-name: .geojson suffix and display name", () => {
+    const base = { id: "3a6ab67f-0000-4000-8000-000000000000", createdAt: "2026-10-07 12:34:56" };
+    expect(exportDownloadName({ ...base, filePath: "/x/y.geojson" })).toBe("export-2026-10-07-3a6ab67f.geojson");
+    expect(exportDownloadName({ ...base, filePath: "/x/y.geojson", optionsJson: '{"name":"Trips"}' })).toBe("Trips.geojson");
+  });
+
+  it("EXPACC165-servable-geojson: accepts <id>.geojson, rejects .geojson.part and another job's .geojson", () => {
+    expect(resolveServableExportFile(mkComplete({ file: (id) => path.join(dir, `${id}.geojson`) }))).not.toBeNull();
+    expect(resolveServableExportFile(mkComplete({ file: (id) => path.join(dir, `${id}.geojson.part`) }))).toBeNull();
+    expect(resolveServableExportFile(mkComplete({ file: () => path.join(dir, `${randomUUID()}.geojson`) }))).toBeNull();
+  });
+
+  it("EXPACC165-dto-filetype: geojson when stored, csv otherwise", () => {
+    expect(toExportJobDto(mk("a", '{"fileType":"geojson"}')).fileType).toBe("geojson");
+    for (const o of [null, "{}", "{", '{"fileType":"csv"}', '{"fileType":"xml"}']) expect(toExportJobDto(mk("a", o)).fileType).toBe("csv");
   });
 
   it("EXPACC131-dto-name: stored name or null", () => {
