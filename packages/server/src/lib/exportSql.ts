@@ -19,6 +19,7 @@ import { buildServerWhereClause, type ActiveFilter } from "./whereClause";
 import { composeWhereClause, type SpatialFilter, type SpatialTarget } from "./spatialWhereClause";
 import { buildDynamicViewName } from "./dynamicViewName";
 import { assertColumnsExist, tableLabel } from "./columnGuard";
+import { BoundaryInputError, resolveBoundaryRef } from "./boundarySql";
 import type { Widget } from "../types";
 import { geoJsonSource, type GeoJsonSource } from "@kinetica-bi/shared";
 
@@ -170,7 +171,15 @@ export function buildExportPlan(input: BuildExportPlanInput): ExportPlan {
       ];
       assertColumnsExist(row.columns, clientCols, tableLabel(row));
     }
-    filterWhere = composeWhereClause(filters, spatialFilters, spatialTarget);
+    // Phase 167: boundary shapes filter by reference; the polygon table comes from the registered row.
+    try {
+      filterWhere = composeWhereClause(filters, spatialFilters, spatialTarget, {
+        resolveBoundary: (raw) => resolveBoundaryRef(raw, getTable),
+      });
+    } catch (e) {
+      if (e instanceof BoundaryInputError) throw new ExportSpecError("invalid_filter", e.message);
+      throw e;
+    }
     if (row) unsortable = Object.keys(row.columns).filter((c) => UNSORTABLE_TYPE_RE.test(String(row.columns[c] ?? "")));
     // Phase 165: geometry source comes ONLY from the registered table's columns (geoJsonSource
     // never returns a name that is not a key of row.columns); the target merely picks among them.

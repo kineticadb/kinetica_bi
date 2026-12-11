@@ -2257,3 +2257,113 @@ describe("Phase 166 H3ORC: hexagon picks", () => {
     });
   });
 });
+
+// ---------------------------------------------------------------------------
+// Phase 167: a boundaries layer's POINTS source = the points table's combination for that layer
+// (its filter scope, minus its OWN polygon picks), bound under vizKey bp:<layerId>.
+// ---------------------------------------------------------------------------
+describe("Phase 167 BNDORC: boundaries layer points source", () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    useFilterCombinationStore.getState().reset();
+    useFilterStore.setState({ filters: {}, dvFilters: {}, filterVersion: 0 });
+    useSpatialFilterStore.getState().reset();
+    useAuthStore.setState({ maxCombinationViewsPerTable: 10 } as Parameters<typeof useAuthStore.setState>[0]);
+    (materializeFilter as Mock).mockReset();
+    (materializeFilter as Mock).mockResolvedValue({ viewName: "_kbi_combo_bnd_v", expiresAt: 9_999_999_999 });
+    (dropCombinationView as Mock).mockReset();
+    (dropCombinationView as Mock).mockResolvedValue({});
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  const REF = { tableId: TABLE_B, wktColumn: "WKT", keyColumn: "NAME", key: "New York" };
+  const PICK: Shape = {
+    id: "bnd-1",
+    type: "boundary",
+    wkt: "POLYGON((0 0,1 0,1 1,0 1,0 0))",
+    label: "New York",
+    measurement: "12 rows",
+    addedAt: 7000,
+    boundary: REF,
+    boundaryLayerId: 30,
+  };
+  const LASSO: Shape = {
+    id: "lasso-1",
+    type: "lasso",
+    wkt: "POLYGON((5 5,6 5,6 6,5 6,5 5))",
+    label: "Lasso 2",
+    measurement: "1 km²",
+    addedAt: 8000,
+  };
+  const boundaryLayer = (points = true) => ({
+    ...makeLayer({ id: 30, tableId: TABLE_B }),
+    config: {
+      renderMode: "boundary",
+      spatialMode: "wkt",
+      wktColumn: "WKT",
+      boundary: {
+        keyColumn: "NAME",
+        ...(points ? { points: { tableId: TABLE_A, lonColumn: "lon", latColumn: "lat", agg: "count" } } : {}),
+      },
+    },
+  });
+
+  it("BNDORC-1: a pick filters other widgets by reference (empty wkt); the layer's own points source ignores it", async () => {
+    const mapWidget = makeMapWidgetWithTarget(10, TABLE_A);
+    const chartWidget = makeWidget({ id: 11, type: "bar", tableId: TABLE_A });
+    setShapes([PICK]);
+
+    renderHook(() => useCombinationOrchestrator(DASH_ID, [mapWidget, chartWidget], [boundaryLayer()]));
+    bumpFilterVersion();
+    advanceDebounce();
+
+    await waitFor(() => {
+      expect(materializeFilter).toHaveBeenCalledTimes(1);
+    });
+    const call = (materializeFilter as Mock).mock.calls[0][0];
+    expect(call.tableId).toBe(TABLE_A);
+    expect(call.spatialFilters).toEqual([{ id: "bnd-1", wkt: "", boundary: REF }]);
+    await waitFor(() => {
+      const state = useFilterCombinationStore.getState();
+      expect(state.vizToHash["w:11"]).toBe(stableComboHash("table", TABLE_A, [], [PICK]));
+      expect(state.vizToHash["bp:30"]).toBeUndefined();
+    });
+  });
+
+  it("BNDORC-2: the points source keeps the dashboard's column filters and other shapes", async () => {
+    const mapWidget = makeMapWidgetWithTarget(10, TABLE_A);
+    const chartWidget = makeWidget({ id: 11, type: "bar", tableId: TABLE_A });
+    act(() => {
+      useFilterStore.setState({ filters: { [TABLE_A]: [FILTER_A] } });
+    });
+    setShapes([PICK, LASSO]);
+
+    renderHook(() => useCombinationOrchestrator(DASH_ID, [mapWidget, chartWidget], [boundaryLayer()]));
+    bumpFilterVersion();
+    advanceDebounce();
+
+    await waitFor(() => {
+      const state = useFilterCombinationStore.getState();
+      expect(state.vizToHash["bp:30"]).toBe(stableComboHash("table", TABLE_A, [FILTER_A], [LASSO]));
+      expect(state.vizToHash["w:11"]).toBe(stableComboHash("table", TABLE_A, [FILTER_A], [PICK, LASSO]));
+    });
+    const bpHash = useFilterCombinationStore.getState().vizToHash["bp:30"]!;
+    expect(useFilterCombinationStore.getState().registry[bpHash]).toBeDefined();
+  });
+
+  it("BNDORC-3: an outlines-only boundaries layer binds no points source", async () => {
+    const mapWidget = makeMapWidgetWithTarget(10, TABLE_A);
+    act(() => {
+      useFilterStore.setState({ filters: { [TABLE_A]: [FILTER_A] } });
+    });
+
+    renderHook(() => useCombinationOrchestrator(DASH_ID, [mapWidget], [boundaryLayer(false)]));
+    bumpFilterVersion();
+    advanceDebounce();
+    await act(async () => { await Promise.resolve(); });
+    expect(Object.keys(useFilterCombinationStore.getState().vizToHash).some((k) => k.startsWith("bp:"))).toBe(false);
+  });
+});

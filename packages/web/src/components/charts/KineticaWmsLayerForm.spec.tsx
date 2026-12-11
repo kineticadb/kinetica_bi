@@ -1937,3 +1937,89 @@ describe("Phase 166 H3F: Hexagons (H3) render mode", () => {
     expect(isValid).toHaveBeenLastCalledWith(false);
   });
 });
+
+describe("Phase 167 BNDF: Boundaries (choropleth) render mode", () => {
+  const polyCols = [
+    { name: "WKT", type: "geometry" },
+    { name: "GEOID", type: "char2" },
+    { name: "NAME", type: "char32" },
+  ];
+  const tables = [
+    { id: 9, name: "us_states", schema: "ki_home", columns: { WKT: "geometry", GEOID: "char2", NAME: "char32" }, created_at: "", updated_at: "" },
+    { id: 2, name: "nyctaxi", schema: "demo", columns: { pickup_latitude: "double", pickup_longitude: "double", fare: "double", vendor: "string" }, created_at: "", updated_at: "" },
+  ];
+  const layer = {
+    id: 4, dashboard_id: 1, table_id: 9, layer_type: "KineticaWms", position: 0, config: {},
+    info_enabled: 1, info_columns: null, info_template: null, dynamic_view_id: null,
+    cb_config: null, track_config: null, created_at: "", updated_at: "",
+  } as never;
+
+  it("BNDF-1: offered for wkt layers only", () => {
+    const { unmount } = render(<KineticaWmsLayerForm config={{ spatialMode: "wkt", wktColumn: "WKT", renderMode: "raster" }} onChange={vi.fn()} columns={polyCols} />);
+    expect(screen.getByLabelText("Boundaries (choropleth)")).toBeInTheDocument();
+    unmount();
+    render(<KineticaWmsLayerForm config={{ spatialMode: "latlon", renderMode: "raster" }} onChange={vi.fn()} columns={polyCols} />);
+    expect(screen.queryByLabelText("Boundaries (choropleth)")).not.toBeInTheDocument();
+  });
+
+  it("BNDF-2: choosing it seeds an auto-picked key column, outlines only", () => {
+    const onChange = vi.fn();
+    render(<KineticaWmsLayerForm config={{ spatialMode: "wkt", wktColumn: "WKT", renderMode: "raster" }} onChange={onChange} columns={polyCols} />);
+    fireEvent.click(screen.getByLabelText("Boundaries (choropleth)"));
+    expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ renderMode: "boundary", boundary: { keyColumn: "GEOID" } }));
+  });
+
+  it("BNDF-3: points table list = dashboard tables with a lat/lon pair; choosing one prefills lat/lon + Count", () => {
+    const onChange = vi.fn();
+    render(
+      <KineticaWmsLayerForm
+        config={{ spatialMode: "wkt", wktColumn: "WKT", renderMode: "boundary", boundary: { keyColumn: "GEOID" } }}
+        onChange={onChange}
+        columns={polyCols}
+        layer={layer}
+        associatedTables={tables as never}
+      />,
+    );
+    expect(screen.getByText("BOUNDARY PARAMS")).toBeInTheDocument();
+    const src = screen.getByLabelText("Colour by points from") as HTMLSelectElement;
+    expect(Array.from(src.options).map((o) => o.textContent)).toEqual(["None — outlines only", "demo.nyctaxi"]);
+    fireEvent.change(src, { target: { value: "2" } });
+    expect(onChange).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        boundary: {
+          keyColumn: "GEOID",
+          points: { tableId: 2, latColumn: "pickup_latitude", lonColumn: "pickup_longitude", agg: "count" },
+        },
+      }),
+    );
+  });
+
+  it("BNDF-4: Sum needs a numeric column of the points table (form invalid until chosen)", () => {
+    const isValid = vi.fn();
+    const onChange = vi.fn();
+    render(
+      <KineticaWmsLayerForm
+        config={{
+          spatialMode: "wkt",
+          wktColumn: "WKT",
+          renderMode: "boundary",
+          boundary: { keyColumn: "GEOID", points: { tableId: 2, latColumn: "pickup_latitude", lonColumn: "pickup_longitude", agg: "sum" } },
+        }}
+        onChange={onChange}
+        columns={polyCols}
+        layer={layer}
+        associatedTables={tables as never}
+        isValid={isValid}
+      />,
+    );
+    expect(isValid).toHaveBeenLastCalledWith(false);
+    const col = screen.getByLabelText("Boundary value column") as HTMLSelectElement;
+    expect(Array.from(col.options).map((o) => o.value)).toEqual(["", "pickup_latitude", "pickup_longitude", "fare"]);
+    fireEvent.change(col, { target: { value: "fare" } });
+    expect(onChange).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        boundary: expect.objectContaining({ points: expect.objectContaining({ agg: "sum", valueColumn: "fare" }) }),
+      }),
+    );
+  });
+});

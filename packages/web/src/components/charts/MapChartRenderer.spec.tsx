@@ -84,6 +84,11 @@ const _dynamicViewState: {
 const _materializeH3Mock: any = vi.fn(() => new Promise(() => {}));
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const _lookupH3CellMock: any = vi.fn(() => Promise.resolve({ cell: null }));
+// Phase 167: boundaries layer endpoints (reset in the boundary describe block).
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const _materializeBoundaryMock: any = vi.fn(() => new Promise(() => {}));
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const _lookupBoundaryMock: any = vi.fn(() => Promise.resolve({ key: null }));
 const _infoQueryMock: any = vi.fn(() =>
   Promise.resolve({ rows: [] as Record<string, unknown>[], columns: [] as string[], hasMore: false, page: 0 })
 );
@@ -500,6 +505,11 @@ vi.mock("../../api/client", () => ({
   materializeH3: (req: any, signal?: any) => _materializeH3Mock(req, signal),
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   lookupH3Cell: (req: any, signal?: any) => _lookupH3CellMock(req, signal),
+  // Phase 167: boundaries layer endpoints
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  materializeBoundary: (req: any, signal?: any) => _materializeBoundaryMock(req, signal),
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  lookupBoundaryFeature: (req: any, signal?: any) => _lookupBoundaryMock(req, signal),
 }));
 
 // Phase 21: useInfoSelectionStore mock — imperative getState() pattern (PITFALL S-02)
@@ -8994,5 +9004,146 @@ describe("Phase 166 MCR-H3: hexagon layer", () => {
     await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
     expect(_lookupH3CellMock).toHaveBeenCalledTimes(1);
     expect(useSpatialFilterStore.getState().shapes).toHaveLength(0);
+  });
+});
+
+
+// ---------------------------------------------------------------------------
+// Phase 167: boundaries layer — WMS read-path + click-to-filter
+// ---------------------------------------------------------------------------
+describe("Phase 167 MCR-BND: boundaries layer", () => {
+  const VVIEW = "_kbi_bnd_uadmin_t11_sabcdabcd_v_0badf00d";
+  const OVIEW = "_kbi_bnd_uadmin_t11_sabcdabcd_o_0badf00d";
+  const bndLayer = (points = true) =>
+    makeLayer({
+      id: 3,
+      position: 0,
+      table_id: 11,
+      config: {
+        spatialMode: "wkt",
+        wktColumn: "WKT",
+        renderMode: "boundary",
+        boundary: {
+          keyColumn: "NAME",
+          labelColumn: "NAME",
+          ...(points ? { points: { tableId: 10, lonColumn: "lon", latColumn: "lat", agg: "count" } } : {}),
+        },
+        visible: true,
+      },
+    });
+  const ready = (viewName = VVIEW, breaks = [5, 20]) => ({
+    viewName,
+    featureCount: 52,
+    min: breaks.length ? 0 : null,
+    max: breaks.length ? 100 : null,
+    breaks,
+    expiresAt: Date.now() + 300_000,
+  });
+
+  beforeEach(() => {
+    _filterState.filters = {};
+    _filterState.filterVersion = 0;
+    _layersState.layers = [];
+    _filterViewState.views = {};
+    _comboVizToHash = {};
+    _comboRegistry = {};
+    lastMapInstance = null;
+    tileLoadListeners = {};
+    allImageLayerInstances.length = 0;
+    allImageWmsInstances.length = 0;
+    vi.clearAllMocks();
+    vi.stubGlobal("ResizeObserver", MockResizeObserver);
+    _materializeBoundaryMock.mockReset();
+    _lookupBoundaryMock.mockReset();
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  const mount = async () => {
+    let container!: HTMLElement;
+    await act(async () => {
+      ({ container } = render(<MapChartRenderer widget={makeWidget()} tables={defaultTables} />));
+    });
+    await act(async () => { await new Promise((r) => setTimeout(r, 400)); });
+    return container;
+  };
+
+  it("MCR-BND-1: builds the choropleth from the points source bound under bp:<layerId> and draws it cb_raster", async () => {
+    _materializeBoundaryMock.mockResolvedValue(ready());
+    _comboVizToHash["bp:3"] = "h_p";
+    _comboRegistry.h_p = { viewName: "_kbi_filt_uadmin_d1_t10_sabcdabcd_c0badf00d", materializeVersion: 2, materializing: false, expiresAt: Date.now() + 300_000, refCount: 1 } as any;
+    _layersState.layers = [bndLayer()];
+    await mount();
+    expect(_materializeBoundaryMock).toHaveBeenCalledTimes(1);
+    expect(_materializeBoundaryMock.mock.calls[0][0]).toEqual({
+      tableId: 11,
+      wktColumn: "WKT",
+      keyColumn: "NAME",
+      labelColumn: "NAME",
+      points: { tableId: 10, lonColumn: "lon", latColumn: "lat", agg: "count", sourceViewName: "_kbi_filt_uadmin_d1_t10_sabcdabcd_c0badf00d" },
+    });
+    const ImageWmsCtor = (await import("ol/source/ImageWMS")).default as any;
+    const params = ImageWmsCtor.mock.calls[0][0].params;
+    expect(params.LAYERS).toBe(VVIEW);
+    expect(params.STYLES).toBe("cb_raster");
+    expect(params.GEO_ATTR).toBe("b_wkt");
+    expect(params.CB_ATTR).toBe("b_value");
+    expect(params.CB_VALS).toBe("0:5,5:20,20:101");
+  });
+
+  it("MCR-BND-2: outlines only → plain raster polygons from b_wkt", async () => {
+    _materializeBoundaryMock.mockResolvedValue(ready(OVIEW, []));
+    _layersState.layers = [bndLayer(false)];
+    await mount();
+    expect(_materializeBoundaryMock.mock.calls[0][0]).toEqual({ tableId: 11, wktColumn: "WKT", keyColumn: "NAME", labelColumn: "NAME" });
+    const ImageWmsCtor = (await import("ol/source/ImageWMS")).default as any;
+    const params = ImageWmsCtor.mock.calls[0][0].params;
+    expect(params.LAYERS).toBe(OVIEW);
+    expect(params.STYLES).toBe("raster");
+    expect(params.GEO_ATTR).toBe("b_wkt");
+    expect(params.CB_ATTR).toBeUndefined();
+  });
+
+  it("MCR-BND-3: nothing is drawn before the first view is ready", async () => {
+    _materializeBoundaryMock.mockImplementation(() => new Promise(() => {}));
+    _layersState.layers = [bndLayer()];
+    await mount();
+    const ImageWmsCtor = (await import("ol/source/ImageWMS")).default as any;
+    expect(ImageWmsCtor.mock.calls.length).toBe(0);
+  });
+
+  it("MCR-BND-4: Pan-mode click picks the polygon as a boundary shape; clicking it again removes it", async () => {
+    _materializeBoundaryMock.mockResolvedValue(ready());
+    _lookupBoundaryMock.mockResolvedValue({ key: "New York", label: "New York", wkt: "POLYGON((0 0,1 0,1 1,0 0))", value: 490217 });
+    _layersState.layers = [bndLayer()];
+    const container = await mount();
+    await act(async () => {
+      container.querySelector(".widget-map-canvas")!.dispatchEvent(new CustomEvent("setdrawmode", { detail: "pan", bubbles: false }));
+    });
+    const click = async () => {
+      for (const h of [...(lastMapInstance?._singleclickHandlers ?? [])]) {
+        await act(async () => { await h({ coordinate: [111320, 222640], pixel: [10, 10] }); });
+      }
+      await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+    };
+    await click();
+    expect(_lookupBoundaryMock).toHaveBeenCalledTimes(1);
+    expect(_lookupBoundaryMock.mock.calls[0][0]).toEqual({ viewName: VVIEW, lon: 1, lat: 2 });
+    expect(_infoQueryMock).not.toHaveBeenCalled();
+    let shapes = useSpatialFilterStore.getState().shapes;
+    expect(shapes).toHaveLength(1);
+    expect(shapes[0]).toMatchObject({
+      type: "boundary",
+      label: "New York",
+      wkt: "POLYGON((0 0,1 0,1 1,0 0))",
+      measurement: `${(490217).toLocaleString()} rows`,
+      boundary: { tableId: 11, wktColumn: "WKT", keyColumn: "NAME", key: "New York" },
+      boundaryLayerId: 3,
+    });
+    await click();
+    shapes = useSpatialFilterStore.getState().shapes;
+    expect(shapes).toHaveLength(0);
   });
 });

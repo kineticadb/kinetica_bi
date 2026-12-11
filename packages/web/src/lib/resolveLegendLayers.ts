@@ -68,6 +68,11 @@ export type ResolvedLegendLayer = {
    * (null while the first view builds).
    */
   h3Label?: string;
+  /**
+   * Phase 167: set only for a boundaries layer — the value label ("Count", "Sum of fare"), "" when the
+   * layer draws outlines only. The caller swaps `layer.cb_config` for the runtime classes of its view.
+   */
+  boundaryLabel?: string;
 };
 
 /**

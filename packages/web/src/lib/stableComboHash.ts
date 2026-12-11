@@ -16,11 +16,20 @@ export const NOFILTER_SENTINEL = "NOFILTER";
 // 3-arg callers (Phase 88+) produce byte-identical output when shapes is absent/empty.
 // `comboShortHash`/djb2 is UNCHANGED — it operates on the final string so spatial
 // content flows through automatically.
+/**
+ * Phase 167: a boundary shape is identified by its polygon REFERENCE (the server filters by it), not by
+ * its outline wkt (tens of KB for a state). Every other shape keeps its wkt — byte-identical to before.
+ */
+function shapeSegment(s: Pick<Shape, "wkt" | "boundary">): string {
+  const b = s.boundary;
+  return b ? `b:${b.tableId}:${b.wktColumn}:${b.keyColumn}:${b.key}` : s.wkt;
+}
+
 export function stableComboHash(
   sourceType: "table" | "dv",
   sourceId: number,
   filters: ActiveFilter[],
-  shapes?: Pick<Shape, "wkt">[],
+  shapes?: Pick<Shape, "wkt" | "boundary">[],
 ): string {
   // Column segments (sorted by column then operator — existing Phase-88 behavior)
   const sorted = [...filters].sort((a, b) => {
@@ -37,9 +46,8 @@ export function stableComboHash(
   const spatialSegments =
     shapes && shapes.length > 0
       ? shapes
-          .slice()
-          .sort((a, b) => a.wkt.localeCompare(b.wkt))
-          .map((s) => s.wkt)
+          .map(shapeSegment)
+          .sort((a, b) => a.localeCompare(b))
       : [];
 
   // NOFILTER sentinel: fires only when BOTH column and spatial segments are empty

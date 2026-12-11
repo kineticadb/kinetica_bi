@@ -24,7 +24,7 @@ import type { WidgetDto } from "../api/client";
 export function dvSourceComboHash(
   sourceTableId: number,
   filters: ActiveFilter[] | undefined,
-  shapes: Pick<Shape, "wkt">[] = [],
+  shapes: Pick<Shape, "wkt" | "boundary">[] = [],
 ): string | undefined {
   const hash = stableComboHash("table", sourceTableId, filters ?? [], shapes);
   return hash.endsWith(`:${NOFILTER_SENTINEL}`) ? undefined : hash;

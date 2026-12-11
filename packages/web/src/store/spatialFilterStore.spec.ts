@@ -344,3 +344,28 @@ describe("Phase 166 H3SF: hexagon shapes", () => {
     expect("h3" in useSpatialFilterStore.getState().shapes[0]).toBe(false);
   });
 });
+
+describe("Phase 167 BNDSF: boundary shapes", () => {
+  it("BNDSF-1: a boundary shape keeps its own label, the polygon ref and its layer id", () => {
+    useSpatialFilterStore.getState().addShape({
+      type: "boundary",
+      wkt: "POLYGON((0 0, 1 0, 1 1, 0 0))",
+      measurement: "490,217 rows",
+      label: "New York",
+      boundary: { tableId: 9, wktColumn: "WKT", keyColumn: "NAME", key: "New York" },
+      boundaryLayerId: 4,
+    });
+    const s = useSpatialFilterStore.getState().shapes[0];
+    expect(s.type).toBe("boundary");
+    expect(s.label).toBe("New York");
+    expect(s.boundary).toEqual({ tableId: 9, wktColumn: "WKT", keyColumn: "NAME", key: "New York" });
+    expect(s.boundaryLayerId).toBe(4);
+  });
+
+  it("BNDSF-2: other shapes keep the pre-167 key set", () => {
+    useSpatialFilterStore.getState().addShape({ type: "lasso", wkt: "POLYGON((0 0, 1 0, 1 1, 0 0))", measurement: "1 km²" });
+    const s = useSpatialFilterStore.getState().shapes[0];
+    expect("boundary" in s).toBe(false);
+    expect("boundaryLayerId" in s).toBe(false);
+  });
+});

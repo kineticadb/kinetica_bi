@@ -36,8 +36,9 @@ import { useWmsCapabilitiesStore } from "../../store/wmsCapabilities";
 import { useToastStore } from "../../store/toast";
 import { useDynamicViewStore } from "../../store/dynamicViewStore";
 import { useAuthStore } from "../../store/auth";
-import { POINT_SHAPES, type PointShape, type H3Agg, type H3LayerConfig } from "../../lib/wmsUrlBuilder";
+import { POINT_SHAPES, type PointShape, type H3Agg, type H3LayerConfig, type BoundaryLayerConfig } from "../../lib/wmsUrlBuilder";
 import { H3_AGG_LABEL, H3_FIXED_RESOLUTIONS, h3EdgeLabel } from "../../lib/h3Layer";
+import { boundaryHasPoints, guessLatLonColumns, pickBoundaryKeyColumn } from "../../lib/boundaryLayer";
 import type { DashboardLayerDto, DynamicViewRow, TableDto, WidgetDto } from "../../api/client";
 import type { FilterSelectionConfig } from "../../types/filterSelection";
 import { FilterSelectionPanel } from "./FilterSelectionPanel";
@@ -114,7 +115,7 @@ type KineticaWmsLayerFormProps = {
 
 // ─── RenderMode type ──────────────────────────────────────────────────────────
 
-type RenderMode = "raster" | "heatmap" | "classbreak" | "contour" | "h3";
+type RenderMode = "raster" | "heatmap" | "classbreak" | "contour" | "h3" | "boundary";
 
 // ─── Locked UI-SPEC.md label strings (gsd-ui-checker validates these verbatim) ──
 
@@ -131,10 +132,11 @@ const RENDER_MODE_LABELS: Record<RenderMode, string> = {
   classbreak: "Classbreak (categorical)",
   contour: "Contour (lines)",
   h3: "Hexagons (H3)",
+  boundary: "Boundaries (choropleth)",
 };
 
 const ALL_SPATIAL_MODES: SpatialMode[] = ["latlon", "wkt", "wkb", "track"];
-const ALL_RENDER_MODES: RenderMode[] = ["raster", "heatmap", "classbreak", "contour", "h3"];
+const ALL_RENDER_MODES: RenderMode[] = ["raster", "heatmap", "classbreak", "contour", "h3", "boundary"];
 
 // Full Kinetica colormap catalog, grouped per the Kinetica WMS docs. The original
 // the spike notes catalog covered only 8 entries (viridis/plasma/inferno/magma/
@@ -356,6 +358,57 @@ export default function KineticaWmsLayerForm({
   };
   const h3DvBound = layer?.dynamic_view_id != null;
 
+  // Phase 167: boundaries need wkt polygons — coerce back to raster when the spatial mode moves away.
+  useEffect(() => {
+    if (renderMode === "boundary" && spatialMode !== undefined && spatialMode !== "wkt") {
+      onChange({ ...config, renderMode: "raster" });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [spatialMode, renderMode]);
+
+  // Phase 167: boundary settings. A key column is required; a points table needs both coordinates and,
+  // for Sum / Average / Min / Max, a numeric value column.
+  const boundaryConfig: BoundaryLayerConfig | undefined = config.boundary as BoundaryLayerConfig | undefined;
+  const boundaryValid =
+    !!boundaryConfig?.keyColumn && (!boundaryConfig.points || boundaryHasPoints(boundaryConfig));
+  useEffect(() => {
+    if (renderMode !== "boundary") return;
+    isValid?.(boundaryValid);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [renderMode, boundaryValid]);
+  const setBoundary = (next: BoundaryLayerConfig) => {
+    const clean: BoundaryLayerConfig = { keyColumn: next.keyColumn };
+    if (next.labelColumn) clean.labelColumn = next.labelColumn;
+    if (next.points) {
+      const p = next.points;
+      clean.points = { tableId: p.tableId, latColumn: p.latColumn, lonColumn: p.lonColumn, agg: p.agg };
+      if (p.agg !== "count" && p.valueColumn) clean.points.valueColumn = p.valueColumn;
+    }
+    onChange({ ...config, boundary: clean });
+  };
+  /** Dashboard tables that can colour the polygons: a lat/lon column pair by the shared name rule. */
+  const boundaryPointTables = associatedTables.filter((t) => {
+    const g = guessLatLonColumns(Object.entries(t.columns ?? {}).map(([name, type]) => ({ name, type })));
+    return !!g.lat && !!g.lon;
+  });
+  const boundaryPointsTable = boundaryConfig?.points
+    ? associatedTables.find((t) => t.id === boundaryConfig.points!.tableId)
+    : undefined;
+  const boundaryPointsCols = boundaryPointsTable
+    ? Object.entries(boundaryPointsTable.columns ?? {}).map(([name, type]) => ({ name, type }))
+    : [];
+  const onPickBoundaryPointsTable = (value: string) => {
+    const base: BoundaryLayerConfig = { keyColumn: boundaryConfig?.keyColumn ?? "", labelColumn: boundaryConfig?.labelColumn };
+    if (value === "") {
+      setBoundary(base);
+      return;
+    }
+    const t = associatedTables.find((x) => String(x.id) === value);
+    if (!t) return;
+    const g = guessLatLonColumns(Object.entries(t.columns ?? {}).map(([name, type]) => ({ name, type })));
+    setBoundary({ ...base, points: { tableId: t.id, latColumn: g.lat ?? "", lonColumn: g.lon ?? "", agg: "count" } });
+  };
+
   // Phase 53 (RENDER-V19-01): Effective render mode for UI — shows raster immediately
   // before the coercion effect's onChange round-trips back from the parent.
   const effectiveRenderMode: RenderMode =
@@ -394,6 +447,12 @@ export default function KineticaWmsLayerForm({
     // Phase 166: first switch to hexagons seeds Count + Auto size.
     if (mode === "h3" && !config.h3) {
       onChange({ ...config, renderMode: mode, h3: { agg: "count", resolution: "auto" } });
+      return;
+    }
+    // Phase 167: first switch to boundaries seeds an auto-picked key column (outlines only).
+    if (mode === "boundary" && !config.boundary) {
+      const keyColumn = pickBoundaryKeyColumn(columns) ?? "";
+      onChange({ ...config, renderMode: mode, boundary: { keyColumn } });
       return;
     }
     onChange({ ...config, renderMode: mode });
@@ -815,6 +874,8 @@ export default function KineticaWmsLayerForm({
             if (m === "classbreak") return true;
             // Phase 166: hexagons aggregate lat/lon points; drawn as cb_raster (not capability-gated).
             if (m === "h3") return spatialMode === "latlon";
+            // Phase 167: boundaries colour wkt polygons; drawn as cb_raster / raster (not capability-gated).
+            if (m === "boundary") return spatialMode === "wkt";
             return allowedRenderModes.includes(m);
           }).map((m) => (
             <label key={m}>
@@ -824,7 +885,7 @@ export default function KineticaWmsLayerForm({
                 value={m}
                 checked={effectiveRenderMode === m}
                 aria-label={RENDER_MODE_LABELS[m]}
-                disabled={m === "h3" && h3DvBound && effectiveRenderMode !== "h3"}
+                disabled={(m === "h3" || m === "boundary") && h3DvBound && effectiveRenderMode !== m}
                 onChange={() => onSelectRenderMode(m)}
               />
               {RENDER_MODE_LABELS[m]}
@@ -832,6 +893,9 @@ export default function KineticaWmsLayerForm({
           ))}
           {spatialMode === "latlon" && h3DvBound && (
             <div className="config-hint">Hexagons need a table source (not a dynamic view).</div>
+          )}
+          {spatialMode === "wkt" && h3DvBound && (
+            <div className="config-hint">Boundaries need a table source (not a dynamic view).</div>
           )}
         </div>
 
@@ -1544,6 +1608,137 @@ export default function KineticaWmsLayerForm({
             </label>
             <div className="config-hint">
               Colours come from automatic class breaks. In Pan mode, click a hexagon to filter the dashboard to it.
+            </div>
+          </div>
+        )}
+
+        {/* ─── BOUNDARY PARAMS (Phase 167) ────────────────────────────────────
+            Class breaks are automatic (server breaks over the boundary view), so no break editor. */}
+        {effectiveRenderMode === "boundary" && (
+          <div className="config-group" role="group" aria-labelledby="map-boundary-params-label">
+            <label id="map-boundary-params-label" className="config-group-label">
+              BOUNDARY PARAMS
+            </label>
+
+            <label className="ds-field-label">
+              Key column
+              <select
+                className="ds-select"
+                aria-label="Boundary key column"
+                value={boundaryConfig?.keyColumn ?? ""}
+                onChange={(e) => setBoundary({ ...(boundaryConfig ?? { keyColumn: "" }), keyColumn: e.target.value })}
+              >
+                <option value="">(choose a column)</option>
+                {columns.filter((c) => c.name !== config.wktColumn).map((c) => (
+                  <option key={c.name} value={c.name}>{c.name}</option>
+                ))}
+              </select>
+            </label>
+
+            <label className="ds-field-label">
+              Label column
+              <select
+                className="ds-select"
+                aria-label="Boundary label column"
+                value={boundaryConfig?.labelColumn ?? ""}
+                onChange={(e) =>
+                  setBoundary({ ...(boundaryConfig ?? { keyColumn: "" }), labelColumn: e.target.value || undefined })
+                }
+              >
+                <option value="">(same as key)</option>
+                {columns.filter((c) => c.name !== config.wktColumn).map((c) => (
+                  <option key={c.name} value={c.name}>{c.name}</option>
+                ))}
+              </select>
+            </label>
+
+            <label className="ds-field-label">
+              Colour by points from
+              <select
+                className="ds-select"
+                aria-label="Colour by points from"
+                value={boundaryConfig?.points ? String(boundaryConfig.points.tableId) : ""}
+                onChange={(e) => onPickBoundaryPointsTable(e.target.value)}
+              >
+                <option value="">None — outlines only</option>
+                {boundaryPointTables.map((t) => (
+                  <option key={t.id} value={String(t.id)}>{t.schema ? `${t.schema}.${t.name}` : t.name}</option>
+                ))}
+              </select>
+            </label>
+
+            {boundaryConfig?.points && (
+              <>
+                <label className="ds-field-label">
+                  Latitude column
+                  <select
+                    className="ds-select"
+                    aria-label="Points latitude column"
+                    value={boundaryConfig.points.latColumn}
+                    onChange={(e) => setBoundary({ ...boundaryConfig, points: { ...boundaryConfig.points!, latColumn: e.target.value } })}
+                  >
+                    <option value="">(choose a column)</option>
+                    {boundaryPointsCols.filter((c) => isNumericColumnType(c.type)).map((c) => (
+                      <option key={c.name} value={c.name}>{c.name}</option>
+                    ))}
+                  </select>
+                </label>
+                <label className="ds-field-label">
+                  Longitude column
+                  <select
+                    className="ds-select"
+                    aria-label="Points longitude column"
+                    value={boundaryConfig.points.lonColumn}
+                    onChange={(e) => setBoundary({ ...boundaryConfig, points: { ...boundaryConfig.points!, lonColumn: e.target.value } })}
+                  >
+                    <option value="">(choose a column)</option>
+                    {boundaryPointsCols.filter((c) => isNumericColumnType(c.type)).map((c) => (
+                      <option key={c.name} value={c.name}>{c.name}</option>
+                    ))}
+                  </select>
+                </label>
+                <label className="ds-field-label">
+                  Value
+                  <select
+                    className="ds-select"
+                    aria-label="Boundary value"
+                    value={boundaryConfig.points.agg}
+                    onChange={(e) =>
+                      setBoundary({ ...boundaryConfig, points: { ...boundaryConfig.points!, agg: e.target.value as H3Agg } })
+                    }
+                  >
+                    {(Object.keys(H3_AGG_LABEL) as H3Agg[]).map((a) => (
+                      <option key={a} value={a}>{H3_AGG_LABEL[a]}</option>
+                    ))}
+                  </select>
+                </label>
+                {boundaryConfig.points.agg !== "count" && (
+                  <label className="ds-field-label">
+                    Column
+                    <select
+                      className="ds-select"
+                      aria-label="Boundary value column"
+                      value={boundaryConfig.points.valueColumn ?? ""}
+                      onChange={(e) =>
+                        setBoundary({
+                          ...boundaryConfig,
+                          points: { ...boundaryConfig.points!, valueColumn: e.target.value || undefined },
+                        })
+                      }
+                    >
+                      <option value="">(choose a numeric column)</option>
+                      {boundaryPointsCols.filter((c) => isNumericColumnType(c.type)).map((c) => (
+                        <option key={c.name} value={c.name}>{c.name}</option>
+                      ))}
+                    </select>
+                  </label>
+                )}
+              </>
+            )}
+            <div className="config-hint">
+              {boundaryConfig?.points
+                ? "Colours come from automatic class breaks over the points table's current filters. In Pan mode, click a boundary to filter the dashboard to it."
+                : "Outlines only. In Pan mode, click a boundary to filter the dashboard to it."}
             </div>
           </div>
         )}

@@ -42,6 +42,7 @@
 
 import { isValidRadiusCircle, type RadiusCircle } from "@kinetica-bi/shared";
 import { buildServerWhereClause, escapeKineticaStringLiteral, type ActiveFilter } from "./whereClause";
+import { BoundaryInputError, buildBoundaryRefPredicate, type BoundaryRef, type ResolvedBoundaryRef } from "./boundarySql";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -72,6 +73,18 @@ export type SpatialFilter = {
    * fallback predicate when the circle is absent or invalid.
    */
   circle?: RadiusCircle;
+  /**
+   * Phase 167 boundaries layer: a polygon picked on a boundaries layer, sent BY REFERENCE (the
+   * polygon WKT can be tens of KB). When present it wins over `wkt` / `circle`; the route must pass
+   * `resolveBoundary` (polygon table resolved from the registered table + columns checked) or the
+   * builder throws BoundaryInputError — a boundary shape is never silently ignored.
+   */
+  boundary?: BoundaryRef;
+};
+
+/** Phase 167: route-supplied resolver for boundary shapes (see boundarySql.resolveBoundaryRef). */
+export type SpatialBlockOptions = {
+  resolveBoundary?: (raw: unknown) => ResolvedBoundaryRef;
 };
 
 /**
@@ -145,6 +158,7 @@ export class SpatialFilterWkbDeferredError extends Error {
 export function buildSpatialOrBlock(
   shapes: SpatialFilter[],
   target: SpatialTarget,
+  opts: SpatialBlockOptions = {},
 ): string {
   // WKB mode is unreachable from production (route handler 501 early-returns
   // before calling), but throw as a static guarantee regardless of shape count.
@@ -168,6 +182,13 @@ export function buildSpatialOrBlock(
   }
 
   const predicates = shapes.map((shape) => {
+    // Phase 167: a boundary shape filters by reference to its polygon row (scalar subquery).
+    if (shape.boundary !== undefined && shape.boundary !== null) {
+      if (!opts.resolveBoundary) {
+        throw new BoundaryInputError("Boundary filters are not supported on this request.");
+      }
+      return buildBoundaryRefPredicate(opts.resolveBoundary(shape.boundary), target);
+    }
     if (isValidRadiusCircle(shape.circle)) {
       const { lon, lat, radiusM } = shape.circle;
       const centre = `ST_MAKEPOINT(${lon.toFixed(7)}, ${lat.toFixed(7)})`;
@@ -222,9 +243,10 @@ export function composeWhereClause(
   filters: ActiveFilter[],
   shapes: SpatialFilter[],
   target: SpatialTarget | null,
+  opts: SpatialBlockOptions = {},
 ): string {
   const colClause = buildServerWhereClause(filters); // "1=1" when empty
-  const spatialClause = target ? buildSpatialOrBlock(shapes, target) : "";
+  const spatialClause = target ? buildSpatialOrBlock(shapes, target, opts) : "";
 
   const hasSpatial = spatialClause.length > 0;
   const hasCol = colClause !== "1=1";

@@ -1587,3 +1587,31 @@ describe("Phase 166 H3W: renderMode h3", () => {
     expect(p.SHAPELINECOLORS).toBe("B3FFEDA0,B3F03B20");
   });
 });
+
+// ─── Phase 167: boundaries layer ─────────────────────────────────────────────
+describe("Phase 167 BNDW: renderMode boundary", () => {
+  const cb = JSON.stringify({
+    attr: "b_value",
+    valsType: "numeric",
+    breaks: [
+      { value: 0, min: 0, max: 5, color: "FFFFEDA0", shapeFillColor: "B3FFEDA0", shapeLineColor: "FF808080" },
+      { value: 5, min: 5, max: 101, color: "FFF03B20", shapeFillColor: "B3F03B20", shapeLineColor: "FF808080" },
+    ],
+  });
+
+  it("BNDW-1: cb_raster over the boundary view's b_wkt with b_value classes and polygon colours", () => {
+    const p = buildWmsParams(
+      makeConfig({ spatialMode: "wkt", wktColumn: "WKT", renderMode: "boundary", tableRef: "_kbi_bnd_ua_t1_sabcdabcd_v_0badf00d" }),
+      undefined,
+      undefined,
+      undefined,
+      { cb_config: cb, track_config: null },
+    )!;
+    expect(p.STYLES).toBe("cb_raster");
+    expect(p.LAYERS).toBe("_kbi_bnd_ua_t1_sabcdabcd_v_0badf00d");
+    expect(p.GEO_ATTR).toBe("b_wkt");
+    expect(p.CB_ATTR).toBe("b_value");
+    expect(p.CB_VALS).toBe("0:5,5:101");
+    expect(p.SHAPEFILLCOLORS).toBe("B3FFEDA0,B3F03B20");
+  });
+});
