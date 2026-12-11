@@ -7,6 +7,7 @@ import {
   DEFAULT_SHOW_FULLSCREEN_BUTTON,
   DEFAULT_SHOW_LOADING_INDICATOR,
   DEFAULT_SHOW_ADDRESS_SEARCH,
+  DEFAULT_SHOW_CURSOR_COORDINATES,
   getInfoEnabled,
   getInfoRadiusPx,
   getShowShapeMeasurements,
@@ -14,6 +15,7 @@ import {
   getShowFullscreenButton,
   getShowLoadingIndicator,
   getShowAddressSearch,
+  getShowCursorCoordinates,
   getDefaultView,
 } from "./mapInfoConfig";
 import type { MapWidgetConfig } from "./wmsUrlBuilder";
@@ -226,5 +228,14 @@ describe("getShowAddressSearch (Phase 162 ADDR-V24-01, off by default)", () => {
     expect(getShowAddressSearch({})).toBe(false);
     expect(getShowAddressSearch({ showAddressSearch: true })).toBe(true);
     expect(getShowAddressSearch({ showAddressSearch: false })).toBe(false);
+  });
+});
+
+describe("getShowCursorCoordinates (Phase 164 CURSOR-01, off by default)", () => {
+  it("CURCFG-1: false when absent, follows the flag, default constant false", () => {
+    expect(DEFAULT_SHOW_CURSOR_COORDINATES).toBe(false);
+    expect(getShowCursorCoordinates({})).toBe(false);
+    expect(getShowCursorCoordinates({ showCursorCoordinates: true })).toBe(true);
+    expect(getShowCursorCoordinates({ showCursorCoordinates: false })).toBe(false);
   });
 });

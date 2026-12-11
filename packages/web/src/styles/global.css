@@ -2656,9 +2656,48 @@ input[type="checkbox"],
   top: calc(72px + 6 * 28px);
 }
 
+/* Phase 163 / 163-04: the measure controls — a second toolbar column (.map-draw-toolbar look)
+   beside the Measure button. Its bottom edge sits on the button's bottom edge and it grows
+   upward, so it fits short maps. */
+.map-draw-toolbar.map-measure-panel {
+  top: calc(72px + 8 * 28px);
+  left: calc(0.5em + 28px + var(--space-2));
+  transform: translateY(-100%);
+}
+
+/* The unit toggle shows text ("km" / "mi") instead of an icon. */
+.map-measure-unit {
+  font-size: var(--text-xs);
+  font-weight: var(--font-weight-semibold);
+}
+
 /* Overrides .ds-input's width: 100% so the field stays compact. */
 .map-radius-inline .ds-input {
   width: 5em;
+}
+
+/* Phase 164 (CURSOR-01): cursor lat/lon readout, bottom centre (bottom-left holds the scale bar,
+   bottom-right the fullscreen + attribution buttons). Never takes pointer events. */
+.map-cursor-coords {
+  position: absolute;
+  bottom: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 1000;
+  padding: 2px var(--space-2);
+  background: var(--map-surface);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  pointer-events: none;
+  user-select: none;
+}
+
+.map-cursor-coords[hidden] {
+  display: none;
 }
 
 /* Phase 162 (ADDR-V24-01/02/08): map address search, top centre. Tokens only.
@@ -2839,6 +2878,14 @@ input[type="checkbox"],
   pointer-events: none;
   user-select: none;
   font-family: var(--font-body);
+}
+
+/* Phase 163: per-segment measure labels — the shape pill, one step smaller. */
+.measure-segment-pill {
+  font-size: var(--text-xs);
+  font-weight: var(--font-weight-medium);
+  padding: 0 var(--space-1);
+  border-radius: var(--radius-md);
 }
 
 .widget-map-empty {

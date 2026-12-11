@@ -1616,3 +1616,27 @@ describe("MapConfigPanel — Phase 162 Show address search", () => {
     expect((screen.getByLabelText("Show address search") as HTMLInputElement).checked).toBe(true);
   });
 });
+
+describe("MapConfigPanel — Phase 164 cursor coordinates checkbox", () => {
+  beforeEach(() => {
+    _storeState.layers = [];
+    vi.clearAllMocks();
+  });
+
+  it("CURCFG-2: 'Show cursor coordinates' sits under MAP CONTROLS, unchecked by default, and turns the flag on", () => {
+    const onChange = vi.fn();
+    render(<MapConfigPanel config={makeConfig()} onChange={onChange} />);
+    const cb = screen.getByLabelText("Show cursor coordinates") as HTMLInputElement;
+    expect(cb.checked).toBe(false);
+    const group = cb.closest(".config-group");
+    expect(group?.querySelector(".config-group-label")?.textContent).toBe("MAP CONTROLS");
+    expect(cb.closest("label")?.className).toBe("config-toggle");
+    fireEvent.click(cb);
+    expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ showCursorCoordinates: true }));
+  });
+
+  it("CURCFG-3: checked when the flag is on", () => {
+    render(<MapConfigPanel config={makeConfig({ showCursorCoordinates: true })} onChange={vi.fn()} />);
+    expect((screen.getByLabelText("Show cursor coordinates") as HTMLInputElement).checked).toBe(true);
+  });
+});

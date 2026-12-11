@@ -172,7 +172,8 @@ const allImageWmsInstances: any[] = [];
 let tileLoadListeners: Record<string, Array<(evt?: any) => void>> = {};
 
 // Phase 29: mock viewport element for cursor tests (M7-M10)
-let lastViewportElement: { style: { cursor: string } } | null = null;
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+let lastViewportElement: any = null;
 
 vi.mock("ol/Map", () => ({
   default: vi.fn().mockImplementation(function MockMap(this: any) {
@@ -217,7 +218,11 @@ vi.mock("ol/Map", () => ({
     // Store handlers in an array so each can be fired independently in tests.
     const singleclickHandlers: Array<(event: any) => void> = [];
     this._singleclickHandlers = singleclickHandlers;
+    // Phase 164: every handler by event name (pointermove for the cursor readout).
+    const handlersByEvent: Record<string, Array<(event: any) => void>> = {};
+    this._handlers = handlersByEvent;
     this.on = vi.fn((event: string, handler: any) => {
+      (handlersByEvent[event] ??= []).push(handler);
       if (event === "singleclick") {
         capturedSingleclickHandler = handler;
         singleclickHandlers.push(handler);
@@ -228,6 +233,12 @@ vi.mock("ol/Map", () => ({
       }
     });
     this.un = vi.fn((event: string, handler?: any) => {
+      const list = handlersByEvent[event];
+      if (list) {
+        const i = handler ? list.indexOf(handler) : -1;
+        if (i !== -1) list.splice(i, 1);
+        else if (!handler) list.length = 0;
+      }
       if (event === "singleclick") {
         if (handler) {
           const idx = singleclickHandlers.indexOf(handler);
@@ -251,7 +262,17 @@ vi.mock("ol/Map", () => ({
     );
     // Phase 29 (V15-P-02): getViewport mock for cursor tests (M7-M10).
     // Returns a shared mutable viewport object so tests can assert style.cursor.
-    const viewport = { style: { cursor: "" } };
+    // Phase 164: DOM listeners (mouseleave for the cursor readout) are recorded too.
+    const viewportListeners: Record<string, Array<(e: any) => void>> = {};
+    const viewport = {
+      style: { cursor: "" },
+      _listeners: viewportListeners,
+      addEventListener: vi.fn((type: string, fn: any) => { (viewportListeners[type] ??= []).push(fn); }),
+      removeEventListener: vi.fn((type: string, fn: any) => {
+        const l = viewportListeners[type];
+        if (l && l.indexOf(fn) !== -1) l.splice(l.indexOf(fn), 1);
+      }),
+    };
     lastViewportElement = viewport;
     this.getViewport = vi.fn(() => viewport);
     lastMapInstance = this;
@@ -504,6 +525,7 @@ vi.mock("../../lib/mapInfoConfig", () => ({
   getShowScaleBar: (cfg: any) => cfg?.showScaleBar ?? false,
   getShowFullscreenButton: (cfg: any) => cfg?.showFullscreenButton ?? false,
   getShowAddressSearch: (cfg: any) => cfg?.showAddressSearch ?? false,
+  getShowCursorCoordinates: (cfg: any) => cfg?.showCursorCoordinates ?? false,
   // quick-260608-rbq: loading indicator — default TRUE (opt-out; legacy widgets get indicator ON)
   getShowLoadingIndicator: (cfg: any) => cfg?.showLoadingIndicator ?? true,
   // Phase 104 (MAPSYNC-V119-01/06): opt-in sync — default false (legacy byte-identical)
@@ -584,6 +606,9 @@ vi.mock("./MapDrawToolbar", () => ({
         <button aria-label="Draw bounding box" onClick={() => props.onModeChange("bbox")} />
         {/* Phase 158: the real toolbar's Radius button only signals onModeChange("radius"). */}
         <button aria-label="Radius from point" onClick={() => props.onModeChange("radius")} />
+        {/* Phase 163: Pan + Measure (onModeChange only, like the real toolbar). */}
+        <button aria-label="Pan" onClick={() => props.onModeChange("pan")} />
+        <button aria-label="Measure" onClick={() => props.onModeChange("measure")} />
       </div>
     );
   }),
@@ -775,6 +800,27 @@ vi.mock("../../lib/shapeEditInteraction", () => ({
     this._opts = opts;
     this.abort = vi.fn();
     _editInstances.push(this);
+    return this;
+  }),
+}));
+
+// Phase 163: MeasureController mock — the real controller is unit-tested on a real OL map in
+// lib/measureController.spec.ts; here only the renderer wiring is asserted.
+const { _measureInstances } = vi.hoisted(() => ({ _measureInstances: [] as any[] }));
+vi.mock("../../lib/measureController", () => ({
+  MEASURE_Z_INDEX: 10002,
+  MeasureController: vi.fn().mockImplementation(function MockMeasure(this: any, map: any, opts: any) {
+    this._map = map;
+    this._opts = opts;
+    this._sketching = false;
+    this.start = vi.fn();
+    this.stop = vi.fn();
+    this.setUnits = vi.fn();
+    this.clear = vi.fn(() => opts?.onChange?.(0));
+    this.finish = vi.fn();
+    this.cancel = vi.fn(() => this._sketching);
+    this.dispose = vi.fn();
+    _measureInstances.push(this);
     return this;
   }),
 }));
@@ -8580,5 +8626,203 @@ describe("AZ auto-zoom wiring (Phase 160)", () => {
     expect(lastMockView.setZoom).not.toHaveBeenCalled();
     expect(_syncStoreState.publish).not.toHaveBeenCalled();
     expect((widget.config as { defaultView?: unknown }).defaultView).toEqual(savedDefault);
+  });
+});
+
+describe("Phase 164 cursor coordinates (CURSOR)", () => {
+  beforeEach(() => {
+    _filterState.filters = {};
+    _filterState.filterVersion = 0;
+    _layersState.layers = [];
+    _filterViewState.views = {};
+    lastMapInstance = null;
+    lastResizeObserverCallback = null;
+    lastResizeObserverInstance = null;
+    allVectorLayerInstances.length = 0;
+    allVectorSourceInstances.length = 0;
+    tileLoadListeners = {};
+    allImageLayerInstances.length = 0;
+    allImageWmsInstances.length = 0;
+    lastViewportElement = null;
+    vi.clearAllMocks();
+    vi.stubGlobal("ResizeObserver", MockResizeObserver);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  const renderMap = async (cfg: Record<string, unknown> = {}) => {
+    let out: ReturnType<typeof render>;
+    await act(async () => {
+      out = render(<MapChartRenderer widget={makeWidget(cfg)} tables={defaultTables} />);
+    });
+    return out!;
+  };
+  const readout = () => document.querySelector("[data-testid='cursor-coords']") as HTMLElement | null;
+  const moveHandlers = () => (lastMapInstance._handlers.pointermove ?? []) as Array<(e: any) => void>;
+
+  it("CCR-1: setting off (default) -> no readout and no pointermove listener", async () => {
+    await renderMap();
+    expect(readout()).toBeNull();
+    expect(moveHandlers()).toHaveLength(0);
+  });
+
+  it("CCR-2: setting on -> hidden until the cursor moves; shows lat/lon; hides when the cursor leaves", async () => {
+    await renderMap({ showCursorCoordinates: true });
+    const el = readout()!;
+    expect(el).not.toBeNull();
+    expect(el.className).toBe("map-cursor-coords");
+    expect(el.hidden).toBe(true);
+    expect(el.getAttribute("aria-hidden")).toBe("true");
+    expect(moveHandlers()).toHaveLength(1);
+    const [x, y] = [-8236000, 4976000]; // ~ -73.98, 40.76 in EPSG:3857
+    await act(async () => { moveHandlers()[0]({ coordinate: [x, y] }); });
+    expect(el.hidden).toBe(false);
+    // Format only: the spec's ol/proj mock is a fake conversion; real numbers are in cursorCoords.spec.
+    expect(el.textContent).toMatch(/^Lat -?\d+\.\d{5} · Lon -?\d+\.\d{5}$/);
+    const leave = lastViewportElement._listeners.mouseleave ?? [];
+    expect(leave).toHaveLength(1);
+    await act(async () => { leave[0]({}); });
+    expect(el.hidden).toBe(true);
+  });
+
+  it("CCR-3: moving the cursor re-subscribes and re-mounts nothing (text is written straight to the element)", async () => {
+    await renderMap({ showCursorCoordinates: true });
+    const addInteractionCalls = lastMapInstance.addInteraction.mock.calls.length;
+    const onCalls = lastMapInstance.on.mock.calls.length;
+    for (let i = 0; i < 5; i++) {
+      await act(async () => { moveHandlers()[0]({ coordinate: [-8236000 + i * 100, 4976000] }); });
+    }
+    expect(lastMapInstance.on.mock.calls.length).toBe(onCalls);
+    expect(lastMapInstance.addInteraction.mock.calls.length).toBe(addInteractionCalls);
+  });
+
+  it("CCR-4: unmount removes the listeners", async () => {
+    const { unmount } = await renderMap({ showCursorCoordinates: true });
+    const vp = lastViewportElement;
+    unmount();
+    expect(moveHandlers()).toHaveLength(0);
+    expect(vp._listeners.mouseleave ?? []).toHaveLength(0);
+  });
+});
+
+describe("Phase 163 measure tool (MEASURE)", () => {
+  beforeEach(() => {
+    _filterState.filters = {};
+    _filterState.filterVersion = 0;
+    _layersState.layers = [];
+    _filterViewState.views = {};
+    lastMapInstance = null;
+    lastResizeObserverCallback = null;
+    lastResizeObserverInstance = null;
+    lastDrawInstance = null;
+    allVectorLayerInstances.length = 0;
+    allVectorSourceInstances.length = 0;
+    tileLoadListeners = {};
+    allImageLayerInstances.length = 0;
+    allImageWmsInstances.length = 0;
+    lastViewportElement = null;
+    _measureInstances.length = 0;
+    vi.clearAllMocks();
+    vi.stubGlobal("ResizeObserver", MockResizeObserver);
+    useSpatialFilterStore.getState().clearAll();
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  const renderMap = async (widget = makeWidget()) =>
+    act(async () => render(<MapChartRenderer widget={widget} tables={defaultTables} />));
+  const modeOf = (container: Element) =>
+    container.querySelector("[data-testid='draw-mode-debug']")?.getAttribute("data-draw-mode");
+  const press = async (name: string) => {
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name })); });
+  };
+  const key = async (k: string) => {
+    await act(async () => { window.dispatchEvent(new KeyboardEvent("keydown", { key: k })); });
+  };
+  const ctrl = () => _measureInstances[0];
+
+  it("MEAS-R1: Measure arms distance/metric on one controller for this map; no filter shape, no filter Draw", async () => {
+    const { container } = await renderMap();
+    await press("Measure");
+    expect(modeOf(container)).toBe("measure");
+    expect(_measureInstances).toHaveLength(1);
+    expect(ctrl()._map).toBe(lastMapInstance);
+    expect(ctrl().start).toHaveBeenLastCalledWith("distance", "metric");
+    expect(screen.getByRole("group", { name: "Measure" })).toBeInTheDocument();
+    expect(lastDrawInstance).toBeNull();
+    expect(useSpatialFilterStore.getState().shapes).toHaveLength(0);
+    expect(lastMapInstance.getViewport().style.cursor).toBe("crosshair");
+  });
+
+  it("MEAS-R2: Area restarts as area; Imperial relabels via setUnits", async () => {
+    await renderMap();
+    await press("Measure");
+    await press("Measure area");
+    expect(ctrl().start).toHaveBeenLastCalledWith("area", "metric");
+    await press("Units");
+    expect(ctrl().setUnits).toHaveBeenLastCalledWith("imperial");
+    expect(_measureInstances).toHaveLength(1);
+  });
+
+  it("MEAS-R3: Clear follows the controller's count and clears it", async () => {
+    await renderMap();
+    await press("Measure");
+    const clear = () => screen.getByRole("button", { name: "Clear measurements" }) as HTMLButtonElement;
+    expect(clear().disabled).toBe(true);
+    await act(async () => { ctrl()._opts.onChange(2); });
+    expect(clear().disabled).toBe(false);
+    await press("Clear measurements");
+    expect(ctrl().clear).toHaveBeenCalledTimes(1);
+    expect(clear().disabled).toBe(true);
+  });
+
+  it("MEAS-R4: Esc mid-sketch cancels only the sketch; Esc again leaves Measure (finished ones stay)", async () => {
+    const { container } = await renderMap();
+    await press("Measure");
+    ctrl()._sketching = true;
+    await key("Escape");
+    expect(ctrl().cancel).toHaveBeenCalledTimes(1);
+    expect(modeOf(container)).toBe("measure");
+    ctrl()._sketching = false;
+    await key("Escape");
+    expect(modeOf(container)).toBe("info");
+    expect(ctrl().stop).toHaveBeenCalled();
+    expect(ctrl().clear).not.toHaveBeenCalled();
+    expect(screen.queryByRole("group", { name: "Measure" })).toBeNull();
+  });
+
+  it("MEAS-R5: Enter finishes the sketch; keys typed in a field are ignored", async () => {
+    await renderMap();
+    await press("Measure");
+    await key("Enter");
+    expect(ctrl().finish).toHaveBeenCalledTimes(1);
+    const input = document.createElement("input");
+    document.body.appendChild(input);
+    await act(async () => { input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
+    expect(ctrl().finish).toHaveBeenCalledTimes(1);
+    input.remove();
+  });
+
+  it("MEAS-R6: the map remembers Area + Imperial when Measure is armed again", async () => {
+    await renderMap();
+    await press("Measure");
+    await press("Measure area");
+    await press("Units");
+    await press("Pan");
+    expect(ctrl().stop).toHaveBeenCalled();
+    await press("Measure");
+    expect(ctrl().start).toHaveBeenLastCalledWith("area", "imperial");
+    expect(_measureInstances).toHaveLength(1);
+  });
+
+  it("MEAS-R7: unmount disposes the controller", async () => {
+    const { unmount } = await renderMap();
+    await press("Measure");
+    unmount();
+    expect(ctrl().dispose).toHaveBeenCalledTimes(1);
   });
 });
