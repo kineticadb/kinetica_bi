@@ -16,6 +16,8 @@ import {
   parseH3CellLookup,
   stepDownResolution,
   normalizeH3Breaks,
+  logH3Breaks,
+  H3_LOG_SPAN,
   buildH3ViewName,
   parseOwnH3ViewName,
   isOwnFilterViewForTable,
@@ -107,6 +109,22 @@ describe("H3S-4: stats + breaks", () => {
   });
   it("single-valued view → no breaks (one class)", () => {
     expect(normalizeH3Breaks([7, 7, 7, 7], 7, 7)).toEqual([]);
+  });
+});
+
+describe("H3S-4b: log-scale breaks for values spanning orders of magnitude (166-04 UAT)", () => {
+  it("counts 1..112,929 → decade breaks 10, 100, 1,000, 10,000 (quantiles collapsed to 3 classes live)", () => {
+    expect(logH3Breaks(1, 112_929)).toEqual([10, 100, 1000, 10_000]);
+  });
+  it("rounds to 1/2/5 × 10^k and keeps min < b <= max", () => {
+    expect(logH3Breaks(3, 2_000)).toEqual([10, 50, 200, 500]);
+    expect(logH3Breaks(1, 100)).toEqual([2, 5, 20, 50]);
+  });
+  it("returns null when the span is too narrow or min <= 0 (caller keeps quantile breaks)", () => {
+    expect(H3_LOG_SPAN).toBe(100);
+    expect(logH3Breaks(5, 60)).toBeNull();
+    expect(logH3Breaks(0, 100_000)).toBeNull();
+    expect(logH3Breaks(-10, 100_000)).toBeNull();
   });
 });
 
