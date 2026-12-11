@@ -51,7 +51,7 @@ export type Shape = {
   /** UUID v4 from randomId(), generated inside addShape. */
   id: string;
   /** Shape geometry kind. Drives label capitalization (bbox→Bbox, lasso→Lasso, circle→Circle). */
-  type: "bbox" | "lasso" | "circle" | "radius";
+  type: "bbox" | "lasso" | "circle" | "radius" | "h3" | "boundary";
   /** WKT polygon in EPSG:4326 geographic coordinates. Phase 29 produces via ol/format/WKT
    *  with { dataProjection: 'EPSG:4326', featureProjection: 'EPSG:3857' } after geom.clone(). */
   wkt: string;
@@ -69,7 +69,20 @@ export type Shape = {
    *  on the drawing map. Never sent to the server (`toSpatialFilter` projects explicitly) and not
    *  part of the combination hash (wkt only). Shape edits (Phase 161) must preserve it. */
   drawnOnWidgetId?: number;
+  /** Phase 166: an H3 hexagon picked on an h3 map layer. `wkt` is the cell boundary (the server filters on
+   *  it like any polygon); this tag lets that layer keep drawing every hexagon and lets a second click on
+   *  the same cell remove it. Never sent to the server and not part of the combination hash (wkt only). */
+  h3?: { layerId: number; cell: string };
+  /** Phase 167: a polygon picked on a boundaries layer. `wkt` is its outline (drawn on the map only);
+   *  the server filters BY REFERENCE to the polygon row (`toSpatialFilter` sends this ref and an empty
+   *  wkt) and the combination hash uses the ref, not the wkt. */
+  boundary?: BoundaryShapeRef;
+  /** Phase 167: the boundaries layer the polygon was picked on — that layer ignores its own picks. */
+  boundaryLayerId?: number;
 };
+
+/** Phase 167: by-reference polygon filter (server SpatialFilter.boundary). */
+export type BoundaryShapeRef = { tableId: number; wktColumn: string; keyColumn: string; key: string };
 
 /** Fields an edit may change. Everything else on the Shape is kept as is. */
 export type ShapePatch = Partial<Pick<Shape, "wkt" | "measurement" | "label" | "circle">>;
@@ -102,6 +115,8 @@ const CAPITALIZE: Record<Shape["type"], string> = {
   lasso: "Lasso",
   circle: "Circle",
   radius: "Radius",
+  h3: "Hexagon",
+  boundary: "Boundary",
 };
 
 export const useSpatialFilterStore = create<State>((set) => ({
@@ -109,7 +124,7 @@ export const useSpatialFilterStore = create<State>((set) => ({
   spatialFilterVersion: 0,
   shapeCounter: 0,
 
-  addShape: ({ type, wkt, measurement, label, circle, drawnOnWidgetId }) =>
+  addShape: ({ type, wkt, measurement, label, circle, drawnOnWidgetId, h3, boundary, boundaryLayerId }) =>
     set((s) => {
       const nextCounter = s.shapeCounter + 1;
       const shape: Shape = {
@@ -123,6 +138,20 @@ export const useSpatialFilterStore = create<State>((set) => ({
         ...(circle ? { circle } : {}),
         // Phase 160: only shapes drawn on a map get the key, so the rest keep the pre-160 key set.
         ...(drawnOnWidgetId !== undefined ? { drawnOnWidgetId } : {}),
+        // Phase 166: only hexagon picks get the key.
+        ...(h3 ? { h3: { layerId: h3.layerId, cell: h3.cell } } : {}),
+        // Phase 167: only boundary picks get these keys.
+        ...(boundary
+          ? {
+              boundary: {
+                tableId: boundary.tableId,
+                wktColumn: boundary.wktColumn,
+                keyColumn: boundary.keyColumn,
+                key: boundary.key,
+              },
+            }
+          : {}),
+        ...(boundaryLayerId !== undefined ? { boundaryLayerId } : {}),
       };
       return {
         shapes: [...s.shapes, shape],

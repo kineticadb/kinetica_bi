@@ -1,5 +1,6 @@
 import { normalizeExportLimits, type ExportLimits } from "../lib/exportLimits";
 import type { ActiveFilter } from "../store/filterStore";
+import type { BoundaryShapeRef } from "../store/spatialFilterStore";
 import type { SpatialTarget } from "../lib/spatialTargets";
 import { useToastStore } from "../store/toast";
 import type { FormatSpec } from "../lib/columnFormatter";
@@ -1089,13 +1090,26 @@ export type SpatialFilter = {
   /** Phase 158: radius shapes only; the server filters exactly with ST_DWITHIN (same optional
    *  field as the server SpatialFilter since 158-01). An invalid circle falls back to `wkt`. */
   circle?: RadiusCircle;
+  /** Phase 167: boundary picks only — the server filters by reference to the polygon row
+   *  (server SpatialFilter.boundary); `wkt` is sent empty. */
+  boundary?: BoundaryShapeRef;
 };
 
 /**
  * Phase 158: the single Shape → SpatialFilter projection (materialize + export). Carries `circle`
  * only when present, so other shapes stay exactly `{ id, wkt }` (no `circle: undefined` key).
  */
-export function toSpatialFilter(s: { id: string; wkt: string; circle?: RadiusCircle }): SpatialFilter {
+export function toSpatialFilter(s: {
+  id: string;
+  wkt: string;
+  circle?: RadiusCircle;
+  boundary?: BoundaryShapeRef;
+}): SpatialFilter {
+  // Phase 167: a boundary pick goes by reference; its outline wkt (up to ~57 KB) never crosses the wire.
+  if (s.boundary) {
+    const b = s.boundary;
+    return { id: s.id, wkt: "", boundary: { tableId: b.tableId, wktColumn: b.wktColumn, keyColumn: b.keyColumn, key: b.key } };
+  }
   return s.circle ? { id: s.id, wkt: s.wkt, circle: s.circle } : { id: s.id, wkt: s.wkt };
 }
 
@@ -1460,6 +1474,127 @@ export const layerExtent = async (
     await throwForStatus(response, "Failed to load the layer extent");
   }
   return response.json() as Promise<LayerExtentResponse>;
+};
+
+// Phase 167 (boundaries layer): per-user choropleth view of a polygon table + clicked-polygon lookup.
+export type BoundaryMaterializeRequest = {
+  /** The polygon table (wkt layer's table). */
+  tableId: number;
+  wktColumn: string;
+  keyColumn: string;
+  labelColumn?: string;
+  /** Absent → outlines only. */
+  points?: {
+    tableId: number;
+    /** The points table's filter view for this layer (orchestrator vizKey bp:<layerId>); omitted → base table. */
+    sourceViewName?: string;
+    lonColumn: string;
+    latColumn: string;
+    agg: "count" | "sum" | "avg" | "min" | "max";
+    valueColumn?: string;
+  };
+};
+
+export type BoundaryMaterializeResponse = {
+  viewName: string;
+  featureCount: number;
+  min: number | null;
+  max: number | null;
+  breaks: number[];
+  expiresAt: number;
+};
+
+export const materializeBoundary = async (
+  args: BoundaryMaterializeRequest,
+  signal?: AbortSignal,
+): Promise<BoundaryMaterializeResponse> => {
+  const response = await apiFetch(`${API_BASE}/api/boundary/materialize`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(args),
+    signal,
+  });
+  if (!response.ok) {
+    await throwForStatus(response, "Failed to build the boundaries layer");
+  }
+  return response.json() as Promise<BoundaryMaterializeResponse>;
+};
+
+export type BoundaryFeatureResponse =
+  | { key: string; label: string; wkt: string; value: number | null }
+  | { key: null };
+
+export const lookupBoundaryFeature = async (
+  args: { viewName: string; lon: number; lat: number },
+  signal?: AbortSignal,
+): Promise<BoundaryFeatureResponse> => {
+  const response = await apiFetch(`${API_BASE}/api/boundary/feature`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(args),
+    signal,
+  });
+  if (!response.ok) {
+    await throwForStatus(response, "Failed to look up the boundary");
+  }
+  return response.json() as Promise<BoundaryFeatureResponse>;
+};
+
+// Phase 166 (H3 hexagon layer): per-user aggregate view of a latlon layer's source + clicked-cell lookup.
+export type H3MaterializeRequest = {
+  tableId: number;
+  /** The layer's current filter view (resolveLayerViewName); omitted → base table. */
+  sourceViewName?: string;
+  lonColumn: string;
+  latColumn: string;
+  resolution: number;
+  agg: "count" | "sum" | "avg" | "min" | "max";
+  valueColumn?: string;
+};
+
+export type H3MaterializeResponse = {
+  viewName: string;
+  /** EFFECTIVE resolution (the server steps down to stay under its cell cap). */
+  resolution: number;
+  cellCount: number;
+  min: number | null;
+  max: number | null;
+  breaks: number[];
+  expiresAt: number;
+};
+
+export const materializeH3 = async (
+  args: H3MaterializeRequest,
+  signal?: AbortSignal,
+): Promise<H3MaterializeResponse> => {
+  const response = await apiFetch(`${API_BASE}/api/h3/materialize`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(args),
+    signal,
+  });
+  if (!response.ok) {
+    await throwForStatus(response, "Failed to build the hexagon layer");
+  }
+  return response.json() as Promise<H3MaterializeResponse>;
+};
+
+export type H3CellResponse = { cell: string; wkt: string; value: number | null } | { cell: null };
+
+export const lookupH3Cell = async (
+  args: { viewName: string; lon: number; lat: number; resolution: number },
+  signal?: AbortSignal,
+): Promise<H3CellResponse> => {
+  const response = await apiFetch(`${API_BASE}/api/h3/cell`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(args),
+    signal,
+  });
+  if (!response.ok) {
+    await throwForStatus(response, "Failed to look up the hexagon");
+  }
+  return response.json() as Promise<H3CellResponse>;
 };
 
 // ===========================================================================
@@ -2229,12 +2364,16 @@ export type ExportJobDto = {
   expiresAt: string | null;
   compress: boolean;
   name: string | null;
+  /** Phase 165: older servers omit it (= csv). */
+  fileType?: ExportFileType;
   dashboardName: string | null;
   widgetTitle: string | null;
 };
 
 export type ExportFormat = "raw" | "formatted";
-export type ExportStartOptions = { compress: boolean; format: ExportFormat; name: string };
+/** Phase 165: file type is NOT `format` (that is raw/formatted values). Absent = csv. */
+export type ExportFileType = "csv" | "geojson";
+export type ExportStartOptions = { compress: boolean; format: ExportFormat; name: string; fileType?: ExportFileType };
 export type StartExportBody = {
   widgetId: number;
   filters: ActiveFilter[];

@@ -133,7 +133,7 @@ const ExportsPage = () => {
               <div key={j.id} className="ds-row">
                 <span>
                   <span className="ds-name">{exportDisplayName(j)}</span>
-                  <div className="ds-meta">{`${j.dashboardName ?? "Deleted dashboard"} · ${j.widgetTitle ?? "Deleted widget"}`}</div>
+                  <div className="ds-meta">{`${j.fileType === "geojson" ? "GeoJSON · " : ""}${j.dashboardName ?? "Deleted dashboard"} · ${j.widgetTitle ?? "Deleted widget"}`}</div>
                 </span>
                 <span>{statusCell(j)}</span>
                 <span>{rowsCell(j)}</span>

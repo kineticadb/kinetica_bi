@@ -244,11 +244,16 @@ export function LayersLegendPanel({
               No layers configured on this widget.
             </div>
           ) : (
-            layers.map(({ layer, visible, dvStatus, dvReason, filterSummary, zoomRange, zoomActive }) => {
+            layers.map(({ layer, visible, dvStatus, dvReason, filterSummary, zoomRange, zoomActive, h3Label, boundaryLabel }) => {
               const renderMode =
                 ((layer.config as { renderMode?: string })?.renderMode) ?? "raster";
               const cb = coalesceCbConfig(layer.cb_config);
-              const isCb = renderMode === "classbreak";
+              // Phase 166: an h3 layer's runtime classes render exactly like class breaks.
+              const isH3 = renderMode === "h3";
+              // Phase 167: a boundaries layer with a points table also shows runtime classes; an
+              // outlines-only one (empty label) shows just its name.
+              const isBnd = renderMode === "boundary" && !!boundaryLabel;
+              const isCb = renderMode === "classbreak" || isH3 || isBnd;
               const cbConfigured = isCb && isCbConfigConfigured(cb);
 
               // Defensive name resolution: DashboardLayerDto has no top-level name field;
@@ -338,6 +343,16 @@ export function LayersLegendPanel({
                       </button>
                     )}
                     <span className="layers-legend-panel-layer-name">{layerName}</span>
+                    {isH3 && (
+                      <span className="layers-legend-panel-mode-chip">
+                        {`Hexagons · ${h3Label ?? "Count"}`}
+                      </span>
+                    )}
+                    {isBnd && (
+                      <span className="layers-legend-panel-mode-chip">
+                        {`Boundaries · ${boundaryLabel}`}
+                      </span>
+                    )}
                     {showZoomRangeChip && (
                       <span
                         className="layers-legend-panel-mode-chip"
@@ -415,7 +430,7 @@ export function LayersLegendPanel({
                   {/* Empty classbreak hint */}
                   {isCb && !cbConfigured && (
                     <div className="layers-legend-panel-empty">
-                      No breaks configured
+                      {isH3 ? "Building hexagons…" : isBnd ? "Building boundaries…" : "No breaks configured"}
                     </div>
                   )}
                 </div>

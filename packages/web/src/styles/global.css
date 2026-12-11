@@ -2112,6 +2112,46 @@ input[type="checkbox"],
 .widget-csv-download { margin-right: auto; }
 .widget-csv-download:disabled { opacity: 0.6; cursor: progress; }
 
+/* Phase 165: records footer Download menu (CSV | GeoJSON). Modelled on Topbar's .user-menu, but opens
+   UPWARD because the footer sits at the bottom of the widget. */
+.download-menu-container {
+  position: relative;
+  margin-right: auto;
+}
+
+.download-menu {
+  position: absolute;
+  bottom: calc(100% + var(--space-1));
+  left: 0;
+  min-width: 120px; /* theme-guard-ignore: dropdown minimum width, structural layout constant */
+  /* Opaque surface (--panel is translucent glass) so the table behind doesn't bleed through. */
+  background: var(--panel-solid);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow);
+  z-index: 200;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.download-menu-item {
+  display: block;
+  width: 100%;
+  text-align: left;
+  background: none;
+  border: none;
+  padding: var(--space-2) var(--space-4);
+  cursor: pointer;
+  color: var(--text);
+  font-size: var(--text-base);
+}
+
+.download-menu-item:hover,
+.download-menu-item:focus-visible {
+  background: var(--card);
+}
+
 /* Big number renderer — text auto-fits the widget (quick 261116-bns). The box is a SIZE container
    (its height comes from .widget-body's definite flex height, never from its content), so cqh/cqw
    track the widget. The value takes the smaller of a height share and a width share divided by its

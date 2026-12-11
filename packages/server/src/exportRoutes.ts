@@ -78,10 +78,15 @@ export function registerExportRoutes(app: Express): void {
       return bad(res, 'options.format must be "raw" or "formatted".');
     }
     if (rawOpts && rawOpts.name !== undefined && typeof rawOpts.name !== "string") return bad(res, "options.name must be a string.");
+    // Phase 165: NOT "format" (that is raw/formatted values); absent = csv.
+    if (rawOpts && rawOpts.fileType !== undefined && rawOpts.fileType !== "csv" && rawOpts.fileType !== "geojson") {
+      return bad(res, 'options.fileType must be "csv" or "geojson".');
+    }
     const options: ExportOptions = {};
     if (rawOpts && typeof rawOpts.compress === "boolean") options.compress = rawOpts.compress;
     else if (rawOpts && typeof rawOpts.gzip === "boolean") options.compress = rawOpts.gzip; // deprecated alias
     if (rawOpts && (rawOpts.format === "raw" || rawOpts.format === "formatted")) options.format = rawOpts.format;
+    if (rawOpts && rawOpts.fileType === "geojson") options.fileType = "geojson";
     const nm = rawOpts ? sanitizeExportName(rawOpts.name) : undefined;
     if (nm) options.name = nm;
 

@@ -146,6 +146,46 @@ describe("ExportDialog", () => {
     expect(rule![1]).toMatch(/font-size:\s*var\(--text-sm\)/);
   });
 
+  it("EXPDLG165-no-filetype: no File type control when GeoJSON is unavailable", () => {
+    setup();
+    expect(screen.queryByRole("radiogroup", { name: "File type" })).toBeNull();
+    expect(screen.queryByRole("radio", { name: "GeoJSON" })).toBeNull();
+  });
+
+  it("EXPDLG165-filetype: CSV | GeoJSON segmented control mirrors the Values markup; preview follows", async () => {
+    setup({ geoJsonAvailable: true });
+    const group = screen.getByRole("radiogroup", { name: "File type" });
+    expect(group.classList.contains("radiogroup--buttons")).toBe(true);
+    const csv = screen.getByRole("radio", { name: "CSV" });
+    const geo = screen.getByRole("radio", { name: "GeoJSON" });
+    expect(csv).toBeChecked();
+    expect(csv.className).toBe("radiogroup-button radiogroup-button--selected");
+    const input = screen.getByRole("textbox") as HTMLInputElement;
+    expect(screen.getByText(`${input.value}.csv`)).toBeInTheDocument();
+    await userEvent.click(geo);
+    expect(geo).toBeChecked();
+    expect(screen.getByText(`${input.value}.geojson`)).toBeInTheDocument();
+    await userEvent.click(screen.getByLabelText("Compress (.zip)"));
+    expect(screen.getByText(`${input.value}.zip`)).toBeInTheDocument();
+  });
+
+  it("EXPDLG165-preselect: initialFileType geojson is selected; Start sends fileType; CSV partial button hidden", async () => {
+    vi.mocked(startExport).mockResolvedValue(dto());
+    const { props } = setup({ geoJsonAvailable: true, initialFileType: "geojson", totalCount: 10 });
+    expect(screen.getByRole("radio", { name: "GeoJSON" })).toBeChecked();
+    expect(screen.queryByRole("button", { name: /^Download first/ })).toBeNull();
+    await userEvent.clear(screen.getByRole("textbox"));
+    await userEvent.type(screen.getByRole("textbox"), "Trips");
+    await userEvent.click(screen.getByRole("button", { name: "Start export" }));
+    expect(props.buildRequest).toHaveBeenCalledWith({ compress: false, format: "raw", name: "Trips", fileType: "geojson" });
+  });
+
+  it("EXPDLG165-csv-still-partial: switching back to CSV restores the in-browser partial button", async () => {
+    setup({ geoJsonAvailable: true, initialFileType: "geojson" });
+    await userEvent.click(screen.getByRole("radio", { name: "CSV" }));
+    expect(screen.getByRole("button", { name: "Download first 100,000 rows now" })).toBeInTheDocument();
+  });
+
   it("EXPDLG-limits: shows set caps", () => {
     useAuthStore.setState({
       exportLimits: {

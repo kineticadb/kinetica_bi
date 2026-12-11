@@ -4,6 +4,7 @@ import {
   cancelExportJob,
   NAVIGATE_EXPORTS_EVENT,
   startExport,
+  type ExportFileType,
   type ExportFormat,
   type ExportStartOptions,
   type StartExportBody,
@@ -38,6 +39,8 @@ export type ExportDialogProps = {
   overrideActive: boolean; // D-04 note
   dvNotReady: boolean; // dv-bound widget whose dynamic view is not "materialized"
   buildRequest: (options: ExportStartOptions) => StartExportBody;
+  geoJsonAvailable?: boolean; // Phase 165: table has geometry or lat/lon columns -> show the File type control
+  initialFileType?: ExportFileType;
   onPartialDownload: () => void; // runs the existing in-browser download (handleDownloadCsv)
   onClose: () => void;
 };
@@ -53,6 +56,8 @@ export default function ExportDialog(props: ExportDialogProps) {
     buildRequest,
     onPartialDownload,
     onClose,
+    geoJsonAvailable = false,
+    initialFileType = "csv",
   } = props;
   const limits = useAuthStore((s) => s.exportLimits);
 
@@ -61,6 +66,9 @@ export default function ExportDialog(props: ExportDialogProps) {
   );
   const [format, setFormat] = useState<ExportFormat>("raw");
   const [compress, setCompress] = useState(false);
+  const [fileType, setFileType] = useState<ExportFileType>(
+    geoJsonAvailable ? initialFileType : "csv",
+  );
   const [starting, setStarting] = useState(false);
   const [startError, setStartError] = useState<string | null>(null);
   const [jobId, setJobId] = useState<string | null>(null);
@@ -129,7 +137,12 @@ export default function ExportDialog(props: ExportDialogProps) {
     setStartError(null);
     try {
       const dto = await startExport(
-        buildRequest({ compress, format, name: name.trim() }),
+        buildRequest({
+          compress,
+          format,
+          name: name.trim(),
+          ...(fileType === "geojson" ? { fileType } : {}),
+        }),
       );
       trackExport(dto);
       setDialogJob(dto.id);
@@ -315,8 +328,28 @@ export default function ExportDialog(props: ExportDialogProps) {
                     disabled={starting}
                     onChange={(e) => setName(e.target.value)}
                   />
-                  <span className="config-hint">{exportFileName(name, compress)}</span>
+                  <span className="config-hint">{exportFileName(name, compress, fileType)}</span>
                 </label>
+                {geoJsonAvailable && (
+                  <div className="ds-field">
+                    <span className="ds-field-label" id="export-filetype-label">File type</span>
+                    <div className="radiogroup--buttons" role="radiogroup" aria-labelledby="export-filetype-label">
+                      {(["csv", "geojson"] as const).map((t) => (
+                        <button
+                          key={t}
+                          type="button"
+                          role="radio"
+                          aria-checked={fileType === t}
+                          className={`radiogroup-button${fileType === t ? " radiogroup-button--selected" : ""}`}
+                          disabled={starting}
+                          onClick={() => setFileType(t)}
+                        >
+                          {t === "csv" ? "CSV" : "GeoJSON"}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
                 <div className="ds-field">
                   <span className="ds-field-label" id="export-format-label">Values</span>
                   <div className="radiogroup--buttons" role="radiogroup" aria-labelledby="export-format-label">
@@ -382,9 +415,11 @@ export default function ExportDialog(props: ExportDialogProps) {
                   >
                     {starting ? "Starting…" : "Start export"}
                   </button>
-                  <button type="button" className="ghost-sm" onClick={partial}>
-                    {`Download first ${inBrowserCap.toLocaleString()} rows now`}
-                  </button>
+                  {fileType === "csv" && (
+                    <button type="button" className="ghost-sm" onClick={partial}>
+                      {`Download first ${inBrowserCap.toLocaleString()} rows now`}
+                    </button>
+                  )}
                   <button type="button" className="ghost-sm" onClick={close}>
                     Cancel
                   </button>

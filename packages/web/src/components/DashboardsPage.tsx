@@ -66,6 +66,8 @@ import { useFilterCombinationStore } from "../store/filterCombinationStore";
 import { useMapViewportSyncStore } from "../store/mapViewportSyncStore";
 import { useFilterHighlightStore } from "../store/filterHighlightStore";
 import { useMapCurrentViewStore } from "../store/mapCurrentViewStore";
+import { useH3LayerStore } from "../store/h3LayerStore";
+import { useBoundaryLayerStore } from "../store/boundaryLayerStore";
 import { useReverseFilterMap } from "../lib/useReverseFilterMap";  // Phase 108 Plan 02 (FSCOPE-V120-01/02/03)
 import type { WidgetApplyEntry } from "../lib/computeReverseFilterMap";
 import { useToastStore } from "../store/toast";
@@ -1154,6 +1156,10 @@ const DashboardOpen = ({
       // Phase 111 (MAPVIEW-V121-01): 13th store — transient per-widget live map view.
       // Dashboard-A widget views MUST NOT leak into dashboard-B's config-panel readouts.
       useMapCurrentViewStore.getState().reset();
+      // Phase 166: per-session H3 views (names carry the user + session); never reuse across sessions/dashboards.
+      useH3LayerStore.getState().reset();
+      // Phase 167: per-session boundary views, same rule.
+      useBoundaryLayerStore.getState().reset();
       // Phase 134 (AISES-V20-07): 14th store — AI session layer; in-memory only, cleared on
       // leave/switch. Idempotent; reads nothing from closures (StrictMode-safe).
       // 137: abort a running ask first so its late result cannot land after reset (runner also checks epoch).

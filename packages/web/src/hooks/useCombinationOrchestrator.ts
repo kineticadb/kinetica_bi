@@ -56,6 +56,9 @@ import { aggregateSpatialTargetsByTable } from "../lib/spatialTargets";
 import { useSpatialFilterStore } from "../store/spatialFilterStore";
 import { useDynamicViewStore } from "../store/dynamicViewStore";
 import { materializeFilter, dropCombinationView, toSpatialFilter } from "../api/client";
+import { isH3Layer, excludeOwnH3Shapes } from "../lib/h3Layer";
+import { isBoundaryLayer, excludeOwnBoundaryShapes, boundaryHasPoints, boundaryPointsVizKey } from "../lib/boundaryLayer";
+import type { MapWidgetConfig } from "../lib/wmsUrlBuilder";
 import type { WidgetDto, DashboardLayerDto, DynamicViewRow } from "../api/client";
 import { dvSourceComboHash, resolveDvSourceSpatial } from "../lib/dvSourceCombo";
 import type { FilterSelectionConfig } from "../types/filterSelection";
@@ -156,7 +159,13 @@ export function useCombinationOrchestrator(
     () =>
       layers
         .filter((l) => l.dynamic_view_id === null || l.dynamic_view_id === undefined)
-        .map((l) => `${l.id}:${l.table_id}`)
+        .map((l) => {
+          // Phase 167: a boundaries layer's points table / mode is part of the key, so configuring it
+          // (or switching render mode) re-runs the orchestrator and binds / releases bp:<layerId>.
+          const lc = l.config as Partial<MapWidgetConfig>;
+          const bnd = isBoundaryLayer(lc) ? `:b${boundaryHasPoints(lc.boundary) ? lc.boundary!.points!.tableId : "o"}` : "";
+          return `${l.id}:${l.table_id}${bnd}`;
+        })
         .sort()
         .join(","),
     [layers],
@@ -316,11 +325,46 @@ export function useCombinationOrchestrator(
         const cfg = layer.filter_scope ?? undefined;
         const allFilters = (filterState.filters[tableId] ?? []) as ReturnType<typeof resolveFilterSet>;
         const resolved = resolveFilterSet(cfg, allFilters);
-        const acceptedShapes = resolveSpatialShapes(cfg, shapes);
+        // Phase 166: an H3 hexagon layer keeps drawing every hexagon — its OWN picked cells never filter it
+        // (every other widget / layer still filters on them).
+        // Phase 167: same for a boundaries layer and its own picked polygons.
+        const layerCfg = layer.config as Partial<MapWidgetConfig>;
+        const layerShapes = isH3Layer(layerCfg)
+          ? excludeOwnH3Shapes(shapes, layer.id)
+          : isBoundaryLayer(layerCfg)
+            ? excludeOwnBoundaryShapes(shapes, layer.id)
+            : shapes;
+        const acceptedShapes = resolveSpatialShapes(cfg, layerShapes);
         const spatialTarget = targetsByTable.get(tableId);
         // Pitfall 1 guard: only fold spatial when eligible target exists AND shapes accepted.
         const shapesForHash = (spatialTarget && acceptedShapes.length > 0) ? acceptedShapes : [];
         const hash = stableComboHash("table", tableId, resolved, shapesForHash);
+
+        // Phase 167: a boundaries layer that colours its polygons by a POINTS table reads that table's
+        // combination for this layer (its filter scope over the points table's filters, every shape except
+        // its own picks), bound under vizKey bp:<layerId>. useBoundaryLayerViews reads it as the source of
+        // /api/boundary/materialize. Enumerated like a layer on the points table (dedup / ref-count / ceiling).
+        const bnd = isBoundaryLayer(layerCfg) ? layerCfg.boundary : undefined;
+        if (bnd && boundaryHasPoints(bnd)) {
+          const pTableId = bnd.points!.tableId;
+          const pResolved = resolveFilterSet(cfg, (filterState.filters[pTableId] ?? []) as ReturnType<typeof resolveFilterSet>);
+          const pShapes = resolveSpatialShapes(cfg, layerShapes);
+          const pTarget = targetsByTable.get(pTableId);
+          const pShapesForHash = (pTarget && pShapes.length > 0) ? pShapes : [];
+          const pHash = stableComboHash("table", pTableId, pResolved, pShapesForHash);
+          const bpKey = boundaryPointsVizKey(layer.id);
+          if (pHash.endsWith(`:${NOFILTER_SENTINEL}`)) {
+            vizKeyToHash.set(bpKey, undefined);
+          } else {
+            let pm = byTable.get(pTableId);
+            if (!pm) { pm = new Map<string, HashEntry>(); byTable.set(pTableId, pm); }
+            let pe = pm.get(pHash);
+            if (!pe) { pe = { resolved: pResolved, widgetIds: [], acceptedShapes: pShapesForHash, spatialTarget: pTarget }; pm.set(pHash, pe); }
+            pe.widgetIds.push(layer.id);
+            vizKeyToHash.set(bpKey, pHash);
+          }
+        }
+
         if (hash.endsWith(`:${NOFILTER_SENTINEL}`)) {
           vizKeyToHash.set(`l:${layer.id}`, undefined);
           continue;
@@ -721,11 +765,16 @@ export function useCombinationOrchestrator(
       // tracked for release-on-removal. Previously dv-bound layers were skipped here.
       for (const layer of layers) {
         currentVizKeys.add(`l:${layer.id}`);
+        // Phase 167: a boundaries layer's points-source binding.
+        if (layer.dynamic_view_id == null) {
+          const lc = layer.config as Partial<MapWidgetConfig>;
+          if (isBoundaryLayer(lc) && boundaryHasPoints(lc.boundary)) currentVizKeys.add(boundaryPointsVizKey(layer.id));
+        }
       }
 
       // Handle widgets/layers that LEFT the dashboard (in store but not in this tick's set)
       for (const vizKey of Object.keys(prevVizToHash)) {
-        if (!vizKey.startsWith("w:") && !vizKey.startsWith("l:") && !vizKey.startsWith("dv:")) continue;
+        if (!vizKey.startsWith("w:") && !vizKey.startsWith("l:") && !vizKey.startsWith("dv:") && !vizKey.startsWith("bp:")) continue;
         if (currentVizKeys.has(vizKey)) continue;
         // Widget removed from dashboard
         const oldHash = prevVizToHash[vizKey];
@@ -777,7 +826,7 @@ export function useCombinationOrchestrator(
       // Handle vizKeys that were previously set but are no longer in vizKeyToHash
       // (e.g., widget became dv-bound or non-trigger this tick, or layer became dv-bound)
       for (const vizKey of Object.keys(prevVizToHash)) {
-        if (!vizKey.startsWith("w:") && !vizKey.startsWith("l:") && !vizKey.startsWith("dv:")) continue;
+        if (!vizKey.startsWith("w:") && !vizKey.startsWith("l:") && !vizKey.startsWith("dv:") && !vizKey.startsWith("bp:")) continue;
         if (!currentVizKeys.has(vizKey)) continue; // already handled above
         if (vizKeyToHash.has(vizKey)) continue;    // handled in the loop above
 
