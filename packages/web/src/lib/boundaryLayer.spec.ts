@@ -7,6 +7,7 @@ import {
   isBoundaryLayer,
   boundaryHasPoints,
   boundaryCbConfig,
+  BOUNDARY_OUTLINE_LINE,
   boundaryWmsInput,
   boundaryValueLabel,
   boundaryShapeMeasurement,
@@ -88,6 +89,12 @@ describe("BNDL-3: WMS inputs", () => {
     expect(r.config.tableRef).toBe("_kbi_bnd_o");
     expect(r.config.shapeLineColor).toMatch(/^[0-9A-F]{8}$/i);
     expect(r.layerJsonFields.cb_config).toBeNull();
+  });
+  it("167-06 UAT: outlines ignore the layer's leftover default black line (invisible on dark maps)", () => {
+    const r = boundaryWmsInput({ ...wktCfg, shapeLineColor: "FF000000", shapeLineWidth: 1 }, { viewName: "_kbi_bnd_o", breaks: [], min: null, max: null, hasValue: false })!;
+    expect(r.config.shapeLineColor).toBe(BOUNDARY_OUTLINE_LINE);
+    expect(BOUNDARY_OUTLINE_LINE).toBe("FF9AA0AA");
+    expect(r.config.shapeLineWidth).toBe(2);
   });
   it("no view yet → null (draw nothing)", () => {
     expect(boundaryWmsInput(wktCfg, undefined)).toBeNull();
