@@ -200,3 +200,44 @@ describe("buildSpatialOrBlock — radius circle (158)", () => {
     expect(out).not.toContain("e-");
   });
 });
+
+// ─── Phase 167: boundary shapes (filter by reference to a polygon row) ─────────
+describe("Phase 167 boundary shapes", () => {
+  const ref = { tableId: 9, wktColumn: "WKT", keyColumn: "NAME", key: "New York" };
+  const resolveBoundary = () => ({
+    polygonTable: "ki_home.us_states",
+    wktColumn: "WKT",
+    keyColumn: "NAME",
+    key: "New York",
+    keyIsNumeric: false,
+  });
+
+  it("BREF-1: a boundary shape emits the scalar-subquery predicate, not its (empty) wkt", () => {
+    const b: SpatialFilter = { id: "b1", wkt: "", boundary: ref };
+    expect(buildSpatialOrBlock([b, s1], latlonTarget, { resolveBoundary })).toBe(
+      "(STXY_INTERSECTS(lon, lat, (SELECT WKT FROM ki_home.us_states WHERE NAME = 'New York')) = 1 OR " +
+        "STXY_WITHIN(lon, lat, ST_GEOMFROMTEXT('w1')) = 1)",
+    );
+    expect(buildSpatialOrBlock([b], wktTarget, { resolveBoundary })).toBe(
+      "(ST_INTERSECTS(geom, (SELECT WKT FROM ki_home.us_states WHERE NAME = 'New York')) = 1)",
+    );
+  });
+
+  it("BREF-2: without a resolver a boundary shape is refused, never silently dropped", () => {
+    const b: SpatialFilter = { id: "b1", wkt: "POLYGON((0 0,1 0,1 1,0 0))", boundary: ref };
+    expect(() => buildSpatialOrBlock([b], latlonTarget)).toThrow(/boundary/i);
+    expect(() => composeWhereClause([], [b], latlonTarget)).toThrow(/boundary/i);
+  });
+
+  it("BREF-3: composeWhereClause threads the resolver", () => {
+    const b: SpatialFilter = { id: "b1", wkt: "", boundary: ref };
+    expect(
+      composeWhereClause(
+        [{ column: "zone", value: "x", dataType: "string", addedAt: 0 } as ActiveFilter],
+        [b],
+        latlonTarget,
+        { resolveBoundary },
+      ),
+    ).toBe("(STXY_INTERSECTS(lon, lat, (SELECT WKT FROM ki_home.us_states WHERE NAME = 'New York')) = 1) AND (zone = 'x')");
+  });
+});

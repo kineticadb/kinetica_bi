@@ -227,3 +227,33 @@ describe("paging mechanism and batch requests", () => {
     }
   });
 });
+
+describe("Phase 167: boundary shapes in exports", () => {
+  const states = { name: "us_states", schema: "ki_home", columns: { WKT: "geometry", NAME: "char32" } };
+  const getTable = (id: number) =>
+    id === 1 ? { name: "t", schema: "s", columns: { a: "int", lon: "double", lat: "double" } } : id === 9 ? states : undefined;
+  const target = { tableId: 1, spatialMode: "latlon" as const, lonCol: "lon", latCol: "lat" };
+
+  it("EXPSQL-boundary: the snapshot filters by reference to the polygon row", () => {
+    const p = plan(
+      widget(),
+      { spatialFilters: [{ id: "b", wkt: "", boundary: { tableId: 9, wktColumn: "WKT", keyColumn: "NAME", key: "New York" } }], spatialTarget: target },
+      { getTable },
+    );
+    expect(p.snapshotBody).toBe(
+      "SELECT * FROM s.t WHERE ((STXY_INTERSECTS(lon, lat, (SELECT WKT FROM ki_home.us_states WHERE NAME = 'New York')) = 1))",
+    );
+  });
+
+  it("EXPSQL-boundary-bad: an unresolvable boundary ref throws invalid_filter", () => {
+    expect(
+      code(() =>
+        plan(
+          widget(),
+          { spatialFilters: [{ id: "b", wkt: "", boundary: { tableId: 77, wktColumn: "WKT", keyColumn: "NAME", key: "x" } }], spatialTarget: target },
+          { getTable },
+        ),
+      ),
+    ).toBe("invalid_filter");
+  });
+});
