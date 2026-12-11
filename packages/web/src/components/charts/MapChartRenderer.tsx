@@ -165,6 +165,7 @@ import { buildDrawTooltip } from "../../lib/drawTooltip";
 import type { GeocodeResult } from "@kinetica-bi/shared";
 import MapZoomToolbar from "./MapZoomToolbar";
 import { LayersLegendPanel } from "../LayersLegendPanel";
+import { shapeLabelAnchor } from "../../lib/shapeLabelAnchor";
 import type { ResolvedLegendLayer, DvLayerStatus } from "../LayersLegendPanel";
 import { resolveLegendLayers } from "../../lib/resolveLegendLayers";
 import { computeFilterScopeSummary } from "../../lib/useFilterScopeSummary";
@@ -1350,7 +1351,9 @@ export default function MapChartRenderer({ widget, tables = [] }: Props) {
           const id = feature.getId();
           const shape = useSpatialFilterStore.getState().shapes.find((sh) => sh.id === id);
           const geom = feature.getGeometry() as Polygon | undefined;
-          if (shape && geom && typeof geom.getCoordinates === "function") {
+          // 167-04: hexagon / boundary picks are never reshaped, so they get no handles (a boundary
+          // can be a MultiPolygon, whose coordinates editHandles does not expect).
+          if (shape && geom && typeof geom.getCoordinates === "function" && shape.type !== "h3" && shape.type !== "boundary") {
             const { points, midpoints } = editHandles({ shape, coords: geom.getCoordinates() });
             styles.push(
               new Style({
@@ -2609,9 +2612,9 @@ export default function MapChartRenderer({ widget, tables = [] }: Props) {
       if (place.atPin && pin) {
         overlay.setPosition(transform([pin.lon, pin.lat], "EPSG:4326", "EPSG:3857"));
       } else {
-        // Position overlay at polygon interior point (works for non-convex lassos).
-        const interior = geom.getInteriorPoint().getCoordinates();
-        overlay.setPosition([interior[0], interior[1]]);
+        // Position overlay at polygon interior point (works for non-convex lassos); 167-04: largest
+        // part of a multipolygon boundary pick.
+        overlay.setPosition(shapeLabelAnchor(geom));
       }
     }
     // No explicit cleanup beyond Effect 1's overlay-clear — overlay set/delete is managed in-effect.
@@ -2834,8 +2837,7 @@ export default function MapChartRenderer({ widget, tables = [] }: Props) {
       const el = overlay.getElement() as HTMLElement | null;
       if (el) el.textContent = shape.measurement;
       try {
-        const interior = geom.getInteriorPoint().getCoordinates();
-        overlay.setPosition([interior[0], interior[1]]);
+        overlay.setPosition(shapeLabelAnchor(geom));
       } catch { /* keep the current position */ }
     };
 
