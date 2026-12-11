@@ -46,6 +46,8 @@ vi.mock("../../store/mapCurrentViewStore", () => ({
 // Import LegendRenderer AFTER the mocks. widgetActionStore + dynamicViewStore are the
 // REAL stores (not mocked) — default empty, seeded explicitly in the overlay test below.
 import LegendRenderer from "./LegendRenderer";
+import { useH3LayerStore } from "../../store/h3LayerStore";
+import { useBoundaryLayerStore } from "../../store/boundaryLayerStore";
 import { useWidgetActionStore } from "../../store/widgetActionStore";
 
 function makeWidget(overrides: Partial<WidgetDto>): WidgetDto {
@@ -409,5 +411,51 @@ describe("Phase 134 session layer read path (legend)", () => {
     });
     rerender(ui());
     expect(legendIds()).toEqual([7, 8]);
+  });
+
+  // Standalone Legend widget showed "Building hexagons…" / "Building boundaries…" forever: the runtime
+  // classes live in the per-(map, layer) h3 / boundary stores and only the in-map legend read them.
+  it("RTLEG-1: an h3 layer gets the bound map's runtime classes and value label", () => {
+    _storeState.layers = [
+      makeLayer(1, { config: { spatialMode: "latlon", latColumn: "lat", lonColumn: "lon", renderMode: "h3", h3: { agg: "count", resolution: "auto" } } }),
+    ];
+    useH3LayerStore.setState({
+      slots: { "7:1": { key: "k", status: "ready", viewName: "_kbi_h3_v", resolution: 7, breaks: [10, 100], min: 1, max: 5000, cellCount: 3, expiresAt: 0, version: 1 } },
+    });
+    const mapA = makeWidget({ id: 7, type: "map", config: {} });
+    const legendWidget = makeWidget({ id: 100, type: "legend", config: { sourceMapWidgetId: 7 } });
+    renderWithContext(legendWidget, [mapA, legendWidget]);
+    const layers = lastLayersLegendPanelProps?.layers as Array<{ layer: DashboardLayerDto; h3Label?: string }>;
+    expect(layers[0].h3Label).toBe("Count");
+    expect(JSON.parse(layers[0].layer.cb_config as string).breaks).toHaveLength(3);
+    useH3LayerStore.setState({ slots: {} });
+  });
+
+  it("RTLEG-2: a boundaries layer gets the bound map's runtime classes; another map's slot is ignored", () => {
+    _storeState.layers = [
+      makeLayer(2, {
+        config: {
+          spatialMode: "wkt", wktColumn: "WKT", renderMode: "boundary",
+          boundary: { keyColumn: "GEOID", points: { tableId: 1, lonColumn: "lon", latColumn: "lat", agg: "count" } },
+        },
+      }),
+    ];
+    useBoundaryLayerStore.setState({
+      slots: { "9:2": { key: "k", status: "ready", viewName: "_kbi_bnd_v", hasValue: true, breaks: [1, 10], min: 0, max: 50, featureCount: 52, expiresAt: 0, version: 1 } },
+    });
+    const mapA = makeWidget({ id: 7, type: "map", config: {} });
+    const legendWidget = makeWidget({ id: 100, type: "legend", config: { sourceMapWidgetId: 7 } });
+    renderWithContext(legendWidget, [mapA, legendWidget]);
+    let layers = lastLayersLegendPanelProps?.layers as Array<{ layer: DashboardLayerDto; boundaryLabel?: string }>;
+    expect(layers[0].boundaryLabel).toBe("Count");
+    expect(layers[0].layer.cb_config).toBeNull(); // map 7 has no view yet → still building
+    act(() => {
+      useBoundaryLayerStore.setState({
+        slots: { "7:2": { key: "k", status: "ready", viewName: "_kbi_bnd_v", hasValue: true, breaks: [1, 10], min: 0, max: 50, featureCount: 52, expiresAt: 0, version: 1 } },
+      });
+    });
+    layers = lastLayersLegendPanelProps?.layers as Array<{ layer: DashboardLayerDto; boundaryLabel?: string }>;
+    expect(JSON.parse(layers[0].layer.cb_config as string).breaks.map((b: { label: string }) => b.label)).toEqual(["0", "1 – 10", "10 – 50"]);
+    useBoundaryLayerStore.setState({ slots: {} });
   });
 });
