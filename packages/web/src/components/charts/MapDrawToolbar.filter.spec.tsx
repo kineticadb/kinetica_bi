@@ -113,13 +113,20 @@ describe("FILTER-MENU", () => {
     expect(onModeChange).toHaveBeenLastCalledWith("lasso");
   });
 
-  it("FM-11 (review): the radius boxes are 28px strips joined to their button (no gap), with a notch", () => {
+  it("FM-11 (review): the radius boxes are 28px strips joined to their button (no gap), with an accent edge", () => {
     const css = readFileSync(resolve(__dirname, "../../styles/global.css"), "utf-8");
     const rule = (sel: string) => css.match(new RegExp(`\\n${sel.replace(/[.-]/g, (c) => `\\${c}`)}\\s*\\{([^}]*)\\}`))?.[1] ?? "";
     const strip = rule(".map-radius-inline");
     expect(strip).toMatch(/height:\s*28px/);
     expect(strip).toMatch(/left:\s*calc\(0\.5em \+ 2 \* 28px \+ var\(--space-2\)\)/);
-    expect(rule(".map-radius-inline::before")).toMatch(/border-right-color:\s*var\(--border\)/);
+    expect(strip).toMatch(/border-left:\s*2px solid var\(--accent\)/);
     expect(rule(".map-radius-inline.map-radius-inline-edit")).toMatch(/top:\s*calc\(72px \+ 6 \* 28px\)/);
+  });
+
+  it("FM-12 (review): the focus ring is drawn INSIDE the button (neighbours and the radius strip can't cover it); white on the active fill", () => {
+    const css = readFileSync(resolve(__dirname, "../../styles/global.css"), "utf-8");
+    const rule = (sel: string) => css.match(new RegExp(`\\n${sel.replace(/[.-]/g, (c) => `\\${c}`)}\\s*\\{([^}]*)\\}`))?.[1] ?? "";
+    expect(rule(".map-draw-toolbar-btn:focus-visible")).toMatch(/outline-offset:\s*-3px/);
+    expect(rule(".map-draw-toolbar-btn.is-active:focus-visible")).toMatch(/outline-color:\s*var\(--on-accent\)/);
   });
 });
