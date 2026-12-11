@@ -295,6 +295,7 @@ export default function ExportDialog(props: ExportDialogProps) {
             <div className="config-panel">{renderProgress()}</div>
           ) : (
             <form
+              className="export-form"
               onSubmit={(e) => {
                 e.preventDefault();
                 if (canStart) void start();

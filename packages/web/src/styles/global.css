@@ -994,6 +994,11 @@ a {
 }
 
 /* Failure reason / refusal text: theme token, light+dark safe. */
+/* Export dialog: the Compress checkbox label reads at the form's text size (fields use --text-sm), as in .ds-form. */
+.export-form .config-toggle {
+  font-size: var(--text-sm);
+}
+
 .export-error {
   color: var(--danger);
   font-size: var(--text-base);
