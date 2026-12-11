@@ -56,6 +56,8 @@ import { aggregateSpatialTargetsByTable } from "../lib/spatialTargets";
 import { useSpatialFilterStore } from "../store/spatialFilterStore";
 import { useDynamicViewStore } from "../store/dynamicViewStore";
 import { materializeFilter, dropCombinationView, toSpatialFilter } from "../api/client";
+import { isH3Layer, excludeOwnH3Shapes } from "../lib/h3Layer";
+import type { MapWidgetConfig } from "../lib/wmsUrlBuilder";
 import type { WidgetDto, DashboardLayerDto, DynamicViewRow } from "../api/client";
 import { dvSourceComboHash, resolveDvSourceSpatial } from "../lib/dvSourceCombo";
 import type { FilterSelectionConfig } from "../types/filterSelection";
@@ -316,7 +318,10 @@ export function useCombinationOrchestrator(
         const cfg = layer.filter_scope ?? undefined;
         const allFilters = (filterState.filters[tableId] ?? []) as ReturnType<typeof resolveFilterSet>;
         const resolved = resolveFilterSet(cfg, allFilters);
-        const acceptedShapes = resolveSpatialShapes(cfg, shapes);
+        // Phase 166: an H3 hexagon layer keeps drawing every hexagon — its OWN picked cells never filter it
+        // (every other widget / layer still filters on them).
+        const layerShapes = isH3Layer(layer.config as Partial<MapWidgetConfig>) ? excludeOwnH3Shapes(shapes, layer.id) : shapes;
+        const acceptedShapes = resolveSpatialShapes(cfg, layerShapes);
         const spatialTarget = targetsByTable.get(tableId);
         // Pitfall 1 guard: only fold spatial when eligible target exists AND shapes accepted.
         const shapesForHash = (spatialTarget && acceptedShapes.length > 0) ? acceptedShapes : [];

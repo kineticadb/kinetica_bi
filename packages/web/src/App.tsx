@@ -29,6 +29,7 @@ import { useFilterCombinationStore } from "./store/filterCombinationStore";
 import { useMapViewportSyncStore } from "./store/mapViewportSyncStore";
 import { useFilterHighlightStore } from "./store/filterHighlightStore";
 import { useMapCurrentViewStore } from "./store/mapCurrentViewStore";
+import { useH3LayerStore } from "./store/h3LayerStore";
 import { useAiSessionStore } from "./store/aiSessionStore";
 import { requestLeave } from "./lib/aiLeaveGuard";
 import AiLeaveDialog from "./components/AiLeaveDialog";
@@ -309,6 +310,8 @@ const App = () => {
       // session-only, no server DROP. Prevents one user's map views leaking into the next
       // session's config-panel readouts.
       useMapCurrentViewStore.getState().reset();
+      // Phase 166: per-session H3 views (names carry the user + session); never reuse across sessions/dashboards.
+      useH3LayerStore.getState().reset();
       // Phase 134 (AISES-V20-07): 14th store — AI session layer; logout/401 is not promptable, reset unconditionally.
       useAiSessionStore.getState().reset();
     }
