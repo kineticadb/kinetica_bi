@@ -167,6 +167,8 @@ import { registerAiAuditRoutes } from "./aiAuditRoutes";
 import { registerAiFeedbackRoutes } from "./aiFeedbackRoutes";
 import { registerGeocodeRoutes } from "./geocodeRoutes";
 import { registerH3Routes } from "./h3Routes";
+import { registerBoundaryRoutes } from "./boundaryRoutes";
+import { BoundaryInputError, resolveBoundaryRef } from "./lib/boundarySql";
 import { registerAiProposalRoutes } from "./aiProposalRoutes";
 import { registerAiInsightRoutes } from "./aiInsightRoutes";
 import { registerAiDvRoutes } from "./aiDvRoutes";
@@ -1375,6 +1377,8 @@ export const createApp = async (): Promise<express.Express> => {
   registerGeocodeRoutes(app, { wrap: asyncHandler });
   // Phase 166: H3 hexagon layer (aggregate view + click-to-filter cell lookup).
   registerH3Routes(app, { requireConfig, wrap: asyncHandler, ttlMinutes: DEFAULT_VIEW_TTL_MINUTES });
+  // Phase 167: boundaries layer (choropleth view of a polygon table + clicked-polygon lookup).
+  registerBoundaryRoutes(app, { requireConfig, wrap: asyncHandler, ttlMinutes: DEFAULT_VIEW_TTL_MINUTES });
   registerAiProposalRoutes(app);
   // v2.2 Phase 155: Find insights - Add chart
   registerAiInsightRoutes(app);
@@ -1618,11 +1622,19 @@ export const createApp = async (): Promise<express.Express> => {
     });
 
     // ── Compose WHERE: spatial OR-chain AND'd with column AND-chain ─────
-    const whereClause = composeWhereClause(
-      filtersArr,
-      spatialFilters ?? [],
-      spatialTarget ?? null,
-    );
+    // Phase 167: boundary shapes filter by reference to a polygon row of a REGISTERED table
+    // (resolved + column-checked server-side); a bad reference is a 400 before any SQL is sent.
+    let whereClause: string;
+    try {
+      whereClause = composeWhereClause(filtersArr, spatialFilters ?? [], spatialTarget ?? null, {
+        resolveBoundary: (raw) => resolveBoundaryRef(raw, getTable),
+      });
+    } catch (e) {
+      if (e instanceof BoundaryInputError) {
+        return res.status(400).json({ error: e.message, code: "INVALID_BOUNDARY" });
+      }
+      throw e;
+    }
     // Phase 32 Plan 01: extracted to lib/materializedView.ts so dynamic-view
     // materialize (Plan 03) shares the same Kinetica race-recovery retry.
     // the phase context § D5: same retry pattern across filter-view and dynamic-view.

@@ -72,6 +72,8 @@ export const DASHBOARD_WRITE_ACCESS: Record<string, string> = {
   "POST /api/map/layer-extent": READ_ONLY_QUERY,
   "POST /api/h3/materialize": "exempt: per-session H3 aggregate view in Kinetica, no dashboard row written",
   "POST /api/h3/cell": READ_ONLY_QUERY,
+  "POST /api/boundary/materialize": "exempt: per-session boundary view in Kinetica, no dashboard row written",
+  "POST /api/boundary/feature": READ_ONLY_QUERY,
   "POST /api/sql": READ_ONLY_QUERY,
   "POST /api/exports": "exempt: export job; start already 404s via canViewDashboard",
   "POST /api/exports/:id/cancel": "exempt: export job; start already 404s via canViewDashboard",
