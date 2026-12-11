@@ -31,7 +31,7 @@ import { coalesceTrackConfig, type TrackConfig } from "./trackConfig";
 // Re-export here so the line-440 callsite + any Phase 38 spec imports keep working.
 export { type TrackConfig, coalesceTrackConfig } from "./trackConfig";
 
-export type RenderMode = "raster" | "heatmap" | "classbreak" | "contour" | "h3";
+export type RenderMode = "raster" | "heatmap" | "classbreak" | "contour" | "h3" | "boundary";
 
 /** Phase 166: H3 hexagon aggregation of a latlon layer. */
 export type H3Agg = "count" | "sum" | "avg" | "min" | "max";
@@ -41,6 +41,25 @@ export type H3LayerConfig = {
   valueColumn?: string;
   /** "auto" = by zoom (res 3..10); a number = fixed resolution. */
   resolution: "auto" | number;
+};
+
+/** Phase 167: boundaries layer (renderMode "boundary", wkt polygon layers only). */
+export type BoundaryPointsConfig = {
+  /** Dashboard table whose lat/lon points are aggregated inside each polygon. */
+  tableId: number;
+  lonColumn: string;
+  latColumn: string;
+  agg: H3Agg;
+  /** Numeric column for sum/avg/min/max; unused for count. */
+  valueColumn?: string;
+};
+export type BoundaryLayerConfig = {
+  /** Column identifying one polygon (GEOID, STUSPS, NAME, …) — used for the filter reference. */
+  keyColumn: string;
+  /** Column shown as the selection's label; the key when absent. */
+  labelColumn?: string;
+  /** Absent → outlines only (no choropleth). */
+  points?: BoundaryPointsConfig;
 };
 export type ClassbreakBreak = { value: string | number; color: string };
 
@@ -116,6 +135,9 @@ export type MapWidgetConfig = {
   // Phase 166: H3 hexagon params (renderMode "h3", latlon layers only). The hexagons are drawn from a
   // runtime per-user view (h3_cell, h3_wkt, h3_value) with automatic class breaks; see lib/h3Layer.ts.
   h3?: H3LayerConfig;
+  // Phase 167: boundaries layer params (renderMode "boundary", wkt layers only). Drawn from a runtime
+  // per-user view (b_key, b_label, b_wkt[, b_value]) with automatic class breaks; see lib/boundaryLayer.ts.
+  boundary?: BoundaryLayerConfig;
   // Contour params
   contourColor?: string;     // RRGGBB hex
   contourSmooth?: boolean;
@@ -194,6 +216,8 @@ const GEOMETRY_COLUMN_PARAM = "GEO_ATTR";
 const SRS_VALUE = "EPSG:3857";
 /** Phase 166: polygon column of the server-built h3 view (packages/server/src/lib/h3Sql.ts). */
 export const H3_WKT_COLUMN = "h3_wkt";
+/** Phase 167: polygon column of the server-built boundary view (packages/server/src/lib/boundarySql.ts). */
+export const BOUNDARY_WKT_COLUMN = "b_wkt";
 
 // STYLES values per render mode — from Phase 11 spike notes "STYLES values per render mode" table +
 // Phase 37 spike notes ## Decision (Phase 37 Lane C lock: STYLES=cb_raster is the production CB
@@ -208,6 +232,7 @@ const STYLES_BY_MODE: Record<RenderMode, string> = {
   classbreak: "cb_raster",   // v1.7 Phase 38 (SCHEMA-V17-03): single CB path = Lane C
   contour: "contour",
   h3: "cb_raster",            // Phase 166: runtime class breaks over the h3 view's polygons
+  boundary: "cb_raster",      // Phase 167: runtime class breaks over the boundary view's polygons
 };
 
 // ─── POINTOPACITY treatment ──────────────────────────────────────────────────
@@ -342,6 +367,9 @@ export function buildWmsParams(
     params[GEOMETRY_COLUMN_PARAM] = H3_WKT_COLUMN;
     (params as Record<string, string | undefined>)[X_COLUMN_PARAM] = undefined;
     (params as Record<string, string | undefined>)[Y_COLUMN_PARAM] = undefined;
+  } else if (config.renderMode === "boundary") {
+    // Phase 167: the boundary view carries the polygon as b_wkt (aliased from the polygon table's column).
+    params[GEOMETRY_COLUMN_PARAM] = BOUNDARY_WKT_COLUMN;
   } else if (config.spatialMode === "latlon") {
     // X axis = longitude (lon), Y axis = latitude (lat) — Kinetica geographic convention
     if (config.lonColumn) params[X_COLUMN_PARAM] = config.lonColumn;
@@ -425,7 +453,7 @@ export function buildWmsParams(
       typeof config.valueColumn === "string" && /^[A-Za-z_][A-Za-z0-9_]*$/.test(config.valueColumn)
         ? config.valueColumn
         : undefined;
-  } else if (config.renderMode === "classbreak" || config.renderMode === "h3") {
+  } else if (config.renderMode === "classbreak" || config.renderMode === "h3" || config.renderMode === "boundary") {
     // v1.7 Phase 38 (SCHEMA-V17-03/04/05): Lane C cb_raster emission per
     // Phase 37 spike notes ## Decision. STYLES is already "cb_raster" via
     // STYLES_BY_MODE swap. Hard cutover lock: the legacy cbColumn / cbBreakType /
