@@ -1462,6 +1462,63 @@ export const layerExtent = async (
   return response.json() as Promise<LayerExtentResponse>;
 };
 
+// Phase 166 (H3 hexagon layer): per-user aggregate view of a latlon layer's source + clicked-cell lookup.
+export type H3MaterializeRequest = {
+  tableId: number;
+  /** The layer's current filter view (resolveLayerViewName); omitted → base table. */
+  sourceViewName?: string;
+  lonColumn: string;
+  latColumn: string;
+  resolution: number;
+  agg: "count" | "sum" | "avg" | "min" | "max";
+  valueColumn?: string;
+};
+
+export type H3MaterializeResponse = {
+  viewName: string;
+  /** EFFECTIVE resolution (the server steps down to stay under its cell cap). */
+  resolution: number;
+  cellCount: number;
+  min: number | null;
+  max: number | null;
+  breaks: number[];
+  expiresAt: number;
+};
+
+export const materializeH3 = async (
+  args: H3MaterializeRequest,
+  signal?: AbortSignal,
+): Promise<H3MaterializeResponse> => {
+  const response = await apiFetch(`${API_BASE}/api/h3/materialize`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(args),
+    signal,
+  });
+  if (!response.ok) {
+    await throwForStatus(response, "Failed to build the hexagon layer");
+  }
+  return response.json() as Promise<H3MaterializeResponse>;
+};
+
+export type H3CellResponse = { cell: string; wkt: string; value: number | null } | { cell: null };
+
+export const lookupH3Cell = async (
+  args: { viewName: string; lon: number; lat: number; resolution: number },
+  signal?: AbortSignal,
+): Promise<H3CellResponse> => {
+  const response = await apiFetch(`${API_BASE}/api/h3/cell`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(args),
+    signal,
+  });
+  if (!response.ok) {
+    await throwForStatus(response, "Failed to look up the hexagon");
+  }
+  return response.json() as Promise<H3CellResponse>;
+};
+
 // ===========================================================================
 // Phase 33 Plan 03 (DV-V16-07): Dynamic Views client helpers.
 //

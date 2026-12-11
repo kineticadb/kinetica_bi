@@ -2538,7 +2538,8 @@ export default function MapChartRenderer({ widget, tables = [] }: Props) {
         if (!id) return null;
         const shape = useSpatialFilterStore.getState().shapes.find((s) => s.id === id);
         const feature = vectorSourceRef.current?.getFeatures().find((f) => f.getId() === id);
-        return shape && feature ? { shape, feature: feature as Feature<Polygon> } : null;
+        // Phase 166: hexagon picks are H3 cells — selectable (Delete removes them) but never reshaped.
+        return shape && feature && shape.type !== "h3" ? { shape, feature: feature as Feature<Polygon> } : null;
       },
       onCommit: (id, patch) => {
         if (!mountedRef.current) return;
@@ -2558,7 +2559,7 @@ export default function MapChartRenderer({ widget, tables = [] }: Props) {
           overlay.setPosition([interior[0], interior[1]]);
         } catch { /* transient geometry; the commit re-syncs the pill */ }
         const shape = useSpatialFilterStore.getState().shapes.find((s) => s.id === id);
-        if (!shape || shape.type === "radius") return;
+        if (!shape || shape.type === "radius" || shape.type === "h3") return;
         try {
           const el = overlay.getElement() as HTMLElement | null;
           if (el) el.textContent = computeMeasurement(shape.type, geom);

@@ -429,6 +429,8 @@ export function buildEditPatch(a: {
     });
     return { wkt: r.wkt, measurement: r.measurement, label: r.label, circle: r.circle };
   }
+  // Phase 166: a hexagon is an H3 cell boundary, never reshaped (the edit target excludes it).
+  if (shape.type === "h3") throw new Error("buildEditPatch: hexagon shapes are not editable");
   const poly = new Polygon(coords);
   return {
     wkt: new WKT().writeGeometry(poly, { dataProjection: "EPSG:4326", featureProjection: "EPSG:3857" }),
