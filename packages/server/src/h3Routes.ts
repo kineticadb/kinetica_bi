@@ -25,6 +25,7 @@ import {
   parseH3CellLookup,
   stepDownResolution,
   normalizeH3Breaks,
+  logH3Breaks,
   buildH3ViewName,
   parseOwnH3ViewName,
   isOwnFilterViewForTable,
@@ -122,7 +123,10 @@ export function registerH3Routes(app: Express, deps: H3RouteDeps): void {
 
         const stats = parseH3Stats(await kineticaSql(authedReq, buildH3StatsSql(viewName), opts));
         let breaks: number[] = [];
-        if (stats.count > 1 && stats.min !== null && stats.max !== null && stats.min < stats.max) {
+        const logBreaks = stats.count > 1 && stats.min !== null && stats.max !== null ? logH3Breaks(stats.min, stats.max) : null;
+        if (logBreaks) {
+          breaks = logBreaks;
+        } else if (stats.count > 1 && stats.min !== null && stats.max !== null && stats.min < stats.max) {
           const q = await kineticaSql(
             authedReq,
             buildQuantileSql({ schema: "", table: viewName, column: "h3_value", n: H3_MAX_CLASSES }),

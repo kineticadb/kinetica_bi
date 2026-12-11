@@ -141,6 +141,35 @@ export function normalizeH3Breaks(raw: readonly number[], min: number, max: numb
   return Array.from(new Set(out));
 }
 
+/** Values spanning at least this ratio (max / min, min > 0) get log-scale breaks instead of quantiles. */
+export const H3_LOG_SPAN = 100;
+
+/** Nearest "nice" number (1, 2 or 5 × 10^k) to v, measured in log space. */
+function niceLog(v: number): number {
+  const k = Math.floor(Math.log10(v));
+  let best = 0;
+  for (const kk of [k - 1, k, k + 1]) {
+    for (const m of [1, 2, 5]) {
+      const c = kk >= 0 ? m * 10 ** kk : m / 10 ** -kk;
+      if (best === 0 || Math.abs(Math.log(c / v)) < Math.abs(Math.log(best / v))) best = c;
+    }
+  }
+  return best;
+}
+
+/**
+ * 166-04 (live UAT): counts are heavily skewed (most cells hold a handful of rows, a few hold
+ * 100k), so quantile breaks spend every class on the low end. When values span >= H3_LOG_SPAN,
+ * place breaks evenly in log space and round them to 1/2/5 × 10^k. Returns null when the span is
+ * narrow or min <= 0 — the caller keeps quantile breaks then.
+ */
+export function logH3Breaks(min: number, max: number): number[] | null {
+  if (!(min > 0) || !Number.isFinite(max) || max / min < H3_LOG_SPAN) return null;
+  const raw: number[] = [];
+  for (let i = 1; i < H3_MAX_CLASSES; i++) raw.push(niceLog(min * (max / min) ** (i / H3_MAX_CLASSES)));
+  return normalizeH3Breaks(raw, min, max);
+}
+
 export type H3LookupArgs = { view: string; lon: number; lat: number; res: number };
 
 export function buildH3CellLookupSql(a: H3LookupArgs): string {

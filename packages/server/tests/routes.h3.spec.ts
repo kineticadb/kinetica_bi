@@ -97,7 +97,7 @@ const kineticaStub = (opts: {
       return Promise.resolve(ok({ column_1: [opts.cellsByRes?.[res] ?? 10] }));
     }
     if (stmt.startsWith("SELECT COUNT(*), MIN(h3_value)")) {
-      const [c, mn, mx] = opts.stats ?? [10, 1, 100];
+      const [c, mn, mx] = opts.stats ?? [10, 1, 90];
       return Promise.resolve(ok({ column_1: [c], column_2: [mn], column_3: [mx] }));
     }
     if (stmt.includes("NTILE(")) {
@@ -124,7 +124,7 @@ describe("POST /api/h3/materialize + /api/h3/cell — AUTH_MODE=password", () =>
   });
 
   it("H3R-1: count on the base table → own view, effective res, normalized quantile breaks", async () => {
-    const fetchMock = kineticaStub({ stats: [10, 1, 100], quantile: [1, 2, 5, 20, 60] });
+    const fetchMock = kineticaStub({ stats: [10, 1, 90], quantile: [1, 2, 5, 20, 60] });
     vi.stubGlobal("fetch", fetchMock);
     const agent = await buildTestApp();
     const { tableId } = seedFixture();
@@ -135,13 +135,28 @@ describe("POST /api/h3/materialize + /api/h3/cell — AUTH_MODE=password", () =>
       .send({ tableId, lonColumn: "lon", latColumn: "lat", resolution: 7, agg: "count" });
     expect(res.status).toBe(200);
     expect(res.body.viewName).toMatch(new RegExp(`^_kbi_h3_u${adminName()}_t${tableId}_s${sid.slice(0, 8)}_r7_[0-9a-f]{8}$`));
-    expect(res.body).toMatchObject({ resolution: 7, cellCount: 10, min: 1, max: 100, breaks: [2, 5, 20, 60] });
+    expect(res.body).toMatchObject({ resolution: 7, cellCount: 10, min: 1, max: 90, breaks: [2, 5, 20, 60] });
     expect(typeof res.body.expiresAt).toBe("number");
     const ddl = statements(fetchMock).find((s) => s.startsWith("CREATE OR REPLACE MATERIALIZED VIEW"))!;
     expect(ddl).toContain(`CREATE OR REPLACE MATERIALIZED VIEW ${res.body.viewName} AS (SELECT h3_cell, H3_CELLTOBOUNDARY(h3_cell) AS h3_wkt`);
     expect(ddl).toContain("COUNT(*) AS h3_value FROM ki_home.events WHERE lon IS NOT NULL AND lat IS NOT NULL GROUP BY 1");
     expect(ddl).toContain("USING TABLE PROPERTIES (TTL = ");
     expect(statements(fetchMock).some((s) => s.includes(`NTILE(5) OVER (PARTITION BY 0 ORDER BY h3_value) AS bucket, h3_value FROM ${res.body.viewName}`))).toBe(true);
+  });
+
+  it("H3R-1b: values spanning >= 100x → log-scale breaks, no quantile query (166-04)", async () => {
+    const fetchMock = kineticaStub({ stats: [490, 1, 112_929] });
+    vi.stubGlobal("fetch", fetchMock);
+    const agent = await buildTestApp();
+    const { tableId } = seedFixture();
+    const { cookie } = createAdminSession();
+    const res = await agent
+      .post("/api/h3/materialize")
+      .set("Cookie", cookie)
+      .send({ tableId, lonColumn: "lon", latColumn: "lat", resolution: 7, agg: "count" });
+    expect(res.status).toBe(200);
+    expect(res.body.breaks).toEqual([10, 100, 1000, 10_000]);
+    expect(statements(fetchMock).some((s) => s.includes("NTILE("))).toBe(false);
   });
 
   it("H3R-2: over the 50k cell cap → resolution steps down before the view is built", async () => {
