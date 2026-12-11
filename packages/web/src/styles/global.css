@@ -833,6 +833,13 @@ a {
   overflow-wrap: anywhere;
 }
 
+/* Unlink warning: names the map layers that draw from the table, full width under its row. */
+.dash-tables-warning {
+  padding: 0 var(--space-3) var(--space-2);
+  color: var(--warning);
+  font-size: var(--text-base);
+}
+
 /* "Remove? Yes Cancel" wraps inside the fixed Actions column rather than overflowing it. */
 .dash-tables-grid .confirm-actions {
   flex-wrap: wrap;

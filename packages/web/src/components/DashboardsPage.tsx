@@ -1,7 +1,8 @@
-import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import React, { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useAuthStore } from "../store/auth";
 import { PERMISSIONS } from "../lib/permissions";
+import { layersUsingTable, tableRemovalWarning } from "../lib/tableUsage";
 import {
   listDashboards,
   createDashboard,
@@ -2224,6 +2225,7 @@ const DashboardOpen = ({
       {showTableModal && (
         <TablePickerModal
           associatedTables={associatedTables}
+          layers={savedLayers}
           onAdd={handleAddTable}
           onRemove={handleRemoveTable}
           onClose={() => setShowTableModal(false)}
@@ -2385,13 +2387,16 @@ const WidgetConfigModal = ({
 const breakAtUnderscores = (text: string) =>
   text.split("_").flatMap((part, i, all) => (i < all.length - 1 ? [part, "_", <wbr key={i} />] : [part]));
 
-const TablePickerModal = ({
+export const TablePickerModal = ({
   associatedTables,
+  layers = [],
   onAdd,
   onRemove,
   onClose
 }: {
   associatedTables: TableDto[];
+  /** Dashboard map layers: removing a table they draw from warns and names them first. */
+  layers?: readonly DashboardLayerDto[];
   onAdd: (tableId: number) => void;
   onRemove: (tableId: number) => void;
   onClose: () => void;
@@ -2439,17 +2444,20 @@ const TablePickerModal = ({
                 <span>Columns</span>
                 <span>Actions</span>
               </div>
-              {associatedTables.map((t) => (
-                <div key={t.id} className="ds-row dash-tables-grid">
+              {associatedTables.map((t) => {
+                const warning = confirmingId === t.id ? tableRemovalWarning(layersUsingTable(layers, t)) : null;
+                return (
+                <Fragment key={t.id}>
+                <div className="ds-row dash-tables-grid">
                   <span className="ds-name">{breakAtUnderscores(t.name)}</span>
                   <span className="ds-schema">{breakAtUnderscores(t.schema)}</span>
                   <span>{Object.keys(t.columns).length}</span>
                   <span>
                     {confirmingId === t.id ? (
                       <span className="confirm-actions">
-                        <span className="muted confirm-prompt">Remove?</span>
+                        {!warning && <span className="muted confirm-prompt">Remove?</span>}
                         <button className="btn-danger btn-sm" onClick={() => handleConfirmRemove(t.id)}>
-                          Yes
+                          {warning ? "Remove anyway" : "Yes"}
                         </button>
                         <button className="ghost-sm" onClick={() => setConfirmingId(null)}>
                           Cancel
@@ -2462,7 +2470,14 @@ const TablePickerModal = ({
                     )}
                   </span>
                 </div>
-              ))}
+                {warning && (
+                  <div className="dash-tables-warning" role="alert">
+                    {warning}
+                  </div>
+                )}
+                </Fragment>
+                );
+              })}
             </div>
           )}
 
