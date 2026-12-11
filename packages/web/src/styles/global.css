@@ -2618,9 +2618,15 @@ input[type="checkbox"],
   background: var(--map-surface-hover);
 }
 
+/* Keyboard focus ring INSIDE the button (review 2026-12-11): an outside ring was half-covered by the
+   next button in the column and by the attached radius strip. White on the accent (active) fill. */
 .map-draw-toolbar-btn:focus-visible {
   outline: 2px solid var(--accent);
-  outline-offset: 1px;
+  outline-offset: -3px;
+}
+
+.map-draw-toolbar-btn.is-active:focus-visible {
+  outline-color: var(--on-accent);
 }
 
 /* Disabled state: bbox/lasso/circle when no eligible spatial targets are configured.
