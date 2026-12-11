@@ -1868,3 +1868,72 @@ describe("Track + Class Break — TRACK STYLE color gating (TRACKFIX-V19-06)", (
     });
   });
 });
+
+describe("Phase 166 H3F: Hexagons (H3) render mode", () => {
+  const cols = [
+    { name: "lat", type: "double" },
+    { name: "lon", type: "double" },
+    { name: "fare", type: "double" },
+    { name: "vendor_id", type: "varchar" },
+  ];
+
+  it("H3F-1: offered for latlon layers only", () => {
+    const { unmount } = render(<KineticaWmsLayerForm config={{ spatialMode: "latlon", renderMode: "raster" }} onChange={vi.fn()} columns={cols} />);
+    expect(screen.getByLabelText("Hexagons (H3)")).toBeInTheDocument();
+    unmount();
+    render(<KineticaWmsLayerForm config={{ spatialMode: "wkt", renderMode: "raster" }} onChange={vi.fn()} columns={cols} />);
+    expect(screen.queryByLabelText("Hexagons (H3)")).not.toBeInTheDocument();
+  });
+
+  it("H3F-2: choosing it sets renderMode h3 with Count + Auto size defaults", () => {
+    const onChange = vi.fn();
+    render(<KineticaWmsLayerForm config={{ spatialMode: "latlon", renderMode: "raster" }} onChange={onChange} columns={cols} />);
+    fireEvent.click(screen.getByLabelText("Hexagons (H3)"));
+    expect(onChange).toHaveBeenCalledWith(
+      expect.objectContaining({ renderMode: "h3", h3: { agg: "count", resolution: "auto" } }),
+    );
+  });
+
+  it("H3F-3: Count hides the column picker; Sum shows numeric columns only; size offers Auto + fixed sizes", () => {
+    const { unmount } = render(
+      <KineticaWmsLayerForm config={{ spatialMode: "latlon", renderMode: "h3", h3: { agg: "count", resolution: "auto" } }} onChange={vi.fn()} columns={cols} />,
+    );
+    expect(screen.getByText("HEXAGON PARAMS")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Hexagon value column")).not.toBeInTheDocument();
+    const size = screen.getByLabelText("Hexagon size") as HTMLSelectElement;
+    expect(Array.from(size.options).map((o) => o.textContent)).toContain("Auto (by zoom)");
+    expect(Array.from(size.options).map((o) => o.textContent)).toContain("Resolution 7 (~1.2 km edge)");
+    expect(screen.queryByText("CLASS BREAK PARAMS")).not.toBeInTheDocument();
+    unmount();
+
+    const onChange = vi.fn();
+    render(
+      <KineticaWmsLayerForm config={{ spatialMode: "latlon", renderMode: "h3", h3: { agg: "sum", resolution: 7 } }} onChange={onChange} columns={cols} />,
+    );
+    const col = screen.getByLabelText("Hexagon value column") as HTMLSelectElement;
+    expect(Array.from(col.options).map((o) => o.value)).toEqual(["", "lat", "lon", "fare"]);
+    fireEvent.change(col, { target: { value: "fare" } });
+    expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ h3: { agg: "sum", resolution: 7, valueColumn: "fare" } }));
+    fireEvent.change(screen.getByLabelText("Hexagon size"), { target: { value: "auto" } });
+    expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ h3: { agg: "sum", resolution: "auto" } }));
+  });
+
+  it("H3F-4: a dynamic-view layer shows the option disabled with a hint", () => {
+    const layer = {
+      id: 1, dashboard_id: 1, table_id: 1, layer_type: "KineticaWms", position: 0, config: {},
+      info_enabled: 1, info_columns: null, info_template: null, dynamic_view_id: 5,
+      cb_config: null, track_config: null, created_at: "", updated_at: "",
+    } as never;
+    render(<KineticaWmsLayerForm config={{ spatialMode: "latlon", renderMode: "raster" }} onChange={vi.fn()} columns={cols} layer={layer} />);
+    expect(screen.getByLabelText("Hexagons (H3)")).toBeDisabled();
+    expect(screen.getByText("Hexagons need a table source (not a dynamic view).")).toBeInTheDocument();
+  });
+
+  it("H3F-5: Sum without a column marks the form invalid", () => {
+    const isValid = vi.fn();
+    render(
+      <KineticaWmsLayerForm config={{ spatialMode: "latlon", renderMode: "h3", h3: { agg: "sum", resolution: "auto" } }} onChange={vi.fn()} columns={cols} isValid={isValid} />,
+    );
+    expect(isValid).toHaveBeenLastCalledWith(false);
+  });
+});

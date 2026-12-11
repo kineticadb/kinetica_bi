@@ -79,6 +79,11 @@ const _dynamicViewState: {
 // and reset in beforeEach (mirrors the _filterState pattern above).
 // Typed as `any` to avoid `never[]` inference on the rows array in mockResolvedValue calls.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
+// Phase 166: H3 endpoints (reset in the H3 describe block).
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const _materializeH3Mock: any = vi.fn(() => new Promise(() => {}));
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const _lookupH3CellMock: any = vi.fn(() => Promise.resolve({ cell: null }));
 const _infoQueryMock: any = vi.fn(() =>
   Promise.resolve({ rows: [] as Record<string, unknown>[], columns: [] as string[], hasMore: false, page: 0 })
 );
@@ -469,6 +474,11 @@ vi.mock("../../api/client", () => ({
   // Phase 160: POST /api/map/layer-extent client
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   layerExtent: (req: any, signal?: any) => _layerExtentMock(req, signal),
+  // Phase 166: H3 hexagon layer endpoints
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  materializeH3: (req: any, signal?: any) => _materializeH3Mock(req, signal),
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  lookupH3Cell: (req: any, signal?: any) => _lookupH3CellMock(req, signal),
 }));
 
 // Phase 21: useInfoSelectionStore mock — imperative getState() pattern (PITFALL S-02)
@@ -8580,5 +8590,166 @@ describe("AZ auto-zoom wiring (Phase 160)", () => {
     expect(lastMockView.setZoom).not.toHaveBeenCalled();
     expect(_syncStoreState.publish).not.toHaveBeenCalled();
     expect((widget.config as { defaultView?: unknown }).defaultView).toEqual(savedDefault);
+  });
+});
+
+
+// ---------------------------------------------------------------------------
+// Phase 166: H3 hexagon layer — WMS read-path + click-to-filter
+// ---------------------------------------------------------------------------
+describe("Phase 166 MCR-H3: hexagon layer", () => {
+  const H3_VIEW = "_kbi_h3_uadmin_t10_sabcdabcd_r7_0badf00d";
+  const h3Layer = () =>
+    makeLayer({
+      id: 1,
+      position: 0,
+      table_id: 10,
+      config: {
+        spatialMode: "latlon",
+        latColumn: "lat",
+        lonColumn: "lon",
+        renderMode: "h3",
+        h3: { agg: "count", resolution: 7 },
+        visible: true,
+        POINTOPACITY: 100,
+      },
+    });
+  const ready = {
+    viewName: H3_VIEW,
+    resolution: 7,
+    cellCount: 3,
+    min: 1,
+    max: 100,
+    breaks: [5, 20],
+    expiresAt: Date.now() + 300_000,
+  };
+
+  beforeEach(() => {
+    _filterState.filters = {};
+    _filterState.filterVersion = 0;
+    _layersState.layers = [];
+    _filterViewState.views = {};
+    _comboVizToHash = {};
+    _comboRegistry = {};
+    lastMapInstance = null;
+    tileLoadListeners = {};
+    allImageLayerInstances.length = 0;
+    allImageWmsInstances.length = 0;
+    vi.clearAllMocks();
+    vi.stubGlobal("ResizeObserver", MockResizeObserver);
+    _materializeH3Mock.mockReset();
+    _lookupH3CellMock.mockReset();
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("MCR-H3-1: builds the h3 view from the layer's source and draws it as cb_raster polygons", async () => {
+    _materializeH3Mock.mockResolvedValue(ready);
+    _layersState.layers = [h3Layer()];
+    await act(async () => {
+      render(<MapChartRenderer widget={makeWidget()} tables={defaultTables} />);
+    });
+    await act(async () => { await new Promise((r) => setTimeout(r, 400)); });
+    expect(_materializeH3Mock).toHaveBeenCalledTimes(1);
+    expect(_materializeH3Mock.mock.calls[0][0]).toEqual({
+      tableId: 10,
+      lonColumn: "lon",
+      latColumn: "lat",
+      resolution: 7,
+      agg: "count",
+    });
+    const ImageWmsCtor = (await import("ol/source/ImageWMS")).default as any;
+    const calls = ImageWmsCtor.mock.calls;
+    expect(calls.length).toBe(1);
+    const params = calls[0][0].params;
+    expect(params.LAYERS).toBe(H3_VIEW);
+    expect(params.STYLES).toBe("cb_raster");
+    expect(params.GEO_ATTR).toBe("h3_wkt");
+    expect(params.CB_ATTR).toBe("h3_value");
+    expect(params.CB_VALS).toBe("1:5,5:20,20:101");
+  });
+
+  it("MCR-H3-2: the filter view the layer reads becomes the h3 source", async () => {
+    _materializeH3Mock.mockResolvedValue(ready);
+    _comboVizToHash["l:1"] = "h_f";
+    _comboRegistry.h_f = { viewName: "_kbi_filt_uadmin_d1_t10_sabcdabcd_c0badf00d", materializeVersion: 3, materializing: false, expiresAt: Date.now() + 300_000, refCount: 1 } as any;
+    _layersState.layers = [h3Layer()];
+    await act(async () => {
+      render(<MapChartRenderer widget={makeWidget()} tables={defaultTables} />);
+    });
+    await act(async () => { await new Promise((r) => setTimeout(r, 400)); });
+    expect(_materializeH3Mock.mock.calls[0][0].sourceViewName).toBe("_kbi_filt_uadmin_d1_t10_sabcdabcd_c0badf00d");
+  });
+
+  it("MCR-H3-3: until the first h3 view is ready the layer draws nothing (no raw points)", async () => {
+    _materializeH3Mock.mockImplementation(() => new Promise(() => {}));
+    _layersState.layers = [h3Layer()];
+    await act(async () => {
+      render(<MapChartRenderer widget={makeWidget()} tables={defaultTables} />);
+    });
+    await act(async () => { await new Promise((r) => setTimeout(r, 400)); });
+    expect(_materializeH3Mock).toHaveBeenCalledTimes(1);
+    const ImageWmsCtor = (await import("ol/source/ImageWMS")).default as any;
+    expect(ImageWmsCtor.mock.calls.length).toBe(0);
+  });
+
+  it("MCR-H3-4: in Pan mode a click on a hexagon adds it as a filter shape; a second click removes it", async () => {
+    _materializeH3Mock.mockResolvedValue(ready);
+    _lookupH3CellMock.mockResolvedValue({ cell: "608533827635118079", wkt: "POLYGON((0 0,1 0,1 1,0 0))", value: 1234 });
+    _layersState.layers = [h3Layer()];
+    let container!: HTMLElement;
+    await act(async () => {
+      ({ container } = render(<MapChartRenderer widget={makeWidget()} tables={defaultTables} />));
+    });
+    await act(async () => { await new Promise((r) => setTimeout(r, 400)); });
+    const mapCanvas = container.querySelector(".widget-map-canvas")!;
+    await act(async () => {
+      mapCanvas.dispatchEvent(new CustomEvent("setdrawmode", { detail: "pan", bubbles: false }));
+    });
+    const click = async () => {
+      for (const h of [...(lastMapInstance?._singleclickHandlers ?? [])]) {
+        await act(async () => { await h({ coordinate: [111320, 222640], pixel: [10, 10] }); });
+      }
+      await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+    };
+    await click();
+    expect(_lookupH3CellMock).toHaveBeenCalledTimes(1);
+    expect(_lookupH3CellMock.mock.calls[0][0]).toEqual({ viewName: H3_VIEW, lon: 1, lat: 2, resolution: 7 });
+    expect(_infoQueryMock).not.toHaveBeenCalled();
+    let shapes = useSpatialFilterStore.getState().shapes;
+    expect(shapes).toHaveLength(1);
+    expect(shapes[0]).toMatchObject({
+      type: "h3",
+      wkt: "POLYGON((0 0,1 0,1 1,0 0))",
+      measurement: "1,234 rows",
+      h3: { layerId: 1, cell: "608533827635118079" },
+    });
+    expect(shapes[0].label).toMatch(/^Hexagon \d+$/);
+
+    await click();
+    shapes = useSpatialFilterStore.getState().shapes;
+    expect(shapes).toHaveLength(0);
+  });
+
+  it("MCR-H3-5: a click that misses every hexagon changes nothing", async () => {
+    _materializeH3Mock.mockResolvedValue(ready);
+    _lookupH3CellMock.mockResolvedValue({ cell: null });
+    _layersState.layers = [h3Layer()];
+    let container!: HTMLElement;
+    await act(async () => {
+      ({ container } = render(<MapChartRenderer widget={makeWidget()} tables={defaultTables} />));
+    });
+    await act(async () => { await new Promise((r) => setTimeout(r, 400)); });
+    await act(async () => {
+      container.querySelector(".widget-map-canvas")!.dispatchEvent(new CustomEvent("setdrawmode", { detail: "pan", bubbles: false }));
+    });
+    for (const h of [...(lastMapInstance?._singleclickHandlers ?? [])]) {
+      await act(async () => { await h({ coordinate: [111320, 222640], pixel: [10, 10] }); });
+    }
+    await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+    expect(_lookupH3CellMock).toHaveBeenCalledTimes(1);
+    expect(useSpatialFilterStore.getState().shapes).toHaveLength(0);
   });
 });

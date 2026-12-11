@@ -2186,3 +2186,74 @@ describe("139 UAT issue 1 — dv-bound widgets never bind to a TABLE combination
     });
   }
 });
+
+// ---------------------------------------------------------------------------
+// Phase 166: an H3 hexagon layer ignores its OWN picked cells (keeps drawing every hexagon);
+// every other widget / layer still filters on them.
+// ---------------------------------------------------------------------------
+describe("Phase 166 H3ORC: hexagon picks", () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    useFilterCombinationStore.getState().reset();
+    useFilterStore.setState({ filters: {}, dvFilters: {}, filterVersion: 0 });
+    useSpatialFilterStore.getState().reset();
+    useAuthStore.setState({ maxCombinationViewsPerTable: 10 } as Parameters<typeof useAuthStore.setState>[0]);
+    (materializeFilter as Mock).mockReset();
+    (materializeFilter as Mock).mockResolvedValue({ viewName: "_kbi_combo_h3_v", expiresAt: 9_999_999_999 });
+    (dropCombinationView as Mock).mockReset();
+    (dropCombinationView as Mock).mockResolvedValue({});
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  const HEX: Shape = {
+    id: "hex-1",
+    type: "h3",
+    wkt: "POLYGON((0 0,1 0,1 1,0 1,0 0))",
+    label: "Hexagon 1",
+    measurement: "12 rows",
+    addedAt: 7000,
+    h3: { layerId: 20, cell: "608533827635118079" },
+  };
+
+  it("H3ORC-1: the h3 layer that owns the pick stays unfiltered; a chart on the same table filters", async () => {
+    const mapWidget = makeMapWidgetWithTarget(10, TABLE_A);
+    const chartWidget = makeWidget({ id: 11, type: "bar", tableId: TABLE_A });
+    const hexLayer = { ...makeLayer({ id: 20, tableId: TABLE_A }), config: { renderMode: "h3", spatialMode: "latlon" } };
+    setShapes([HEX]);
+
+    renderHook(() => useCombinationOrchestrator(DASH_ID, [mapWidget, chartWidget], [hexLayer]));
+    bumpFilterVersion();
+    advanceDebounce();
+
+    await waitFor(() => {
+      expect(materializeFilter).toHaveBeenCalledTimes(1);
+    });
+    const call = (materializeFilter as Mock).mock.calls[0][0];
+    expect(call.spatialFilters).toEqual([{ id: "hex-1", wkt: HEX.wkt }]);
+    await waitFor(() => {
+      const state = useFilterCombinationStore.getState();
+      expect(state.vizToHash["w:11"]).toBe(stableComboHash("table", TABLE_A, [], [HEX]));
+      expect(state.vizToHash["l:20"]).toBeUndefined();
+    });
+  });
+
+  it("H3ORC-2: a different layer on the same table still filters on the pick", async () => {
+    const mapWidget = makeMapWidgetWithTarget(10, TABLE_A);
+    const hexLayer = { ...makeLayer({ id: 20, tableId: TABLE_A }), config: { renderMode: "h3", spatialMode: "latlon" } };
+    const pointsLayer = { ...makeLayer({ id: 21, tableId: TABLE_A }), config: { renderMode: "raster", spatialMode: "latlon" } };
+    setShapes([HEX]);
+
+    renderHook(() => useCombinationOrchestrator(DASH_ID, [mapWidget], [hexLayer, pointsLayer]));
+    bumpFilterVersion();
+    advanceDebounce();
+
+    await waitFor(() => {
+      const state = useFilterCombinationStore.getState();
+      expect(state.vizToHash["l:21"]).toBe(stableComboHash("table", TABLE_A, [], [HEX]));
+      expect(state.vizToHash["l:20"]).toBeUndefined();
+    });
+  });
+});

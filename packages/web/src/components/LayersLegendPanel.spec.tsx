@@ -796,3 +796,39 @@ describe("ZHV hover highlight on the eye and Zoom to layer buttons", () => {
     expect(hover![1]).not.toMatch(/#[0-9a-fA-F]{3,8}|rgba?\(/);
   });
 });
+
+describe("Phase 166 H3LG: hexagon layers in the legend", () => {
+  const h3Cb = JSON.stringify({
+    attr: "h3_value",
+    valsType: "numeric",
+    breaks: [
+      { value: 1, min: 1, max: 5, color: "FFFFEDA0", label: "1 – 5" },
+      { value: 5, min: 5, max: 101, color: "FFF03B20", label: "5 – 100" },
+    ],
+  });
+
+  it("H3LG-1: shows the runtime classes and a 'Hexagons · <value>' chip", () => {
+    const entry: ResolvedLegendLayer = {
+      layer: makeLayer({ config: { renderMode: "h3", spatialMode: "latlon", name: "Trips" }, cb_config: h3Cb }),
+      visible: true,
+      h3Label: "Count",
+    };
+    render(<LayersLegendPanel {...defaultProps()} layers={[entry]} />);
+    expect(screen.getByText("Hexagons · Count")).toBeTruthy();
+    expect(screen.getByText("1 – 5")).toBeTruthy();
+    expect(screen.getByText("5 – 100")).toBeTruthy();
+    expect(screen.queryByText("No breaks configured")).toBeNull();
+  });
+
+  it("H3LG-2: before the first view is built the row says so instead of 'No breaks configured'", () => {
+    const entry: ResolvedLegendLayer = {
+      layer: makeLayer({ config: { renderMode: "h3", spatialMode: "latlon" }, cb_config: null }),
+      visible: true,
+      h3Label: "Sum of fare",
+    };
+    render(<LayersLegendPanel {...defaultProps()} layers={[entry]} />);
+    expect(screen.getByText("Hexagons · Sum of fare")).toBeTruthy();
+    expect(screen.getByText("Building hexagons…")).toBeTruthy();
+    expect(screen.queryByText("No breaks configured")).toBeNull();
+  });
+});
