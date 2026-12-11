@@ -166,6 +166,7 @@ import { registerAiRoutes } from "./aiRoutes";
 import { registerAiAuditRoutes } from "./aiAuditRoutes";
 import { registerAiFeedbackRoutes } from "./aiFeedbackRoutes";
 import { registerGeocodeRoutes } from "./geocodeRoutes";
+import { registerH3Routes } from "./h3Routes";
 import { registerAiProposalRoutes } from "./aiProposalRoutes";
 import { registerAiInsightRoutes } from "./aiInsightRoutes";
 import { registerAiDvRoutes } from "./aiDvRoutes";
@@ -1372,6 +1373,8 @@ export const createApp = async (): Promise<express.Express> => {
   registerAiAuditRoutes(app);
   registerAiFeedbackRoutes(app);
   registerGeocodeRoutes(app, { wrap: asyncHandler });
+  // Phase 166: H3 hexagon layer (aggregate view + click-to-filter cell lookup).
+  registerH3Routes(app, { requireConfig, wrap: asyncHandler, ttlMinutes: DEFAULT_VIEW_TTL_MINUTES });
   registerAiProposalRoutes(app);
   // v2.2 Phase 155: Find insights - Add chart
   registerAiInsightRoutes(app);

@@ -192,6 +192,8 @@ export const WRITE_ROUTE_CLASSIFICATION: Record<string, string> = {
   "POST /api/exports/:id/cancel": "exempt: export job, no dashboard row written",
   "POST /api/filter/materialize": "exempt: session filter view in Kinetica, no dashboard row written",
   "POST /api/geocode/search": "exempt: geocoder lookup through the app server, no dashboard row written",
+  "POST /api/h3/cell": "exempt: read-only Kinetica query over POST",
+  "POST /api/h3/materialize": "exempt: session H3 view in Kinetica, no dashboard row written",
   "POST /api/info/query": "exempt: read-only Kinetica query over POST",
   "POST /api/map/layer-extent": "exempt: read-only Kinetica query over POST",
   "POST /api/quantile": "exempt: read-only Kinetica query over POST",

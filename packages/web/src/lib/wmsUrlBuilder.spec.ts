@@ -1548,3 +1548,42 @@ describe("Phase 136 heatmap value column (VAL_ATTR)", () => {
     expect(buildWmsParams(hm({ valueColumn: "x)+1" }), undefined).VAL_ATTR).toBeUndefined();
   });
 });
+
+// ─── Phase 166: H3 hexagon layer ────────────────────────────────────────────
+describe("Phase 166 H3W: renderMode h3", () => {
+  const h3Cb = JSON.stringify({
+    attr: "h3_value",
+    valsType: "numeric",
+    breaks: [
+      { value: 1, min: 1, max: 5, color: "FFFFEDA0", shapeFillColor: "8CFFEDA0", shapeLineColor: "B3FFEDA0" },
+      { value: 5, min: 5, max: 101, color: "FFF03B20", shapeFillColor: "8CF03B20", shapeLineColor: "B3F03B20" },
+    ],
+  });
+
+  it("H3W-1: cb_raster on the h3 view's polygon column, no X/Y attrs even though the layer is latlon", () => {
+    const p = buildWmsParams(
+      makeConfig({ renderMode: "h3", tableRef: "_kbi_h3_ua_t1_sabcdabcd_r7_0badf00d" }),
+      undefined,
+      undefined,
+      undefined,
+      { cb_config: h3Cb, track_config: null },
+    )!;
+    expect(p.STYLES).toBe("cb_raster");
+    expect(p.LAYERS).toBe("_kbi_h3_ua_t1_sabcdabcd_r7_0badf00d");
+    expect(p.GEO_ATTR).toBe("h3_wkt");
+    expect(p.X_ATTR).toBeUndefined();
+    expect(p.Y_ATTR).toBeUndefined();
+    expect(p.CB_ATTR).toBe("h3_value");
+    expect(p.CB_VALS).toBe("1:5,5:101");
+    expect(p.POINTCOLORS).toBe("FFFFEDA0,FFF03B20");
+  });
+
+  it("H3W-2: polygon fill + line colours emit for h3 (not gated like latlon classbreak)", () => {
+    const p = buildWmsParams(makeConfig({ renderMode: "h3" }), undefined, undefined, undefined, {
+      cb_config: h3Cb,
+      track_config: null,
+    })!;
+    expect(p.SHAPEFILLCOLORS).toBe("8CFFEDA0,8CF03B20");
+    expect(p.SHAPELINECOLORS).toBe("B3FFEDA0,B3F03B20");
+  });
+});

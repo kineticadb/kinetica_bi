@@ -324,3 +324,23 @@ describe("updateShape — Phase 161 (EDIT-V24-02..07)", () => {
     expect(useSpatialFilterStore.getState().spatialFilterVersion).toBe(v0 + 3);
   });
 });
+
+describe("Phase 166 H3SF: hexagon shapes", () => {
+  it("H3SF-1: an h3 shape is labelled Hexagon N and keeps its layer/cell tag", () => {
+    useSpatialFilterStore.getState().addShape({
+      type: "h3",
+      wkt: "POLYGON((0 0, 1 0, 1 1, 0 0))",
+      measurement: "12 rows",
+      h3: { layerId: 7, cell: "608533827635118079" },
+    });
+    const s = useSpatialFilterStore.getState().shapes[0];
+    expect(s.type).toBe("h3");
+    expect(s.label).toMatch(/^Hexagon \d+$/);
+    expect(s.h3).toEqual({ layerId: 7, cell: "608533827635118079" });
+  });
+
+  it("H3SF-2: non-h3 shapes keep the pre-166 key set (no h3 key)", () => {
+    useSpatialFilterStore.getState().addShape({ type: "lasso", wkt: "POLYGON((0 0, 1 0, 1 1, 0 0))", measurement: "1 km²" });
+    expect("h3" in useSpatialFilterStore.getState().shapes[0]).toBe(false);
+  });
+});

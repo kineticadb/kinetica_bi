@@ -62,6 +62,12 @@ export type ResolvedLegendLayer = {
    * "confidently wrong panel" failure this phase exists to prevent.
    */
   zoomActive?: boolean;
+  /**
+   * Phase 166: set only for an H3 hexagon layer — the value label ("Count", "Sum of fare"). The caller
+   * (MapChartRenderer) also swaps `layer.cb_config` for the runtime class breaks of its h3 view
+   * (null while the first view builds).
+   */
+  h3Label?: string;
 };
 
 /**

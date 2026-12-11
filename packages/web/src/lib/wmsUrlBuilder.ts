@@ -31,7 +31,17 @@ import { coalesceTrackConfig, type TrackConfig } from "./trackConfig";
 // Re-export here so the line-440 callsite + any Phase 38 spec imports keep working.
 export { type TrackConfig, coalesceTrackConfig } from "./trackConfig";
 
-export type RenderMode = "raster" | "heatmap" | "classbreak" | "contour";
+export type RenderMode = "raster" | "heatmap" | "classbreak" | "contour" | "h3";
+
+/** Phase 166: H3 hexagon aggregation of a latlon layer. */
+export type H3Agg = "count" | "sum" | "avg" | "min" | "max";
+export type H3LayerConfig = {
+  agg: H3Agg;
+  /** Numeric column for sum/avg/min/max; unused for count. */
+  valueColumn?: string;
+  /** "auto" = by zoom (res 3..10); a number = fixed resolution. */
+  resolution: "auto" | number;
+};
 export type ClassbreakBreak = { value: string | number; color: string };
 
 export type PointShape =
@@ -103,6 +113,9 @@ export type MapWidgetConfig = {
   cbColumn?: string;
   cbBreakType?: "categorical" | "numerical";
   classbreaks?: ClassbreakBreak[];
+  // Phase 166: H3 hexagon params (renderMode "h3", latlon layers only). The hexagons are drawn from a
+  // runtime per-user view (h3_cell, h3_wkt, h3_value) with automatic class breaks; see lib/h3Layer.ts.
+  h3?: H3LayerConfig;
   // Contour params
   contourColor?: string;     // RRGGBB hex
   contourSmooth?: boolean;
@@ -182,6 +195,8 @@ const X_COLUMN_PARAM = "X_ATTR";
 const Y_COLUMN_PARAM = "Y_ATTR";
 const GEOMETRY_COLUMN_PARAM = "GEO_ATTR";
 const SRS_VALUE = "EPSG:3857";
+/** Phase 166: polygon column of the server-built h3 view (packages/server/src/lib/h3Sql.ts). */
+export const H3_WKT_COLUMN = "h3_wkt";
 
 // STYLES values per render mode — from Phase 11 spike notes "STYLES values per render mode" table +
 // Phase 37 spike notes ## Decision (Phase 37 Lane C lock: STYLES=cb_raster is the production CB
@@ -195,6 +210,7 @@ const STYLES_BY_MODE: Record<RenderMode, string> = {
   heatmap: "heatmap",
   classbreak: "cb_raster",   // v1.7 Phase 38 (SCHEMA-V17-03): single CB path = Lane C
   contour: "contour",
+  h3: "cb_raster",            // Phase 166: runtime class breaks over the h3 view's polygons
 };
 
 // ─── POINTOPACITY treatment ──────────────────────────────────────────────────
@@ -322,7 +338,14 @@ export function buildWmsParams(
   // ─── Spatial-mode branch ─────────────────────────────────────────────────
   // PITFALL M-04 lock: WKT and WKB both use GEO_ATTR — Kinetica server detects the
   // geometry encoding from the column's metadata type, not from the param name.
-  if (config.spatialMode === "latlon") {
+  if (config.renderMode === "h3") {
+    // Phase 166: the h3 view carries the hexagon polygon in h3_wkt (H3_CELLTOBOUNDARY). The latlon
+    // columns live on the source, not the view. X/Y are set undefined (not omitted) because OL's
+    // updateParams MERGES keys — a stale X_ATTR from a prior raster render must be overwritten.
+    params[GEOMETRY_COLUMN_PARAM] = H3_WKT_COLUMN;
+    (params as Record<string, string | undefined>)[X_COLUMN_PARAM] = undefined;
+    (params as Record<string, string | undefined>)[Y_COLUMN_PARAM] = undefined;
+  } else if (config.spatialMode === "latlon") {
     // X axis = longitude (lon), Y axis = latitude (lat) — Kinetica geographic convention
     if (config.lonColumn) params[X_COLUMN_PARAM] = config.lonColumn;
     if (config.latColumn) params[Y_COLUMN_PARAM] = config.latColumn;
@@ -405,7 +428,7 @@ export function buildWmsParams(
       typeof config.valueColumn === "string" && /^[A-Za-z_][A-Za-z0-9_]*$/.test(config.valueColumn)
         ? config.valueColumn
         : undefined;
-  } else if (config.renderMode === "classbreak") {
+  } else if (config.renderMode === "classbreak" || config.renderMode === "h3") {
     // v1.7 Phase 38 (SCHEMA-V17-03/04/05): Lane C cb_raster emission per
     // Phase 37 spike notes ## Decision. STYLES is already "cb_raster" via
     // STYLES_BY_MODE swap. Hard cutover lock: the legacy cbColumn / cbBreakType /
@@ -443,7 +466,8 @@ export function buildWmsParams(
       // SHAPE-V114-03: SHAPE* style only applies to polygon/line geometry — suppress for
       // latlon points so stale saved per-break values don't leak. Gate-only: break values
       // are untouched, so switching back to wkt/wkb restores emission.
-      if (config.spatialMode !== "latlon") {
+      // Phase 166: h3 always draws polygons (the hexagons), whatever the source layer's spatial mode.
+      if (config.spatialMode !== "latlon" || config.renderMode === "h3") {
         if (cb.breaks.some((b: CbBreak) => b.shapeLineWidth !== undefined)) {
           params.SHAPELINEWIDTHS = cb.breaks.map((b: CbBreak) => String(b.shapeLineWidth ?? 1)).join(",");
         }
