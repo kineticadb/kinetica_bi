@@ -14,8 +14,9 @@
 
 /** Locked tuple ordering — matches MapDrawToolbar render order (Pan / Info / Bbox / Lasso / Circle / Radius / Edit).
  *  Phase 158: "radius" = click-to-place circle of a typed radius; it has no OL Draw interaction.
- *  Phase 161: edit = select + reshape existing shapes; no Draw interaction. */
-export const DRAW_MODES = ["pan", "info", "bbox", "lasso", "circle", "radius", "edit"] as const;
+ *  Phase 161: edit = select + reshape existing shapes; no Draw interaction.
+ *  Phase 163: measure = distance/area measuring (MeasureController); never a filter Draw. */
+export const DRAW_MODES = ["pan", "info", "bbox", "lasso", "circle", "radius", "edit", "measure"] as const;
 
 /** Union of all seven interaction modes for a map widget. Shape["type"] is the bbox/lasso/circle/radius subset. */
 export type DrawMode = (typeof DRAW_MODES)[number];
@@ -86,6 +87,9 @@ export function buildDrawInteraction(mode: DrawMode, source: VectorSource): Draw
       return null;
     case "edit":
       // Phase 161: the renderer mounts ShapeEditInteraction for edit mode (161-03), not a Draw.
+      return null;
+    case "measure":
+      // Phase 163: MeasureController owns its own Draw + layer; nothing reaches the filter store.
       return null;
     case "pan":
     case "info":

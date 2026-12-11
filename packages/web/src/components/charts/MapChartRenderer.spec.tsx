@@ -584,6 +584,9 @@ vi.mock("./MapDrawToolbar", () => ({
         <button aria-label="Draw bounding box" onClick={() => props.onModeChange("bbox")} />
         {/* Phase 158: the real toolbar's Radius button only signals onModeChange("radius"). */}
         <button aria-label="Radius from point" onClick={() => props.onModeChange("radius")} />
+        {/* Phase 163: Pan + Measure (onModeChange only, like the real toolbar). */}
+        <button aria-label="Pan" onClick={() => props.onModeChange("pan")} />
+        <button aria-label="Measure" onClick={() => props.onModeChange("measure")} />
       </div>
     );
   }),
@@ -775,6 +778,27 @@ vi.mock("../../lib/shapeEditInteraction", () => ({
     this._opts = opts;
     this.abort = vi.fn();
     _editInstances.push(this);
+    return this;
+  }),
+}));
+
+// Phase 163: MeasureController mock — the real controller is unit-tested on a real OL map in
+// lib/measureController.spec.ts; here only the renderer wiring is asserted.
+const { _measureInstances } = vi.hoisted(() => ({ _measureInstances: [] as any[] }));
+vi.mock("../../lib/measureController", () => ({
+  MEASURE_Z_INDEX: 10002,
+  MeasureController: vi.fn().mockImplementation(function MockMeasure(this: any, map: any, opts: any) {
+    this._map = map;
+    this._opts = opts;
+    this._sketching = false;
+    this.start = vi.fn();
+    this.stop = vi.fn();
+    this.setUnits = vi.fn();
+    this.clear = vi.fn(() => opts?.onChange?.(0));
+    this.finish = vi.fn();
+    this.cancel = vi.fn(() => this._sketching);
+    this.dispose = vi.fn();
+    _measureInstances.push(this);
     return this;
   }),
 }));
@@ -8580,5 +8604,125 @@ describe("AZ auto-zoom wiring (Phase 160)", () => {
     expect(lastMockView.setZoom).not.toHaveBeenCalled();
     expect(_syncStoreState.publish).not.toHaveBeenCalled();
     expect((widget.config as { defaultView?: unknown }).defaultView).toEqual(savedDefault);
+  });
+});
+
+describe("Phase 163 measure tool (MEASURE)", () => {
+  beforeEach(() => {
+    _filterState.filters = {};
+    _filterState.filterVersion = 0;
+    _layersState.layers = [];
+    _filterViewState.views = {};
+    lastMapInstance = null;
+    lastResizeObserverCallback = null;
+    lastResizeObserverInstance = null;
+    lastDrawInstance = null;
+    allVectorLayerInstances.length = 0;
+    allVectorSourceInstances.length = 0;
+    tileLoadListeners = {};
+    allImageLayerInstances.length = 0;
+    allImageWmsInstances.length = 0;
+    lastViewportElement = null;
+    _measureInstances.length = 0;
+    vi.clearAllMocks();
+    vi.stubGlobal("ResizeObserver", MockResizeObserver);
+    useSpatialFilterStore.getState().clearAll();
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  const renderMap = async (widget = makeWidget()) =>
+    act(async () => render(<MapChartRenderer widget={widget} tables={defaultTables} />));
+  const modeOf = (container: Element) =>
+    container.querySelector("[data-testid='draw-mode-debug']")?.getAttribute("data-draw-mode");
+  const press = async (name: string) => {
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name })); });
+  };
+  const key = async (k: string) => {
+    await act(async () => { window.dispatchEvent(new KeyboardEvent("keydown", { key: k })); });
+  };
+  const ctrl = () => _measureInstances[0];
+
+  it("MEAS-R1: Measure arms distance/metric on one controller for this map; no filter shape, no filter Draw", async () => {
+    const { container } = await renderMap();
+    await press("Measure");
+    expect(modeOf(container)).toBe("measure");
+    expect(_measureInstances).toHaveLength(1);
+    expect(ctrl()._map).toBe(lastMapInstance);
+    expect(ctrl().start).toHaveBeenLastCalledWith("distance", "metric");
+    expect(screen.getByRole("group", { name: "Measure" })).toBeInTheDocument();
+    expect(lastDrawInstance).toBeNull();
+    expect(useSpatialFilterStore.getState().shapes).toHaveLength(0);
+    expect(lastMapInstance.getViewport().style.cursor).toBe("crosshair");
+  });
+
+  it("MEAS-R2: Area restarts as area; Imperial relabels via setUnits", async () => {
+    await renderMap();
+    await press("Measure");
+    await press("Measure area");
+    expect(ctrl().start).toHaveBeenLastCalledWith("area", "metric");
+    await press("Units");
+    expect(ctrl().setUnits).toHaveBeenLastCalledWith("imperial");
+    expect(_measureInstances).toHaveLength(1);
+  });
+
+  it("MEAS-R3: Clear follows the controller's count and clears it", async () => {
+    await renderMap();
+    await press("Measure");
+    const clear = () => screen.getByRole("button", { name: "Clear measurements" }) as HTMLButtonElement;
+    expect(clear().disabled).toBe(true);
+    await act(async () => { ctrl()._opts.onChange(2); });
+    expect(clear().disabled).toBe(false);
+    await press("Clear measurements");
+    expect(ctrl().clear).toHaveBeenCalledTimes(1);
+    expect(clear().disabled).toBe(true);
+  });
+
+  it("MEAS-R4: Esc mid-sketch cancels only the sketch; Esc again leaves Measure (finished ones stay)", async () => {
+    const { container } = await renderMap();
+    await press("Measure");
+    ctrl()._sketching = true;
+    await key("Escape");
+    expect(ctrl().cancel).toHaveBeenCalledTimes(1);
+    expect(modeOf(container)).toBe("measure");
+    ctrl()._sketching = false;
+    await key("Escape");
+    expect(modeOf(container)).toBe("info");
+    expect(ctrl().stop).toHaveBeenCalled();
+    expect(ctrl().clear).not.toHaveBeenCalled();
+    expect(screen.queryByRole("group", { name: "Measure" })).toBeNull();
+  });
+
+  it("MEAS-R5: Enter finishes the sketch; keys typed in a field are ignored", async () => {
+    await renderMap();
+    await press("Measure");
+    await key("Enter");
+    expect(ctrl().finish).toHaveBeenCalledTimes(1);
+    const input = document.createElement("input");
+    document.body.appendChild(input);
+    await act(async () => { input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
+    expect(ctrl().finish).toHaveBeenCalledTimes(1);
+    input.remove();
+  });
+
+  it("MEAS-R6: the map remembers Area + Imperial when Measure is armed again", async () => {
+    await renderMap();
+    await press("Measure");
+    await press("Measure area");
+    await press("Units");
+    await press("Pan");
+    expect(ctrl().stop).toHaveBeenCalled();
+    await press("Measure");
+    expect(ctrl().start).toHaveBeenLastCalledWith("area", "imperial");
+    expect(_measureInstances).toHaveLength(1);
+  });
+
+  it("MEAS-R7: unmount disposes the controller", async () => {
+    const { unmount } = await renderMap();
+    await press("Measure");
+    unmount();
+    expect(ctrl().dispose).toHaveBeenCalledTimes(1);
   });
 });

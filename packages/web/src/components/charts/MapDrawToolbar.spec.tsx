@@ -112,7 +112,7 @@ describe("MapDrawToolbar (DRAW-V15-01)", () => {
   });
 
   // Phase 158: the Radius button sits between Draw circle and Trash; the first five are unchanged.
-  it("T12: button order is Pan, Info, Bbox, Lasso, Circle, Radius, Edit, [Trash]", () => {
+  it("T12: button order is Pan, Info, Bbox, Lasso, Circle, Radius, Edit, Measure, [Trash]", () => {
     const { container } = renderToolbar({ shapesCount: 1 });
     const buttons = container.querySelectorAll("button");
     const labels = Array.from(buttons).map((b) => b.getAttribute("aria-label"));
@@ -124,6 +124,7 @@ describe("MapDrawToolbar (DRAW-V15-01)", () => {
       "Draw circle",
       "Radius from point",
       "Edit shapes",
+      "Measure",
       "Clear all shapes",
     ]);
   });
@@ -207,6 +208,7 @@ describe("MapDrawToolbar (DRAW-V15-01)", () => {
       "Draw circle",
       "Radius from point",
       "Edit shapes",
+      "Measure",
     ]);
   });
 
@@ -250,6 +252,7 @@ describe("MapDrawToolbar (DRAW-V15-01)", () => {
       ["Draw circle", "Circle filter on demo.nyctaxi"],
       ["Radius from point", "Radius filter on demo.nyctaxi"],
       ["Edit shapes", EDIT_TITLE],
+      ["Measure", "Measure distance or area (does not filter)"],
     ]);
     // Radius icon is location-crosshairs (crosshair + ring), not the old bullseye.
     const radiusSvg = screen.getByLabelText("Radius from point").querySelector("svg");
@@ -284,8 +287,9 @@ describe("MapDrawToolbar (DRAW-V15-01)", () => {
     const labels = screen.getAllByRole("button").map((b) => b.getAttribute("aria-label"));
     expect(labels.indexOf("Edit shapes")).toBe(6);
     expect(labels[5]).toBe("Radius from point");
-    expect(labels[7]).toBe("Clear all shapes");
-    expect(labels).toHaveLength(8);
+    expect(labels[7]).toBe("Measure");
+    expect(labels[8]).toBe("Clear all shapes");
+    expect(labels).toHaveLength(9);
     const svg = screen.getByLabelText("Edit shapes").querySelector("svg");
     expect(svg?.getAttribute("data-icon")).toBe("pen-to-square");
   });
@@ -320,5 +324,23 @@ describe("MapDrawToolbar (DRAW-V15-01)", () => {
   it("EDIT-TB-5: Edit shapes is enabled with tables even when there are no shapes yet", () => {
     renderToolbar({ shapesCount: 0, eligibleTargetTableNames: ["demo.nyctaxi"] });
     expect((screen.getByLabelText("Edit shapes") as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("MEAS-TB-1: Measure is the 8th button (ruler icon), after Edit shapes and before the trash", () => {
+    renderToolbar({ shapesCount: 1, eligibleTargetTableNames: ["demo.nyctaxi"] });
+    const labels = screen.getAllByRole("button").map((b) => b.getAttribute("aria-label"));
+    expect(labels.indexOf("Measure")).toBe(7);
+    expect(labels[6]).toBe("Edit shapes");
+    const svg = screen.getByLabelText("Measure").querySelector("svg");
+    expect(svg?.getAttribute("data-icon")).toBe("ruler");
+  });
+
+  it("MEAS-TB-2: Measure works without spatial tables (it filters nothing) and has its own title", () => {
+    const { onModeChange } = renderToolbar({ eligibleTargetTableNames: [] });
+    const btn = screen.getByLabelText("Measure") as HTMLButtonElement;
+    expect(btn.disabled).toBe(false);
+    expect(btn.getAttribute("title")).toBe("Measure distance or area (does not filter)");
+    fireEvent.click(btn);
+    expect(onModeChange).toHaveBeenCalledWith("measure");
   });
 });
