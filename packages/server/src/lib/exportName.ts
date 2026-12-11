@@ -8,7 +8,7 @@ const RESERVED = /[\/\\:*?"<>|]/g;
 const WIN_DEVICE = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i;
 const cap = (s: string, n: number) => Array.from(s).slice(0, n).join("");
 
-export const EXPORT_FINAL_EXTS = [".csv", ".zip", ".csv.gz"] as const; // .csv.gz: legacy pre-D-07a jobs, served + cleaned until they expire
+export const EXPORT_FINAL_EXTS = [".csv", ".zip", ".csv.gz", ".geojson"] as const; // .csv.gz: legacy pre-D-07a jobs, served + cleaned until they expire
 export const EXPORT_NAME_MAX = 200; // display name, code points
 export const EXPORT_FILE_BASE_MAX = 150; // filename base, code points (room for .zip / .csv)
 
@@ -22,7 +22,7 @@ export function exportFileBase(name: string | null | undefined): string | undefi
   if (typeof name !== "string") return undefined;
   const trimEnds = (x: string) => x.replace(/^[.\s]+|[.\s]+$/g, "");
   let s = name.normalize("NFC").replace(BIDI, "").replace(CONTROL, "-").replace(RESERVED, "-").replace(/\s+/g, " ");
-  s = trimEnds(s).replace(/\.(?:csv(?:\.gz)?|zip)$/i, "");
+  s = trimEnds(s).replace(/\.(?:csv(?:\.gz)?|zip|geojson)$/i, "");
   s = trimEnds(cap(trimEnds(s), EXPORT_FILE_BASE_MAX));
   if (WIN_DEVICE.test(s)) s += "_";
   return s === "" ? undefined : s;

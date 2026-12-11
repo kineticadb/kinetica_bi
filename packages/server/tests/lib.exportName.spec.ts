@@ -42,6 +42,10 @@ describe("exportFileBase", () => {
     expect(exportFileBase("report.ZIP")).toBe("report");
     expect(exportFileBase("a.zip.csv")).toBe("a.zip");
   });
+  it("EXPNAME-strip-geojson: a typed .geojson extension is stripped", () => {
+    expect(exportFileBase("trips.GeoJSON")).toBe("trips");
+    expect(exportFileBase("a.geojson.csv")).toBe("a.geojson");
+  });
   it("EXPNAME-file-device: windows device names", () => {
     expect(exportFileBase("CON")).toBe("CON_");
     expect(exportFileBase("nul")).toBe("nul_");

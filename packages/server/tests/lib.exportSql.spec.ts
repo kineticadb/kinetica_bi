@@ -227,3 +227,36 @@ describe("paging mechanism and batch requests", () => {
     }
   });
 });
+
+describe("unsortable tiebreak columns (165-04: Kinetica cannot ORDER BY geometry)", () => {
+  // Live UAT 2026-12-10: exporting ki_home.us_states (WKT: geometry) failed with
+  // "Unable to sort on geometry column: WKT" — for CSV on master as well as GeoJSON.
+  const geoPlan = (cfg: Record<string, unknown>, spec: Partial<ExportSpec> = {}, fileType?: "csv" | "geojson") =>
+    buildExportPlan({
+      spec: { widgetId: 7, ...spec },
+      widget: widget(cfg),
+      username: "alice",
+      jobId: JOB,
+      getTable: (id) =>
+        id === 1 ? { name: "us_states", schema: "ki_home", columns: { NAME: "string", WKT: "geometry", BLOB: "bytes", POP: "long" } } : undefined,
+      getDashboardDynamicView: () => undefined,
+      mechanism: "offset",
+      ...(fileType ? { fileType } : {}),
+    });
+
+  it("EXPSQL-unsortable-1: SELECT * tiebreak skips geometry and bytes columns (CSV)", () => {
+    const r = buildBatchRequest(geoPlan({}), ["NAME", "WKT", "BLOB", "POP"], 0, 50, 30);
+    expect(r.sql).toBe("SELECT * FROM _kbi_exp_abcdef12 ORDER BY NAME, POP");
+  });
+
+  it("EXPSQL-unsortable-2: configured columns + sort field keep only sortable tiebreaks (CSV)", () => {
+    const r = buildBatchRequest(geoPlan({ columns: "WKT,NAME,POP" }, { sortField: "POP", sortDir: "desc" }), [], 0, 50, 30);
+    expect(r.sql).toBe("SELECT WKT, NAME, POP FROM _kbi_exp_abcdef12 ORDER BY POP DESC, NAME");
+  });
+
+  it("EXPSQL-unsortable-3: the same for a GeoJSON export (extras after the columns, no geometry in ORDER BY)", () => {
+    const r = buildBatchRequest(geoPlan({}, {}, "geojson"), ["NAME", "WKT", "BLOB", "POP"], 0, 50, 30);
+    expect(r.sql).toBe("SELECT *, ST_ASGEOJSON(WKT) AS __kbi_geojson FROM _kbi_exp_abcdef12 ORDER BY NAME, POP");
+  });
+});
+

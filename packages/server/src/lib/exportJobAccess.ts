@@ -38,6 +38,8 @@ export type ExportJobDto = {
   expiresAt: string | null;
   compress: boolean;
   name: string | null;
+  /** Phase 165: absent / anything else in options_json reads as csv. */
+  fileType: "csv" | "geojson";
   dashboardName: string | null;
   widgetTitle: string | null;
 };
@@ -81,6 +83,7 @@ export const toExportJobDto = (job: ExportJob): ExportJobDto => ({
     const n = parseExportOptions(job.optionsJson).name;
     return typeof n === "string" && n.trim() !== "" ? n : null;
   })(),
+  fileType: parseExportOptions(job.optionsJson).fileType === "geojson" ? "geojson" : "csv",
   dashboardName: job.dashboardId == null ? null : (getDashboard(job.dashboardId)?.name ?? null),
   widgetTitle: job.widgetId == null ? null : (getWidget(job.widgetId)?.title ?? null),
 });

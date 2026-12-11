@@ -36,6 +36,7 @@ import { runSql, materializeFilter, dropFilterView } from "../../api/client";
 import type { WidgetDto, TableDto, ExportStartOptions } from "../../api/client";
 import ExportDialog from "../ExportDialog";
 import { buildExportRequest } from "../../lib/exportRequest";
+import { recordsGeoJsonSource } from "../../lib/exportGeo";
 import { isViewNotFoundError } from "../../lib/kineticaErrors";
 import {
   useFilterStore,
@@ -383,7 +384,7 @@ const WidgetRenderer = ({ widget, tables = [], onConfigureWidget }: WidgetRender
     // MapChartRenderer via effectiveLayers (see Phase 58 Plan 02 wiring there).
     body = <MapChartRenderer widget={effectiveWidget} tables={tables} />;
   } else if (effectiveWidget.type === "records") {
-    body = <RecordsTableRenderer widget={effectiveWidget} />;
+    body = <RecordsTableRenderer widget={effectiveWidget} tables={tables} />;
   } else if (effectiveWidget.type === "info-card") {
     // Phase 23 (CARD-V14-01): info-card short-circuits BEFORE AggregatedWidgetRenderer so it
     // does not try to read widget.config.sql (info-card defaultConfig is {} — no SQL).
@@ -2305,7 +2306,7 @@ const BigNumberRenderer = ({ data, config }: { data: Row[]; config: Record<strin
 
 const IDENT_RE = /^[a-zA-Z_][a-zA-Z0-9_.]*$/;
 
-const RecordsTableRenderer = ({ widget }: Props) => {
+const RecordsTableRenderer = ({ widget, tables = [] }: WidgetRendererProps) => {
   const cfg = widget.config ?? {};
   const table = (cfg.table as string) || "";
   const columnsRaw = ((cfg.columns as string) || "").split(",").map((c) => c.trim()).filter(Boolean);
@@ -2409,6 +2410,27 @@ const RecordsTableRenderer = ({ widget }: Props) => {
   );
   const [exporting, setExporting] = useState(false);
   const [exportDialogOpen, setExportDialogOpen] = useState(false);
+  // Phase 165: GeoJSON is offered only when the widget's registered table has geometry or lat/lon columns.
+  const geoJsonAvailable = recordsGeoJsonSource(cfg, tables) !== null;
+  const [exportFileType, setExportFileType] = useState<"csv" | "geojson">("csv");
+  const [downloadMenuOpen, setDownloadMenuOpen] = useState(false);
+  const downloadMenuRef = useRef<HTMLDivElement>(null);
+  // Click-outside + Escape dismiss — mirrors Topbar's user menu.
+  useEffect(() => {
+    if (!downloadMenuOpen) return;
+    const onMouseDown = (e: MouseEvent) => {
+      if (downloadMenuRef.current && !downloadMenuRef.current.contains(e.target as Node)) setDownloadMenuOpen(false);
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setDownloadMenuOpen(false);
+    };
+    document.addEventListener("mousedown", onMouseDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onMouseDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [downloadMenuOpen]);
   // Phase 131 D-04: exports use the SAVED widget; flag an active overlay so the dialog can say so (primitive selector).
   const overrideActive = useWidgetActionStore((s) => Object.keys(s.widgetOverrides[widget.id] ?? {}).length > 0);
   const [exportedRows, setExportedRows] = useState(0);
@@ -2519,10 +2541,16 @@ const RecordsTableRenderer = ({ widget }: Props) => {
   // Phase 131 D-01/D-03: above the in-browser cap, or with an unknown count (loading/failed), take the background route.
   const handleDownloadClick = () => {
     if (totalCount === null || totalCount > csvDownloadRowCap) {
+      setExportFileType("csv");
       setExportDialogOpen(true);
       return;
     }
     void handleDownloadCsv();
+  };
+  // Phase 165: GeoJSON is always a background export job, even for small tables.
+  const handleDownloadGeoJson = () => {
+    setExportFileType("geojson");
+    setExportDialogOpen(true);
   };
   // Phase 131 (EXPRT-V126-05): read filter/spatial state at click time (S-02), resolved exactly like the orchestrator.
   const buildExportBody = (options: ExportStartOptions) =>
@@ -2869,7 +2897,7 @@ const RecordsTableRenderer = ({ widget }: Props) => {
         </table>
       </div>
       <div className="widget-records-footer">
-        {enableCsvDownload && (
+        {enableCsvDownload && !geoJsonAvailable && (
           <button
             type="button"
             className="widget-csv-download ghost-sm"
@@ -2878,6 +2906,46 @@ const RecordsTableRenderer = ({ widget }: Props) => {
           >
             {exporting ? `Exporting… ${exportedRows.toLocaleString()} rows` : "Download"}
           </button>
+        )}
+        {enableCsvDownload && geoJsonAvailable && (
+          <div className="download-menu-container" ref={downloadMenuRef}>
+            <button
+              type="button"
+              className="widget-csv-download ghost-sm"
+              disabled={exporting}
+              aria-haspopup="menu"
+              aria-expanded={downloadMenuOpen}
+              onClick={() => setDownloadMenuOpen((o) => !o)}
+            >
+              {exporting ? `Exporting… ${exportedRows.toLocaleString()} rows` : "Download ▾"}
+            </button>
+            {downloadMenuOpen && (
+              <div className="download-menu" role="menu">
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="download-menu-item"
+                  onClick={() => {
+                    setDownloadMenuOpen(false);
+                    handleDownloadClick();
+                  }}
+                >
+                  CSV
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="download-menu-item"
+                  onClick={() => {
+                    setDownloadMenuOpen(false);
+                    handleDownloadGeoJson();
+                  }}
+                >
+                  GeoJSON
+                </button>
+              </div>
+            )}
+          </div>
         )}
         {pageClamped && (
           <span
@@ -2923,6 +2991,8 @@ const RecordsTableRenderer = ({ widget }: Props) => {
           overrideActive={overrideActive}
           dvNotReady={dynamicViewId !== undefined && recordsDvStatus !== "materialized"}
           buildRequest={buildExportBody}
+          geoJsonAvailable={geoJsonAvailable}
+          initialFileType={exportFileType}
           onPartialDownload={() => {
             void handleDownloadCsv();
           }}

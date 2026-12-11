@@ -246,6 +246,16 @@ describe("export download route", () => {
     expect(r.headers["content-disposition"]).toMatch(/Q1\.zip"/);
   });
 
+  it("EXPRT165-dl-geojson: .geojson served as application/geo+json with the display name", async () => {
+    const body = '{"type":"FeatureCollection","features":[]}\n';
+    const { id } = seedComplete("alice", body, ".geojson", '{"name":"Trips","fileType":"geojson"}');
+    const r = await get(url(id), session("alice").cookie);
+    expect(r.status).toBe(200);
+    expect(r.headers["content-type"]).toMatch(/^application\/geo\+json/);
+    expect(r.text).toBe(body);
+    expect(r.headers["content-disposition"]).toMatch(/Trips\.geojson"/);
+  });
+
   // legacy .csv.gz job (pre-D-07a): still served until it expires
   it("EXPRT129-dl-gzip: .csv.gz served as application/gzip with no content-encoding", async () => {
     const gz = zlib.gzipSync(FULL);
