@@ -894,7 +894,7 @@ export default function MapChartRenderer({ widget, tables = [] }: Props) {
       if (isBoundaryTableLayer(entry.layer)) {
         const bcfg = (entry.layer.config as Partial<MapWidgetConfig>).boundary;
         const slot = useBoundaryLayerStore.getState().slots[boundarySlot(widget.id, entry.layer.id)];
-        const cb = slot && slot.viewName && slot.hasValue ? JSON.stringify(boundaryCbConfig(slot)) : null;
+        const cb = slot && slot.viewName && slot.hasValue ? JSON.stringify(boundaryCbConfig({ ...slot, integerValues: bcfg?.points?.agg === "count" })) : null;
         return {
           ...entry,
           layer: { ...entry.layer, cb_config: cb },

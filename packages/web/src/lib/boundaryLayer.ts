@@ -47,7 +47,13 @@ function rampColors(n: number): string[] {
   return n === 1 ? [three[1]] : [three[0], three[2]];
 }
 
-export type BoundaryBreaksInput = { breaks: readonly number[]; min: number | null; max: number | null };
+export type BoundaryBreaksInput = {
+  breaks: readonly number[];
+  min: number | null;
+  max: number | null;
+  /** 167-05: values are whole numbers (Count) → a one-value class [n, n+1) is labelled "n". */
+  integerValues?: boolean;
+};
 
 /**
  * Runtime CbConfig for the boundary view: [min, b1), …, [bk, max + 1) on b_value. Polygons whose value
@@ -64,7 +70,8 @@ export function boundaryCbConfig(input: BoundaryBreaksInput): CbConfig {
   const breaks: CbBreak[] = edges.map((lo, i) => {
     const last = i === edges.length - 1;
     const hi = last ? max + 1 : edges[i + 1];
-    const label = last ? (lo === max ? fmt(lo) : `${fmt(lo)} – ${fmt(max)}`) : `${fmt(lo)} – ${fmt(hi)}`;
+    const single = input.integerValues === true && !last && hi === lo + 1;
+    const label = single ? fmt(lo) : last ? (lo === max ? fmt(lo) : `${fmt(lo)} – ${fmt(max)}`) : `${fmt(lo)} – ${fmt(hi)}`;
     const rgb = colors[i].slice(2);
     return {
       value: lo,
@@ -94,7 +101,7 @@ export function boundaryWmsInput(
   if (view.hasValue) {
     return {
       config: { ...cfg, renderMode: "boundary", tableRef: view.viewName },
-      layerJsonFields: { cb_config: JSON.stringify(boundaryCbConfig(view)), track_config: null },
+      layerJsonFields: { cb_config: JSON.stringify(boundaryCbConfig({ ...view, integerValues: cfg.boundary?.points?.agg === "count" })), track_config: null },
     };
   }
   return {
