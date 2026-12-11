@@ -70,6 +70,21 @@ describe("LayersModal", () => {
     expect(onCreate).toHaveBeenCalledTimes(1);
   });
 
+  it("Test 3b (add-layer selection): the layer created by + Add layer becomes the selected one, so edits go to it", () => {
+    const active = () => [...document.querySelectorAll(".layer-row.active")].map((e) => e.getAttribute("data-layer-id"));
+    const { rerender } = render(<LayersModal {...baseProps} layers={[mkLayer(1), mkLayer(2)]} />);
+    fireEvent.click(document.querySelectorAll(".layer-row")[1]);
+    expect(active()).toEqual(["2"]);
+    fireEvent.click(screen.getByText("+ Add layer"));
+    // The parent's POST resolves and the new layer (id 7) arrives in the list.
+    rerender(<LayersModal {...baseProps} layers={[mkLayer(1), mkLayer(2), mkLayer(7)]} />);
+    expect(active()).toEqual(["7"]);
+    // Later list changes (e.g. a patch) keep the user's choice.
+    fireEvent.click(document.querySelectorAll(".layer-row")[0]);
+    rerender(<LayersModal {...baseProps} layers={[mkLayer(1, 11), mkLayer(2), mkLayer(7)]} />);
+    expect(active()).toEqual(["1"]);
+  });
+
   it("Test 4: clicking a layer row selects it (active class) and shows Data Source picker + form in right pane", () => {
     render(<LayersModal {...baseProps} layers={[mkLayer(1)]} />);
     // With one layer, it should be auto-selected; right pane should show the Phase 35
