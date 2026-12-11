@@ -63,6 +63,12 @@ describe("BNDL-2: class config", () => {
       expect(b.shapeLineColor).toMatch(/^[0-9A-F]{8}$/i);
     }
   });
+  it("167-04 UAT: a one-value integer class (count 0) is labelled \"0\", not \"0 – 1\"", () => {
+    const cb = boundaryCbConfig({ breaks: [1, 10, 2000], min: 0, max: 490217, integerValues: true });
+    expect(cb.breaks.map((b) => b.label)).toEqual(["0", "1 – 10", "10 – 2,000", "2,000 – 490,217"]);
+    // non-integer values (e.g. averages) keep the range label
+    expect(boundaryCbConfig({ breaks: [1], min: 0, max: 9 }).breaks[0].label).toBe("0 – 1");
+  });
   it("no values → no classes", () => {
     expect(boundaryCbConfig({ breaks: [], min: null, max: null }).breaks).toEqual([]);
   });
