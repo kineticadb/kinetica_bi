@@ -23,7 +23,7 @@ const FILL_ALPHA = "B3"; // ~0.7 — polygons are larger than hexagons; the colo
 const CHORO_LINE = "B3606060";
 /** Outlines-only layer: no fill (fully transparent) + a mid-grey line that reads on light and dark basemaps. */
 export const BOUNDARY_OUTLINE_FILL = "00000000";
-export const BOUNDARY_OUTLINE_LINE = "FF7A7A7A";
+export const BOUNDARY_OUTLINE_LINE = "FF9AA0AA";
 
 const fmt = (n: number, maxFrac = 2): string => n.toLocaleString(undefined, { maximumFractionDigits: maxFrac });
 
@@ -112,8 +112,10 @@ export function boundaryWmsInput(
       wktColumn: BOUNDARY_WKT_COLUMN,
       tableRef: view.viewName,
       shapeFillColor: BOUNDARY_OUTLINE_FILL,
-      shapeLineColor: cfg.shapeLineColor ?? BOUNDARY_OUTLINE_LINE,
-      shapeLineWidth: cfg.shapeLineWidth ?? 1,
+      // 167-06 UAT: the layer's shapeLineColor is a leftover default (black) the boundaries form never
+      // shows, and black is invisible on the dark basemap — always use the outline grey.
+      shapeLineColor: BOUNDARY_OUTLINE_LINE,
+      shapeLineWidth: 2,
     },
     layerJsonFields: { cb_config: null, track_config: null },
   };
