@@ -31,7 +31,7 @@ export const H3_THEME_ID = "YlOrRd";
 export const H3_VALUE_ATTR = "h3_value";
 
 const FILL_ALPHA = "8C"; // ~0.55
-const LINE_ALPHA = "B3"; // ~0.7
+const LINE_ALPHA = "4D"; // ~0.3 — 166-04 UAT: stronger edges overpowered the basemap
 
 /** Web-Mercator ground resolution (m/px) at the equator, zoom 0. */
 const MERCATOR_M_PER_PX_Z0 = 156543.03392;
