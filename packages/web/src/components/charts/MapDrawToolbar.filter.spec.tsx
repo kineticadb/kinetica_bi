@@ -6,27 +6,32 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, fireEvent, screen, cleanup } from "@testing-library/react";
 import MapDrawToolbar from "./MapDrawToolbar";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import type { DrawMode } from "../../lib/shapeDraw";
 
 const TOOLS = ["Draw bounding box", "Draw lasso", "Draw circle", "Radius from point"];
 
-function setup(drawMode: DrawMode = "info", names: string[] = ["demo.nyctaxi"]) {
+function setup(drawMode: DrawMode = "info", names: string[] = ["demo.nyctaxi"], shapesCount = 0) {
   const onModeChange = vi.fn();
+  const onClearAll = vi.fn();
   const utils = render(
-    <MapDrawToolbar drawMode={drawMode} onModeChange={onModeChange} shapesCount={0} onClearAll={vi.fn()} eligibleTargetTableNames={names} />,
+    <MapDrawToolbar drawMode={drawMode} onModeChange={onModeChange} shapesCount={shapesCount} onClearAll={onClearAll} eligibleTargetTableNames={names} />,
   );
-  return { ...utils, onModeChange };
+  return { ...utils, onModeChange, onClearAll };
 }
+const panelLabels = () =>
+  [...screen.getByRole("group", { name: "Spatial filter tools" }).querySelectorAll("button")].map((b) => b.getAttribute("aria-label"));
 const toolbarLabels = () =>
   [...screen.getByRole("toolbar", { name: "Drawing tools" }).querySelectorAll("button")].map((b) => b.getAttribute("aria-label"));
 
 describe("FILTER-MENU", () => {
   beforeEach(() => cleanup());
 
-  it("FM-1: the toolbar is Pan, Info, Spatial filter, Edit shapes, Measure — the four tools are not in it", () => {
-    setup();
-    expect(toolbarLabels()).toEqual(["Pan", "Info", "Spatial filter", "Edit shapes", "Measure"]);
-    for (const t of TOOLS) expect(screen.queryByRole("button", { name: t })).toBeNull();
+  it("FM-1: the toolbar is Pan, Info, Spatial filter, Measure — the tools, Edit shapes and the trash are not in it", () => {
+    setup("info", ["demo.nyctaxi"], 3);
+    expect(toolbarLabels()).toEqual(["Pan", "Info", "Spatial filter", "Measure"]);
+    for (const t of [...TOOLS, "Edit shapes", "Clear all shapes"]) expect(screen.queryByRole("button", { name: t })).toBeNull();
   });
 
   it("FM-2: clicking Spatial filter arms the box tool first; its title names the tables", () => {
@@ -42,8 +47,7 @@ describe("FILTER-MENU", () => {
     const btn = screen.getByRole("button", { name: "Spatial filter" });
     expect(btn.classList.contains("is-active")).toBe(true);
     expect(btn.getAttribute("aria-expanded")).toBe("true");
-    const group = screen.getByRole("group", { name: "Spatial filter tools" });
-    expect([...group.querySelectorAll("button")].map((b) => b.getAttribute("aria-label"))).toEqual(TOOLS);
+    expect(panelLabels()).toEqual([...TOOLS, "Edit shapes"]);
     expect(screen.getByRole("button", { name: "Draw lasso" }).classList.contains("is-active")).toBe(true);
     fireEvent.click(screen.getByRole("button", { name: "Radius from point" }));
     expect(onModeChange).toHaveBeenLastCalledWith("radius");
@@ -51,8 +55,8 @@ describe("FILTER-MENU", () => {
     expect(onModeChange).toHaveBeenCalledTimes(1);
   });
 
-  it("FM-4: no side column outside the filter tools", () => {
-    for (const m of ["pan", "info", "edit", "measure"] as DrawMode[]) {
+  it("FM-4: no side column outside the filter tools and Edit shapes", () => {
+    for (const m of ["pan", "info", "measure"] as DrawMode[]) {
       cleanup();
       setup(m);
       expect(screen.queryByRole("group", { name: "Spatial filter tools" })).toBeNull();
@@ -76,10 +80,46 @@ describe("FILTER-MENU", () => {
     expect(onModeChange).not.toHaveBeenCalled();
   });
 
-  it("FM-7: the button shows a filter icon with a map-pin badge", () => {
+  it("FM-7: the button shows just the filter (funnel) icon", () => {
     setup();
-    const btn = screen.getByRole("button", { name: "Spatial filter" });
-    expect(btn.querySelector(".map-filter-icon svg[data-icon='filter']")).not.toBeNull();
-    expect(btn.querySelector(".map-filter-icon-badge[data-icon='location-dot']")).not.toBeNull();
+    const svgs = screen.getByRole("button", { name: "Spatial filter" }).querySelectorAll("svg");
+    expect([...svgs].map((x) => x.getAttribute("data-icon"))).toEqual(["filter"]);
+  });
+
+  it("FM-8 (review): Edit shapes lives in the column; arming it keeps the column open with Edit active", () => {
+    const { onModeChange } = setup("bbox");
+    fireEvent.click(screen.getByRole("button", { name: "Edit shapes" }));
+    expect(onModeChange).toHaveBeenCalledWith("edit");
+    cleanup();
+    setup("edit");
+    expect(screen.getByRole("button", { name: "Spatial filter" }).classList.contains("is-active")).toBe(true);
+    expect(screen.getByRole("button", { name: "Edit shapes" }).classList.contains("is-active")).toBe(true);
+  });
+
+  it("FM-9 (review): with shapes, the column ends with a divider and Clear all shapes", () => {
+    const { onClearAll } = setup("lasso", ["demo.nyctaxi"], 2);
+    expect(panelLabels()).toEqual([...TOOLS, "Edit shapes", "Clear all shapes"]);
+    const group = screen.getByRole("group", { name: "Spatial filter tools" });
+    expect(group.querySelector(".map-draw-toolbar-divider")).not.toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Clear all shapes" }));
+    expect(onClearAll).toHaveBeenCalledTimes(1);
+  });
+
+  it("FM-10 (review): the Spatial filter button re-arms the last FILTER tool, not Edit", () => {
+    const { rerender, onModeChange } = setup("lasso");
+    rerender(<MapDrawToolbar drawMode="edit" onModeChange={onModeChange} shapesCount={0} onClearAll={vi.fn()} eligibleTargetTableNames={["t"]} />);
+    rerender(<MapDrawToolbar drawMode="pan" onModeChange={onModeChange} shapesCount={0} onClearAll={vi.fn()} eligibleTargetTableNames={["t"]} />);
+    fireEvent.click(screen.getByRole("button", { name: "Spatial filter" }));
+    expect(onModeChange).toHaveBeenLastCalledWith("lasso");
+  });
+
+  it("FM-11 (review): the radius boxes are 28px strips joined to their button (no gap), with a notch", () => {
+    const css = readFileSync(resolve(__dirname, "../../styles/global.css"), "utf-8");
+    const rule = (sel: string) => css.match(new RegExp(`\\n${sel.replace(/[.-]/g, (c) => `\\${c}`)}\\s*\\{([^}]*)\\}`))?.[1] ?? "";
+    const strip = rule(".map-radius-inline");
+    expect(strip).toMatch(/height:\s*28px/);
+    expect(strip).toMatch(/left:\s*calc\(0\.5em \+ 2 \* 28px \+ var\(--space-2\)\)/);
+    expect(rule(".map-radius-inline::before")).toMatch(/border-right-color:\s*var\(--border\)/);
+    expect(rule(".map-radius-inline.map-radius-inline-edit")).toMatch(/top:\s*calc\(72px \+ 6 \* 28px\)/);
   });
 });
