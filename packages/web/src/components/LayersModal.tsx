@@ -86,8 +86,25 @@ export default function LayersModal({
   const draggingIdRef = useRef<number | null>(null);
   const [, forceUpdate] = useState(0);
 
+  // "+ Add layer": remember the ids that existed at the click; the first new id that shows up
+  // afterwards is the created layer and becomes the selected one (the parent's onCreate is void).
+  const pendingCreateIdsRef = useRef<Set<number> | null>(null);
+  const handleCreate = () => {
+    pendingCreateIdsRef.current = new Set(layers.map((l) => l.id));
+    onCreate();
+  };
+
   // Auto-select the first layer (or newly added blank layer) when layers change
   useEffect(() => {
+    const before = pendingCreateIdsRef.current;
+    if (before) {
+      const created = layers.find((l) => !before.has(l.id));
+      if (created) {
+        pendingCreateIdsRef.current = null;
+        if (created.id !== selectedId) setSelectedId(created.id);
+        return;
+      }
+    }
     if (selectedId === null && layers.length > 0) {
       setSelectedId(layers[0].id);
     }
@@ -378,6 +395,7 @@ export default function LayersModal({
                   <div
                     key={l.id}
                     className={`layer-row${isActive ? " active" : ""}`}
+                    data-layer-id={l.id}
                     onClick={() => setSelectedId(l.id)}
                     draggable
                     onDragStart={(e) => onDragStart(e, l.id)}
@@ -488,7 +506,7 @@ export default function LayersModal({
               })}
             </div>
             <div className="layer-list-add">
-              <button className="btn-primary" type="button" onClick={onCreate}>
+              <button className="btn-primary" type="button" onClick={handleCreate}>
                 + Add layer
               </button>
             </div>
