@@ -105,6 +105,7 @@ import {
   getShowScaleBar,
   getShowFullscreenButton,
   getShowLoadingIndicator,
+  getShowCursorCoordinates,
   getSyncViewportEnabled,
   getShowAddressSearch,
   getAutoZoomToFilteredData,
@@ -128,6 +129,7 @@ import RadiusInlineField from "./RadiusInlineField";
 import { buildRadiusShape, readShapeColors, RADIUS_DEFAULT } from "../../lib/radiusShape";
 import { useRadiusPrefStore } from "../../store/radiusPrefStore";
 import AddressSearchBox from "./AddressSearchBox";
+import { formatCursorCoords } from "../../lib/cursorCoords";
 import MapMeasurePanel from "./MapMeasurePanel";
 import { MeasureController } from "../../lib/measureController";
 import { useMeasurePrefStore, MEASURE_DEFAULT } from "../../store/measurePrefStore";
@@ -2604,6 +2606,31 @@ export default function MapChartRenderer({ widget, tables = [] }: Props) {
   }, [drawMode]);
 
   // ── Phase 158 (RADIUS-V23-02/03): toolbar mode change + popup handlers ───
+  // ── Phase 164 (CURSOR-01): cursor coordinates readout ───────────────────
+  // Written straight to the element on every pointermove — no React state, so moving the mouse
+  // never re-renders this component. Hidden until the first move and when the cursor leaves.
+  const showCursorCoords = getShowCursorCoordinates(widgetConfig as MapWidgetConfig);
+  const cursorCoordsRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    const map = mapRef.current;
+    const el = cursorCoordsRef.current;
+    if (!map || !el || !showCursorCoords) return;
+    const onMove = (e: { coordinate: number[] }) => {
+      el.textContent = formatCursorCoords(e.coordinate);
+      el.hidden = false;
+    };
+    const onLeave = () => {
+      el.hidden = true;
+    };
+    const viewport = map.getViewport();
+    map.on("pointermove", onMove as never);
+    viewport.addEventListener("mouseleave", onLeave);
+    return () => {
+      map.un("pointermove", onMove as never);
+      viewport.removeEventListener("mouseleave", onLeave);
+    };
+  }, [showCursorCoords]);
+
   // ── Phase 163 (MEASURE-01..05): measure tool ────────────────────────────
   // Armed with the remembered kind; re-armed when the kind changes. Leaving Measure only
   // disarms: finished measurements stay on the map until Clear.
@@ -3046,6 +3073,11 @@ export default function MapChartRenderer({ widget, tables = [] }: Props) {
           <span className="widget-filtering-spinner" aria-hidden="true" />
           <span>Loading…</span>
         </div>
+      )}
+
+      {/* Phase 164 (CURSOR-01): bottom-centre lat/lon readout; filled by the pointermove effect. */}
+      {showCursorCoords && (
+        <div ref={cursorCoordsRef} className="map-cursor-coords" data-testid="cursor-coords" aria-hidden="true" hidden />
       )}
 
       {/* Phase 162 (ADDR-V24-01..03): top-centre address search. */}
