@@ -65,6 +65,18 @@ import { lookupH3Cell } from "../../api/client";
 import { h3WmsInput, isH3Layer, h3CbConfig, h3ValueLabel, h3ClickAction, h3ShapeMeasurement, excludeOwnH3Shapes } from "../../lib/h3Layer";
 import { useH3LayerStore, h3Slot } from "../../store/h3LayerStore";
 import { useH3LayerViews, isH3TableLayer } from "../../hooks/useH3LayerViews";
+import { lookupBoundaryFeature } from "../../api/client";
+import {
+  boundaryWmsInput,
+  boundaryCbConfig,
+  boundaryValueLabel,
+  boundaryClickAction,
+  boundaryShapeMeasurement,
+  boundaryPointsVizKey,
+  excludeOwnBoundaryShapes,
+} from "../../lib/boundaryLayer";
+import { useBoundaryLayerStore, boundarySlot } from "../../store/boundaryLayerStore";
+import { useBoundaryLayerViews, isBoundaryTableLayer } from "../../hooks/useBoundaryLayerViews";
 import { wrapLongitude } from "../../lib/geoWrap";
 import {
   basemapDefFor,
@@ -701,6 +713,30 @@ export default function MapChartRenderer({ widget, tables = [] }: Props) {
       .join("|"),
   );
 
+  // Phase 167 (boundaries layer): same pattern — each boundaries layer's view for THIS map, rebuilt when its
+  // points source (the orchestrator's bp:<layerId> combination view) changes, plus a dep key for both WMS
+  // build sites and the legend.
+  const boundarySourceKey = useFilterCombinationStore((s) =>
+    includedLayers
+      .filter(isBoundaryTableLayer)
+      .map((l) => {
+        const hash = s.vizToHash[boundaryPointsVizKey(l.id)];
+        const entry = hash && !hash.endsWith(`:${NOFILTER_SENTINEL}`) ? s.registry[hash] : undefined;
+        return `${l.id}:${hash ?? ""}:${entry?.viewName ?? ""}:${entry?.materializeVersion ?? 0}`;
+      })
+      .join("|"),
+  );
+  useBoundaryLayerViews(widget.id, includedLayers, boundarySourceKey);
+  const boundaryViewsKey = useBoundaryLayerStore((s) =>
+    includedLayers
+      .filter(isBoundaryTableLayer)
+      .map((l) => {
+        const e = s.slots[boundarySlot(widget.id, l.id)];
+        return `${l.id}:${e?.viewName ?? ""}:${e?.version ?? 0}:${e?.status ?? ""}`;
+      })
+      .join("|"),
+  );
+
   // PITFALL S-02 lock: primitive shapesKey selector (joined ids) — Effect 7's dep array key.
   // Reads as string — never the array reference, never the whole store state.
   const shapesKey = useSpatialFilterStore((s) => s.shapes.map((sh) => sh.id).join("|"));
@@ -815,10 +851,13 @@ export default function MapChartRenderer({ widget, tables = [] }: Props) {
           .filter(isSpatialTargetEligible)
           .some((t) => t.tableId === entry.layer.table_id);
         // Phase 166: an h3 layer is never filtered by its own picked hexagons.
+        // Phase 167: same for a boundaries layer and its own picked polygons.
         activeShapes = spatialCapable
           ? isH3TableLayer(entry.layer)
             ? excludeOwnH3Shapes(spatialState.shapes, entry.layer.id)
-            : spatialState.shapes
+            : isBoundaryTableLayer(entry.layer)
+              ? excludeOwnBoundaryShapes(spatialState.shapes, entry.layer.id)
+              : spatialState.shapes
           : [];
       }
 
@@ -849,6 +888,22 @@ export default function MapChartRenderer({ widget, tables = [] }: Props) {
         };
       }
 
+      // Phase 167: a boundaries layer's classes are runtime too (server breaks over its boundary view).
+      // Outlines-only layers get an empty label (legend shows just the layer name).
+      if (isBoundaryTableLayer(entry.layer)) {
+        const bcfg = (entry.layer.config as Partial<MapWidgetConfig>).boundary;
+        const slot = useBoundaryLayerStore.getState().slots[boundarySlot(widget.id, entry.layer.id)];
+        const cb = slot && slot.viewName && slot.hasValue ? JSON.stringify(boundaryCbConfig(slot)) : null;
+        return {
+          ...entry,
+          layer: { ...entry.layer, cb_config: cb },
+          dvStatus,
+          dvReason,
+          filterSummary,
+          boundaryLabel: boundaryValueLabel(bcfg),
+        };
+      }
+
       return { ...entry, dvStatus, dvReason, filterSummary };
     });
     // legendKey is the read-trigger; includedLayerIdsForLegend is the filter trigger;
@@ -857,7 +912,7 @@ export default function MapChartRenderer({ widget, tables = [] }: Props) {
     // shapesKey drives re-computation when spatial shapes change (already subscribed above).
     // Phase 118: the live zoom is now a recomputation trigger, so zoom-activity updates live.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [legendKey, includedLayerIdsForLegend, dynamicViewsKey, filterVersion, shapesKey, currentZoomForLegend, h3ViewsKey]);
+  }, [legendKey, includedLayerIdsForLegend, dynamicViewsKey, filterVersion, shapesKey, currentZoomForLegend, h3ViewsKey, boundaryViewsKey]);
 
   // v1.7 Phase 41 (PANEL-V17-06): session-only collapse state. NOT persisted to MapWidgetConfig.
   const [legendCollapsed, setLegendCollapsed] = useState<boolean>(false);
@@ -948,8 +1003,29 @@ export default function MapChartRenderer({ widget, tables = [] }: Props) {
     }
     return null;
   };
-  // Phase 166: per-layer kind ("h3" | "std") of the OL source currently on the map.
-  const layerKindRef = useRef<Map<number, "h3" | "std">>(new Map());
+  // Phase 167: this map's boundaries layers (render order) + the in-flight polygon lookup.
+  const boundaryLayersRef = useRef<DashboardLayerDto[]>([]);
+  /** Top-most boundaries layer drawn at `zoom` with a view on screen, or null. Reads stores imperatively. */
+  const boundaryPickTarget = (zoom: number | undefined): { layer: DashboardLayerDto; viewName: string } | null => {
+    for (const layer of boundaryLayersRef.current) {
+      if (zoom !== undefined && !isLayerActiveAtZoom(layer.config as Partial<MapWidgetConfig>, zoom)) continue;
+      const e = useBoundaryLayerStore.getState().slots[boundarySlot(widget.id, layer.id)];
+      if (e && e.viewName) return { layer, viewName: e.viewName };
+    }
+    return null;
+  };
+  // Phase 166: per-layer kind of the OL source currently on the map: "h3" | "std", and (Phase 167)
+  // "bnd-v" (choropleth) / "bnd-o" (outlines) / "bnd-none" (no view yet) for boundaries layers.
+  const layerKindRef = useRef<Map<number, string>>(new Map());
+  /** Phase 167: the OL-source kind a layer needs right now (see layerKindRef). */
+  const layerKindFor = (layer: DashboardLayerDto, cfg: Partial<MapWidgetConfig>): string => {
+    if (isH3Layer(cfg)) return "h3";
+    if (isBoundaryTableLayer(layer)) {
+      const e = useBoundaryLayerStore.getState().slots[boundarySlot(widget.id, layer.id)];
+      return e && e.viewName ? (e.hasValue ? "bnd-v" : "bnd-o") : "bnd-none";
+    }
+    return "std";
+  };
 
   // GAP-24-01-A fix (Phase 24-04): per-layer ImageWMS source-listener unsubscriber map.
   // Keyed by DashboardLayer.id; value is a closure that calls source.un("imageloaderror", h)
@@ -1664,7 +1740,10 @@ export default function MapChartRenderer({ widget, tables = [] }: Props) {
       const isH3 = isH3Layer(cfg as Partial<MapWidgetConfig>);
       // A saved "h3" render mode on a non-latlon layer (form coerces it away) must never reach the WMS.
       if (!isH3 && wmsConfigInput.renderMode === "h3") wmsConfigInput.renderMode = "raster";
-      const kind = isH3 ? "h3" : "std";
+      // Phase 167: same for a saved "boundary" mode on a non-wkt / unconfigured layer.
+      const isBnd = isBoundaryTableLayer(layer);
+      if (!isBnd && wmsConfigInput.renderMode === "boundary") wmsConfigInput.renderMode = "raster";
+      const kind = layerKindFor(layer, cfg as Partial<MapWidgetConfig>);
       if (existing.has(layer.id) && layerKindRef.current.get(layer.id) !== kind) removeOlLayer(layer.id);
       layerKindRef.current.set(layer.id, kind);
 
@@ -1682,6 +1761,14 @@ export default function MapChartRenderer({ widget, tables = [] }: Props) {
         if (!h3In) continue;
         h3CbConfigJson = h3In.layerJsonFields.cb_config;
         wmsParams = buildWmsParams(h3In.config, h3Entry!.version, undefined, undefined, h3In.layerJsonFields);
+      } else if (isBnd) {
+        // Phase 167: a boundaries layer draws its server-built boundary view — choropleth (cb_raster on
+        // b_value) or outlines (raster polygons). No view yet → nothing (never the raw polygon table).
+        const bEntry = useBoundaryLayerStore.getState().slots[boundarySlot(widget.id, layer.id)];
+        const bIn = bEntry && bEntry.viewName ? boundaryWmsInput(wmsConfigInput, bEntry) : null;
+        if (!bIn) continue;
+        h3CbConfigJson = bIn.layerJsonFields.cb_config ?? "";
+        wmsParams = buildWmsParams(bIn.config, bEntry!.version, undefined, undefined, bIn.layerJsonFields);
       } else {
         // Phase 35 (DV-V16-13): 4-arg call form — buildWmsParams returns null when dv-bound
         // + non-materialized so this layer must be skipped from the visible stack.
@@ -1875,7 +1962,7 @@ export default function MapChartRenderer({ widget, tables = [] }: Props) {
     // Phase 94 (FSCOPE-V118-03): dvComboViewsKey replaces dvFilterViewsKey — dv-layer read-path
     // now reads filterCombinationStore.vizToHash["l:<id>"] (not filterViewStore.dvViews).
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [includedLayers, widgetConfig, imageLoadFunctionFor, tables, comboViewsKey, dynamicViewsKey, dvComboViewsKey, h3ViewsKey]);
+  }, [includedLayers, widgetConfig, imageLoadFunctionFor, tables, comboViewsKey, dynamicViewsKey, dvComboViewsKey, h3ViewsKey, boundaryViewsKey]);
 
   // ── Effect 3: Per-layer filter subscription (M-02 lock; fires on filterVersion + viewsKey) ──
   // PT16-E: filterVersion stays in dep array (300ms debounce window before view-store writes).
@@ -1941,6 +2028,10 @@ export default function MapChartRenderer({ widget, tables = [] }: Props) {
       let wmsParams: Record<string, string> | null;
       const isH3 = isH3Layer(cfg as Partial<MapWidgetConfig>);
       if (!isH3 && wmsConfigInput.renderMode === "h3") wmsConfigInput.renderMode = "raster";
+      const isBnd = isBoundaryTableLayer(layer);
+      if (!isBnd && wmsConfigInput.renderMode === "boundary") wmsConfigInput.renderMode = "raster";
+      // Phase 167: a source of another kind is rebuilt by Effect 2 (OL updateParams MERGES keys).
+      if (layerKindRef.current.get(layer.id) !== layerKindFor(layer, cfg as Partial<MapWidgetConfig>)) continue;
       if (isH3) {
         const h3Entry = useH3LayerStore.getState().slots[h3Slot(widget.id, layer.id)];
         const h3In =
@@ -1950,6 +2041,14 @@ export default function MapChartRenderer({ widget, tables = [] }: Props) {
         if (!h3In) continue;
         h3CbConfigJson = h3In.layerJsonFields.cb_config;
         wmsParams = buildWmsParams(h3In.config, h3Entry!.version, undefined, undefined, h3In.layerJsonFields);
+      } else if (isBnd) {
+        // Phase 167: a boundaries layer draws its server-built boundary view — choropleth (cb_raster on
+        // b_value) or outlines (raster polygons). No view yet → nothing (never the raw polygon table).
+        const bEntry = useBoundaryLayerStore.getState().slots[boundarySlot(widget.id, layer.id)];
+        const bIn = bEntry && bEntry.viewName ? boundaryWmsInput(wmsConfigInput, bEntry) : null;
+        if (!bIn) continue;
+        h3CbConfigJson = bIn.layerJsonFields.cb_config ?? "";
+        wmsParams = buildWmsParams(bIn.config, bEntry!.version, undefined, undefined, bIn.layerJsonFields);
       } else {
         // Phase 35 (DV-V16-13): 4-arg form — null = dv-bound + non-materialized; skip updateParams
         // (Effect 2 handles the layer-omission/removal side).
@@ -1982,7 +2081,7 @@ export default function MapChartRenderer({ widget, tables = [] }: Props) {
     // Phase 94 (FSCOPE-V118-03): dvComboViewsKey replaces dvFilterViewsKey — dv-layer read-path
     // now reads filterCombinationStore.vizToHash["l:<id>"] (not filterViewStore.dvViews).
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [filterVersion, comboViewsKey, dynamicViewsKey, dvComboViewsKey, includedLayers, tables, h3ViewsKey]);
+  }, [filterVersion, comboViewsKey, dynamicViewsKey, dvComboViewsKey, includedLayers, tables, h3ViewsKey, boundaryViewsKey]);
 
   // ── Effect 4: Basemap swap — swap source, NOT Map rebuild ─────────────────
   // Fires on a basemap config change OR an app-theme toggle (both move
@@ -2109,45 +2208,87 @@ export default function MapChartRenderer({ widget, tables = [] }: Props) {
   // removed. A miss does nothing. Info mode keeps its popup (Effect 6 steps aside only in Pan mode,
   // only while an h3 layer can take the click). Registered BEFORE Effect 6 so Effect 6 stays the
   // last-registered singleclick listener.
+  // Phase 167: same handler for boundaries layers — when no hexagon is hit (or there is no h3 layer),
+  // the top-most boundaries layer with a view looks up the polygon under the click and toggles it as a
+  // boundary shape (same key again → removed).
   h3LayersRef.current = includedLayers.filter(isH3TableLayer);
+  boundaryLayersRef.current = includedLayers.filter(isBoundaryTableLayer);
   const hasH3Layer = h3LayersRef.current.length > 0;
+  const hasBoundaryLayer = boundaryLayersRef.current.length > 0;
   useEffect(() => {
     const map = mapRef.current;
-    if (!map || !hasH3Layer) return;
+    if (!map || (!hasH3Layer && !hasBoundaryLayer)) return;
     const handler = async (event: { coordinate: [number, number] }) => {
       if (drawModeRef.current !== "pan") return;
       if (Date.now() - lastDrawEndAtRef.current < 350) return;
       if (!mountedRef.current) return;
-      const target = h3PickTarget(map.getView().getZoom());
-      if (!target) return;
+      const zoom = map.getView().getZoom();
+      const target = h3PickTarget(zoom);
+      const bTarget = boundaryPickTarget(zoom);
+      if (!target && !bTarget) return;
       const [rawLon, lat] = transform(event.coordinate, "EPSG:3857", "EPSG:4326") as [number, number];
       const lon = wrapLongitude(rawLon);
       h3ClickAbortRef.current?.abort();
       const ac = new AbortController();
       h3ClickAbortRef.current = ac;
+      if (target) {
+        try {
+          const hit = await lookupH3Cell(
+            { viewName: target.viewName, lon, lat, resolution: target.resolution },
+            ac.signal,
+          );
+          if (!mountedRef.current || ac.signal.aborted) return;
+          if (hit.cell !== null) {
+            const store = useSpatialFilterStore.getState();
+            const action = h3ClickAction(store.shapes, target.layer.id, hit.cell);
+            if (action.kind === "remove") {
+              store.removeShape(action.id);
+              return;
+            }
+            const h3cfg = (target.layer.config as Partial<MapWidgetConfig>).h3 ?? { agg: "count" as const, resolution: "auto" as const };
+            store.addShape({
+              type: "h3",
+              wkt: hit.wkt,
+              measurement: h3ShapeMeasurement(h3cfg, hit.value),
+              h3: { layerId: target.layer.id, cell: hit.cell },
+              drawnOnWidgetId: widget.id,
+            });
+            return;
+          }
+        } catch {
+          if (!mountedRef.current || ac.signal.aborted) return;
+          useToastStore.getState().showToast("Couldn't pick that hexagon.", "error");
+          return;
+        }
+      }
+      if (!bTarget) return;
       try {
-        const hit = await lookupH3Cell(
-          { viewName: target.viewName, lon, lat, resolution: target.resolution },
-          ac.signal,
-        );
-        if (!mountedRef.current || ac.signal.aborted || hit.cell === null) return;
+        const hit = await lookupBoundaryFeature({ viewName: bTarget.viewName, lon, lat }, ac.signal);
+        if (!mountedRef.current || ac.signal.aborted || hit.key === null) return;
         const store = useSpatialFilterStore.getState();
-        const action = h3ClickAction(store.shapes, target.layer.id, hit.cell);
+        const action = boundaryClickAction(store.shapes, bTarget.layer.id, hit.key);
         if (action.kind === "remove") {
           store.removeShape(action.id);
           return;
         }
-        const h3cfg = (target.layer.config as Partial<MapWidgetConfig>).h3 ?? { agg: "count" as const, resolution: "auto" as const };
+        const bcfg = bTarget.layer.config as Partial<MapWidgetConfig>;
         store.addShape({
-          type: "h3",
+          type: "boundary",
           wkt: hit.wkt,
-          measurement: h3ShapeMeasurement(h3cfg, hit.value),
-          h3: { layerId: target.layer.id, cell: hit.cell },
+          label: hit.label,
+          measurement: boundaryShapeMeasurement(bcfg.boundary, hit.value),
+          boundary: {
+            tableId: bTarget.layer.table_id,
+            wktColumn: bcfg.wktColumn as string,
+            keyColumn: bcfg.boundary!.keyColumn,
+            key: hit.key,
+          },
+          boundaryLayerId: bTarget.layer.id,
           drawnOnWidgetId: widget.id,
         });
       } catch {
         if (!mountedRef.current || ac.signal.aborted) return;
-        useToastStore.getState().showToast("Couldn't pick that hexagon.", "error");
+        useToastStore.getState().showToast("Couldn't pick that boundary.", "error");
       }
     };
     map.on("singleclick", handler as never);
@@ -2156,7 +2297,7 @@ export default function MapChartRenderer({ widget, tables = [] }: Props) {
       h3ClickAbortRef.current?.abort();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [widget.id, hasH3Layer]);
+  }, [widget.id, hasH3Layer, hasBoundaryLayer]);
 
   // ── Effect 6 (Phase 21 POPUP-V14-01 / V14-06): singleclick handler ────────
   // Kill switch (POPUP-V14-06): getInfoEnabled gates listener registration.
@@ -2183,7 +2324,8 @@ export default function MapChartRenderer({ widget, tables = [] }: Props) {
       if (Date.now() - lastDrawEndAtRef.current < 350) return;
 
       // Phase 166: in Pan mode a drawn h3 layer takes the click (hexagon pick), not the info popup.
-      if (mode === "pan" && h3PickTarget(map.getView().getZoom()) !== null) return;
+      // Phase 167: likewise a boundaries layer with a view (polygon pick).
+      if (mode === "pan" && (h3PickTarget(map.getView().getZoom()) !== null || boundaryPickTarget(map.getView().getZoom()) !== null)) return;
 
       if (eligibleLayers.length === 0) return;
       // GAP-24-02-A fix (Phase 24-06): defensive top-of-handler guard. The OL singleclick
