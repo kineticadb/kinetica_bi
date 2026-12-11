@@ -209,3 +209,20 @@ describe("stableComboHash aiApplied neutrality", () => {
     expect(stableComboHash("dv", 3, [ai])).toBe(stableComboHash("dv", 3, [click]));
   });
 });
+
+describe("Phase 167: boundary shapes hash by reference", () => {
+  const ref = { tableId: 9, wktColumn: "WKT", keyColumn: "NAME", key: "New York" };
+  it("BNDH-1: a boundary shape contributes its ref, not its (large) outline wkt", () => {
+    const a = stableComboHash("table", 1, [], [{ wkt: "POLYGON((0 0,1 0,1 1,0 0))", boundary: ref }]);
+    const b = stableComboHash("table", 1, [], [{ wkt: "POLYGON((5 5,6 5,6 6,5 5))", boundary: ref }]);
+    expect(a).toBe(b);
+    expect(a).toContain("b:9:WKT:NAME:New York");
+    expect(a).not.toContain("POLYGON");
+  });
+  it("BNDH-2: different keys → different hashes; plain shapes unchanged", () => {
+    const ny = stableComboHash("table", 1, [], [{ wkt: "", boundary: ref }]);
+    const nj = stableComboHash("table", 1, [], [{ wkt: "", boundary: { ...ref, key: "New Jersey" } }]);
+    expect(ny).not.toBe(nj);
+    expect(stableComboHash("table", 1, [], [{ wkt: "w1" }])).toBe("table:1:s:w1");
+  });
+});
