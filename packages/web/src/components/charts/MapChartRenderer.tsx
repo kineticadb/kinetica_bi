@@ -109,6 +109,7 @@ import {
   getShowScaleBar,
   getShowFullscreenButton,
   getShowLoadingIndicator,
+  getShowCursorCoordinates,
   getSyncViewportEnabled,
   getShowAddressSearch,
   getAutoZoomToFilteredData,
@@ -132,6 +133,10 @@ import RadiusInlineField from "./RadiusInlineField";
 import { buildRadiusShape, readShapeColors, RADIUS_DEFAULT } from "../../lib/radiusShape";
 import { useRadiusPrefStore } from "../../store/radiusPrefStore";
 import AddressSearchBox from "./AddressSearchBox";
+import { formatCursorCoords } from "../../lib/cursorCoords";
+import MapMeasurePanel from "./MapMeasurePanel";
+import { MeasureController } from "../../lib/measureController";
+import { useMeasurePrefStore, MEASURE_DEFAULT } from "../../store/measurePrefStore";
 import { useGeocodeStatusStore } from "../../store/geocodeStatusStore";
 import {
   geocodeViewFrom,
@@ -996,6 +1001,13 @@ export default function MapChartRenderer({ widget, tables = [] }: Props) {
   // previousModeRef tracks the last non-draw mode so drawend / ESC can auto-restore (DRAW-V15-02).
   // Updated ONLY when drawMode transitions to a non-draw value (pan / info); draw modes leave it alone.
   const previousModeRef = useRef<DrawMode>("info");
+  // Phase 163: the measure tool (own layer + Draw; never a filter). Created the first time
+  // Measure is armed; disposed with the map.
+  const measureRef = useRef<MeasureController | null>(null);
+  const [measureCount, setMeasureCount] = useState(0);
+  const measurePref = useMeasurePrefStore((st) => st.byWidget[widget.id]) ?? MEASURE_DEFAULT;
+  const measureUnitsRef = useRef(measurePref.units);
+  measureUnitsRef.current = measurePref.units;
 
   // ── Phase 158 (RADIUS-V23-02..05): radius-from-point arming ──────────────
   // The toolbar's Radius button opens RadiusPrompt instead of switching mode; OK arms radius
@@ -1350,6 +1362,9 @@ export default function MapChartRenderer({ widget, tables = [] }: Props) {
         try { map.removeOverlay(overlay); } catch { /* already detached; ignore */ }
       }
       shapeOverlaysRef.current.clear();
+      // Phase 163: the measure layer, Draw and labels belong to this map.
+      measureRef.current?.dispose();
+      measureRef.current = null;
       // quick-260608-j5k: drop the opt-in control handles — map.dispose() tears the controls
       // down with the map, so the next mount must start from null and re-add via the sync effect.
       scaleLineRef.current = null;
@@ -1511,7 +1526,8 @@ export default function MapChartRenderer({ widget, tables = [] }: Props) {
       drawMode === "lasso" ||
       drawMode === "circle" ||
       drawMode === "radius" ||
-      drawMode === "edit"
+      drawMode === "edit" ||
+      drawMode === "measure"
     ) return;
     previousModeRef.current = drawMode;
   }, [drawMode]);
@@ -1523,7 +1539,8 @@ export default function MapChartRenderer({ widget, tables = [] }: Props) {
     if (!viewport) return;
     const cursor =
       drawMode === "pan" ? "grab" :
-      drawMode === "bbox" || drawMode === "lasso" || drawMode === "circle" || drawMode === "radius" ? "crosshair" :
+      drawMode === "bbox" || drawMode === "lasso" || drawMode === "circle" || drawMode === "radius" ||
+      drawMode === "measure" ? "crosshair" :
       // Edit (Phase 161) and info: "". In edit mode the ShapeEditInteraction sets hover cursors.
       "";
     viewport.style.cursor = cursor;
@@ -2755,6 +2772,81 @@ export default function MapChartRenderer({ widget, tables = [] }: Props) {
   }, [drawMode]);
 
   // ── Phase 158 (RADIUS-V23-02/03): toolbar mode change + popup handlers ───
+  // ── Phase 164 (CURSOR-01): cursor coordinates readout ───────────────────
+  // Written straight to the element on every pointermove — no React state, so moving the mouse
+  // never re-renders this component. Hidden until the first move and when the cursor leaves.
+  const showCursorCoords = getShowCursorCoordinates(widgetConfig as MapWidgetConfig);
+  const cursorCoordsRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    const map = mapRef.current;
+    const el = cursorCoordsRef.current;
+    if (!map || !el || !showCursorCoords) return;
+    const onMove = (e: { coordinate: number[] }) => {
+      el.textContent = formatCursorCoords(e.coordinate);
+      el.hidden = false;
+    };
+    const onLeave = () => {
+      el.hidden = true;
+    };
+    const viewport = map.getViewport();
+    map.on("pointermove", onMove as never);
+    viewport.addEventListener("mouseleave", onLeave);
+    return () => {
+      map.un("pointermove", onMove as never);
+      viewport.removeEventListener("mouseleave", onLeave);
+    };
+  }, [showCursorCoords]);
+
+  // ── Phase 163 (MEASURE-01..05): measure tool ────────────────────────────
+  // Armed with the remembered kind; re-armed when the kind changes. Leaving Measure only
+  // disarms: finished measurements stay on the map until Clear.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    if (drawMode !== "measure") {
+      measureRef.current?.stop();
+      return;
+    }
+    if (!measureRef.current) {
+      measureRef.current = new MeasureController(map, {
+        onChange: (n) => {
+          if (mountedRef.current) setMeasureCount(n);
+        },
+      });
+    }
+    measureRef.current.start(measurePref.kind, measureUnitsRef.current);
+  }, [drawMode, measurePref.kind]);
+
+  useEffect(() => {
+    measureRef.current?.setUnits(measurePref.units);
+  }, [measurePref.units]);
+
+  // Enter finishes the sketch; Esc cancels it, or leaves Measure when nothing is being drawn.
+  useEffect(() => {
+    if (drawMode !== "measure") return;
+    const handler = (e: KeyboardEvent) => {
+      const t = e.target;
+      if (
+        t instanceof HTMLInputElement ||
+        t instanceof HTMLSelectElement ||
+        t instanceof HTMLTextAreaElement ||
+        (t instanceof HTMLElement && t.isContentEditable)
+      ) return;
+      if (e.key === "Enter") measureRef.current?.finish();
+      else if (e.key === "Escape" && !measureRef.current?.cancel()) setDrawMode(previousModeRef.current);
+    };
+    window.addEventListener("keydown", handler);
+    return () => window.removeEventListener("keydown", handler);
+  }, [drawMode]);
+
+  const setMeasurePref = useCallback(
+    (next: Partial<{ kind: "distance" | "area"; units: "metric" | "imperial" }>) => {
+      const st = useMeasurePrefStore.getState();
+      st.setPref(widget.id, { ...(st.byWidget[widget.id] ?? MEASURE_DEFAULT), ...next });
+    },
+    [widget.id],
+  );
+
   const handleModeChange = useCallback((mode: DrawMode) => {
     if (mode === "radius") {
       setRadiusPromptOpen(true);
@@ -3149,6 +3241,11 @@ export default function MapChartRenderer({ widget, tables = [] }: Props) {
         </div>
       )}
 
+      {/* Phase 164 (CURSOR-01): bottom-centre lat/lon readout; filled by the pointermove effect. */}
+      {showCursorCoords && (
+        <div ref={cursorCoordsRef} className="map-cursor-coords" data-testid="cursor-coords" aria-hidden="true" hidden />
+      )}
+
       {/* Phase 162 (ADDR-V24-01..03): top-centre address search. */}
       {searchShown && geocodeStatus && (
         <AddressSearchBox
@@ -3195,6 +3292,21 @@ export default function MapChartRenderer({ widget, tables = [] }: Props) {
         onClearAll={() => useSpatialFilterStore.getState().clearAll()}
         eligibleTargetTableNames={eligibleTargetTableNames}
       />
+
+      {/* Phase 163: Distance | Area, units and Clear, beside the Measure button. */}
+      {drawMode === "measure" && (
+        <MapMeasurePanel
+          kind={measurePref.kind}
+          units={measurePref.units}
+          count={measureCount}
+          onKind={(kind) => setMeasurePref({ kind })}
+          onUnits={(units) => setMeasurePref({ units })}
+          onClear={() => measureRef.current?.clear()}
+          onEscape={() => {
+            if (!measureRef.current?.cancel()) setDrawMode(previousModeRef.current);
+          }}
+        />
+      )}
 
       {/* Phase 158 (RADIUS-V23-05): radius for the next clicks, shown only while armed. Same
           positioned parent as the draw toolbar (its CSS offsets assume that). */}

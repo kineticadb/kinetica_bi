@@ -69,12 +69,16 @@ describe("formatArea — AREA-FMT readable area labels (161-06 operator review)"
 });
 
 describe("DRAW_MODES — readonly tuple ordering (matches toolbar render order)", () => {
-  it("DRAW_MODES is the readonly tuple ['pan','info','bbox','lasso','circle','radius','edit'] in exact order", () => {
-    expect(DRAW_MODES).toEqual(["pan", "info", "bbox", "lasso", "circle", "radius", "edit"]);
+  it("DRAW_MODES is the readonly tuple ['pan','info','bbox','lasso','circle','radius','edit','measure'] in exact order", () => {
+    expect(DRAW_MODES).toEqual(["pan", "info", "bbox", "lasso", "circle", "radius", "edit", "measure"]);
   });
 
-  it("DRAW_MODES has exactly 7 entries (Phase 161 adds edit)", () => {
-    expect(DRAW_MODES.length).toBe(7);
+  it("DRAW_MODES has exactly 8 entries (Phase 161 adds edit, 163 adds measure)", () => {
+    expect(DRAW_MODES.length).toBe(8);
+  });
+
+  it("MEAS-TB-0: measure has no filter Draw interaction (MeasureController owns its own)", () => {
+    expect(buildDrawInteraction("measure" as DrawMode, new VectorSource())).toBeNull();
   });
 
   it("RAD-LIB-9: radius has no OL Draw interaction (clicks place circles instead)", () => {

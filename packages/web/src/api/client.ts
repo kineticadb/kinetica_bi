@@ -2286,12 +2286,16 @@ export type ExportJobDto = {
   expiresAt: string | null;
   compress: boolean;
   name: string | null;
+  /** Phase 165: older servers omit it (= csv). */
+  fileType?: ExportFileType;
   dashboardName: string | null;
   widgetTitle: string | null;
 };
 
 export type ExportFormat = "raw" | "formatted";
-export type ExportStartOptions = { compress: boolean; format: ExportFormat; name: string };
+/** Phase 165: file type is NOT `format` (that is raw/formatted values). Absent = csv. */
+export type ExportFileType = "csv" | "geojson";
+export type ExportStartOptions = { compress: boolean; format: ExportFormat; name: string; fileType?: ExportFileType };
 export type StartExportBody = {
   widgetId: number;
   filters: ActiveFilter[];

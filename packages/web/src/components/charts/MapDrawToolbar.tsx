@@ -7,6 +7,8 @@
  * 158-06). It shares the drawing buttons' disable rule and targets tooltip; arming it is just onModeChange("radius") — the
  * parent (MapChartRenderer, 158-04) opens the radius popup from that handler.
  *
+ * Phase 163: "Measure" is the 8th button (ruler), always enabled; see MapMeasurePanel.
+ *
  * Phase 161 (EDIT-V24-01): "Edit shapes" is the 7th button (pen-to-square icon), after Radius and
  * before the trash. Same disable rule as the drawing buttons; it names no tables because it
  * filters nothing by itself. Its title explains the edit gestures (161-06 operator review), or
@@ -31,6 +33,7 @@ import {
   faCircle,
   faLocationCrosshairs,
   faPenToSquare,
+  faRuler,
   faTrash,
 } from "@fortawesome/free-solid-svg-icons";
 // Note: faVectorSquare is not in @fortawesome/free-solid-svg-icons at this version.
@@ -64,6 +67,8 @@ const MODE_BUTTONS: Array<{ mode: DrawMode; icon: IconDefinition; label: string;
   { mode: "circle", icon: faCircle,             label: "Draw circle",       hint: "Circle" },
   { mode: "radius", icon: faLocationCrosshairs, label: "Radius from point", hint: "Radius" },
   { mode: "edit",   icon: faPenToSquare,        label: "Edit shapes",       hint: "Edit shapes" },
+  // Phase 163: always enabled — measuring filters nothing, so it needs no spatial tables.
+  { mode: "measure", icon: faRuler,             label: "Measure",           hint: "Measure distance or area (does not filter)" },
 ];
 
 /** Edit shapes hover help (161-06): the gestures that are not otherwise discoverable. */

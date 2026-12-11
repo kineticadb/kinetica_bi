@@ -169,6 +169,9 @@ export type MapWidgetConfig = {
    *  param; default false via getShowAddressSearch in lib/mapInfoConfig.ts. The box shows
    *  only when this is on AND a geocoder provider is configured. */
   showAddressSearch?: boolean;
+  /** Phase 164 (CURSOR-01): per-map "Show cursor coordinates". Client-only, never a WMS param;
+   *  default false via getShowCursorCoordinates in lib/mapInfoConfig.ts. */
+  showCursorCoordinates?: boolean;
   /** Phase 160 (ZOOM-V24-04): opt-in "Zoom to the filtered data when filters change". Default OFF
    *  (absent = off). Client-only view behaviour — NEVER emitted as a WMS request param. */
   autoZoomToFilteredData?: boolean;

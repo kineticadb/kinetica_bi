@@ -232,6 +232,25 @@ describe("exportCleanup boot reconcile", () => {
     expect(fs.readdirSync(dir)).toEqual([`${C.id}.zip`]);
   });
 
+  it("EXPBOOT-geojson-orphans: unowned .geojson/.geojson.part removed, the owned .geojson kept", () => {
+    const A = randomUUID();
+    const B = mkTerminal("failed", 1).id;
+    const C = mkTerminal("complete", 1, true, ".geojson");
+    touch(`${A}.geojson`);
+    touch(`${B}.geojson.part`);
+    const res = reconcileExportsOnBoot();
+    expect(res.orphansRemoved).toBe(2);
+    expect(fs.readdirSync(dir)).toEqual([`${C.id}.geojson`]);
+  });
+
+  it("EXPCLEAN-geojson-remove: removeExportFiles deletes the .geojson and its .geojson.part", () => {
+    const id = randomUUID();
+    touch(`${id}.geojson`);
+    touch(`${id}.geojson.part`);
+    removeExportFiles({ id, filePath: path.join(dir, `${id}.geojson`) });
+    expect(fs.readdirSync(dir)).toEqual([]);
+  });
+
   it("EXPCLEAN-zip-remove: removeExportFiles deletes the .zip and its .zip.part", () => {
     const id = randomUUID();
     touch(`${id}.zip`);
