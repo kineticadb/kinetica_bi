@@ -7,8 +7,8 @@ const options = [
   { id: 7, name: "Pickups" },
   { id: 9, name: "Dropoffs" },
 ];
-const setup = (over: Partial<React.ComponentProps<typeof MapSwipe>> = {}) => {
-  const props = { frac: 0.5, onFrac: vi.fn(), options, pick: { left: 7, right: null }, onPick: vi.fn(), pickerTop: "calc(72px + 4 * 28px)", ...over };
+const setup = (over: Partial<Omit<React.ComponentProps<typeof MapSwipe>, "onFrac">> = {}) => {
+  const props = { frac: 0.5, onFrac: vi.fn<(f: number) => void>(), options, pick: { left: 7, right: null }, onPick: vi.fn(), pickerTop: "calc(72px + 4 * 28px)", ...over };
   render(<MapSwipe {...props} />);
   return props;
 };

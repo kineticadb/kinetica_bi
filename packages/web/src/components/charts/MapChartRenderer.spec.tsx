@@ -216,6 +216,8 @@ vi.mock("ol/Map", () => ({
     this.getView = vi.fn(() => mockView);
     this.updateSize = vi.fn();
     this.getSize = vi.fn(() => [800, 600]);
+    // Phase 169: swipe asks for a redraw when the clip or the divider changes.
+    this.render = vi.fn();
     // Edge-aware popup positioning needs click pixel coords from map.getPixelFromCoordinate.
     // For tests, return a deterministic pixel so pickPopupAnchor can compute consistently.
     this.getPixelFromCoordinate = vi.fn(() => [400, 300]);

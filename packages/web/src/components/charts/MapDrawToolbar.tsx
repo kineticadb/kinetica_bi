@@ -28,6 +28,9 @@
  * separate toolbar buttons. One "Spatial filter" button (funnel + map-pin badge) arms the tool used
  * last (box first); while any of them is armed, a side column beside it lists the four tools —
  * the same pattern as the Measure panel.
+ *
+ * Phase 169 (SWIPE-V25-01): "Swipe" (last) turns the swipe divider on/off. It is a toggle, not a
+ * draw mode — panning, Info and the filter tools keep working — so it never calls onModeChange.
  * Review (2026-12-11): Edit shapes and Clear all shapes also live in that column (it stays open while
  * editing); the icon is just the funnel. Toolbar: Pan, Info, Spatial filter, Measure.
  */
@@ -44,6 +47,7 @@ import {
   faRuler,
   faTrash,
   faFilter,
+  faTableColumns,
 } from "@fortawesome/free-solid-svg-icons";
 // Note: faVectorSquare is not in @fortawesome/free-solid-svg-icons at this version.
 // Using faCropSimple (rectangular crop/selection) as semantic equivalent for bbox drawing.
@@ -60,6 +64,12 @@ type Props = {
   // the filter buttons' hover tooltip so the user knows BEFORE drawing whether
   // their shape will actually filter anything. Empty array → action-oriented warning.
   eligibleTargetTableNames: string[];
+  /** Phase 169: show the Swipe button (the map has at least one visible layer). */
+  swipeAvailable?: boolean;
+  /** Phase 169: swipe is on. */
+  swipeOn?: boolean;
+  /** Phase 169: turn swipe on / off (a toggle, not a draw mode). */
+  onToggleSwipe?: () => void;
 };
 
 type FilterMode = "bbox" | "lasso" | "circle" | "radius";
@@ -96,6 +106,9 @@ export default function MapDrawToolbar({
   shapesCount,
   onClearAll,
   eligibleTargetTableNames,
+  swipeAvailable = false,
+  swipeOn = false,
+  onToggleSwipe,
 }: Props) {
   // Filter tools + Edit are disabled when this map has no eligible spatial targets —
   // drawing a shape would silently produce no chip and no materialize (orphan-shape UX).
@@ -153,6 +166,18 @@ export default function MapDrawToolbar({
           <FontAwesomeIcon icon={faFilter} />
         </button>
         {simple("measure")}
+        {swipeAvailable && (
+          <button
+            type="button"
+            className={`map-draw-toolbar-btn${swipeOn ? " is-active" : ""}`}
+            aria-label="Swipe"
+            aria-pressed={swipeOn}
+            title="Swipe: compare layers with a divider"
+            onClick={() => onToggleSwipe?.()}
+          >
+            <FontAwesomeIcon icon={faTableColumns} />
+          </button>
+        )}
       </div>
       {filterOn && (
         <div className="map-draw-toolbar map-filter-panel" role="group" aria-label="Spatial filter tools">
