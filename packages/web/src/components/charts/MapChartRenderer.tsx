@@ -145,6 +145,8 @@ import { useRadiusPrefStore } from "../../store/radiusPrefStore";
 import AddressSearchBox from "./AddressSearchBox";
 import { formatCursorCoords } from "../../lib/cursorCoords";
 import MapMeasurePanel from "./MapMeasurePanel";
+import MapSavedViewsPanel from "./MapSavedViewsPanel";
+import { getSavedViews, addView, renameView, deleteView, newViewId, type SavedView } from "../../lib/savedViews";
 import { MeasureController } from "../../lib/measureController";
 import { useMeasurePrefStore, MEASURE_DEFAULT } from "../../store/measurePrefStore";
 import { useGeocodeStatusStore } from "../../store/geocodeStatusStore";
@@ -2971,6 +2973,48 @@ export default function MapChartRenderer({ widget, tables = [] }: Props) {
     setDrawMode(mode);
   }, []);
 
+  // ── Phase 168 (SVIEW-V25-01..04): saved views ─────────────────────────────
+  // A column toggle, not a draw mode: Pan / Info stay usable while it is open. It never shows together
+  // with the filter or Measure columns (opening it leaves those tools; arming them closes it).
+  const savedViews = useMemo(() => getSavedViews(widgetConfig), [widgetConfig.savedViews]);
+  const saveWidgetConfig = dashboardCtx?.saveWidgetConfig;
+  const canEditViews = !!dashboardCtx?.canConfigure && !!saveWidgetConfig && widget.id > 0;
+  const viewsAvailable = canEditViews || savedViews.length > 0;
+  const [viewsOpen, setViewsOpen] = useState(false);
+  const columnMode = ["bbox", "lasso", "circle", "radius", "edit", "measure"].includes(drawMode);
+  useEffect(() => {
+    if (columnMode) setViewsOpen(false);
+  }, [columnMode]);
+  useEffect(() => {
+    if (!viewsAvailable) setViewsOpen(false);
+  }, [viewsAvailable]);
+  const toggleViews = useCallback(() => {
+    setViewsOpen((open) => {
+      if (!open && columnMode) setDrawMode(previousModeRef.current);
+      return !open;
+    });
+  }, [columnMode]);
+  const persistViews = useCallback(
+    (next: SavedView[] | null) => {
+      if (!next || !saveWidgetConfig) return;
+      saveWidgetConfig(widget.id, { savedViews: next }).catch(() => {});
+    },
+    [saveWidgetConfig, widget.id],
+  );
+  const goToView = useCallback((v: SavedView) => {
+    mapRef.current?.getView().animate({ center: v.center, zoom: v.zoom, duration: 400 });
+  }, []);
+  const saveCurrentView = useCallback(
+    (name: string) => {
+      const view = mapRef.current?.getView();
+      const center = view?.getCenter();
+      const zoom = view?.getZoom();
+      if (!center || zoom === undefined) return;
+      persistViews(addView(savedViews, { id: newViewId(), name, center: [center[0], center[1]], zoom }));
+    },
+    [persistViews, savedViews],
+  );
+
   const handleRadiusConfirm = useCallback(
     (r: RadiusChoice) => {
       useRadiusPrefStore.getState().setPref(widget.id, { value: r.value, unit: r.unit });
@@ -3407,7 +3451,23 @@ export default function MapChartRenderer({ widget, tables = [] }: Props) {
         shapesCount={shapesCount}
         onClearAll={() => useSpatialFilterStore.getState().clearAll()}
         eligibleTargetTableNames={eligibleTargetTableNames}
+        viewsAvailable={viewsAvailable}
+        viewsOpen={viewsOpen}
+        onToggleViews={toggleViews}
       />
+
+      {/* Phase 168: the saved views column beside the Saved views button. */}
+      {viewsOpen && (
+        <MapSavedViewsPanel
+          views={savedViews}
+          canEdit={canEditViews}
+          onGo={goToView}
+          onSave={saveCurrentView}
+          onRename={(id, name) => persistViews(renameView(savedViews, id, name))}
+          onDelete={(id) => persistViews(deleteView(savedViews, id))}
+          onEscape={() => setViewsOpen(false)}
+        />
+      )}
 
       {/* Phase 163: Distance | Area, units and Clear, beside the Measure button. */}
       {drawMode === "measure" && (
