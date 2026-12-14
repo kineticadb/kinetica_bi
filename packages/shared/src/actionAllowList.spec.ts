@@ -99,6 +99,13 @@ describe("validateActionPatch — positive cases", () => {
     }
   });
 
+  it("RGRM-1: the layer allow-list knows the Hexagons (h3) and Boundaries render modes", () => {
+    for (const mode of ["h3", "boundary"] as const) {
+      expect(validateActionPatch("layer", undefined, { renderMode: mode }).valid).toBe(true);
+    }
+    expect(validateActionPatch("layer", undefined, { renderMode: "hexbin" }).valid).toBe(false);
+  });
+
   it("accepts a valid layer patch with visible boolean", () => {
     const result = validateActionPatch("layer", undefined, {
       visible: true,
