@@ -145,6 +145,7 @@ import { useRadiusPrefStore } from "../../store/radiusPrefStore";
 import AddressSearchBox from "./AddressSearchBox";
 import { formatCursorCoords } from "../../lib/cursorCoords";
 import MapMeasurePanel from "./MapMeasurePanel";
+import MapGotoStrip, { type GotoTarget } from "./MapGotoStrip";
 import { MeasureController } from "../../lib/measureController";
 import { useMeasurePrefStore, MEASURE_DEFAULT } from "../../store/measurePrefStore";
 import { useGeocodeStatusStore } from "../../store/geocodeStatusStore";
@@ -3051,6 +3052,26 @@ export default function MapChartRenderer({ widget, tables = [] }: Props) {
     setRadiusPlacedFor(null);
   }, []);
 
+  // ── Phase 170 (GOTO-V25-01..03): go to coordinates ────────────────────────
+  // A strip toggle (not a draw mode), never open together with the filter / Measure columns. Going
+  // there is exactly an address-search pick of a point: same zoom rule, same pin, same
+  // "Radius filter here" action; × clears it like the search box's ×.
+  const [gotoOpen, setGotoOpen] = useState(false);
+  const gotoColumnMode = ["bbox", "lasso", "circle", "radius", "edit", "measure"].includes(drawMode);
+  useEffect(() => {
+    if (gotoColumnMode) setGotoOpen(false);
+  }, [gotoColumnMode]);
+  const toggleGoto = useCallback(() => {
+    setGotoOpen((open) => {
+      if (!open && gotoColumnMode) setDrawMode(previousModeRef.current);
+      return !open;
+    });
+  }, [gotoColumnMode]);
+  const handleGoto = useCallback(
+    (t: GotoTarget) => handleAddressPick({ label: t.label, lon: t.lon, lat: t.lat }),
+    [handleAddressPick],
+  );
+
   // Turning the setting off (or the provider going away) removes the pin.
   useEffect(() => {
     if (!searchShown) handleAddressClear();
@@ -3407,7 +3428,21 @@ export default function MapChartRenderer({ widget, tables = [] }: Props) {
         shapesCount={shapesCount}
         onClearAll={() => useSpatialFilterStore.getState().clearAll()}
         eligibleTargetTableNames={eligibleTargetTableNames}
+        gotoOpen={gotoOpen}
+        onToggleGoto={toggleGoto}
       />
+
+      {/* Phase 170: the Go to coordinates strip, attached to its button (toolbar row 5). */}
+      {gotoOpen && (
+        <MapGotoStrip
+          top="calc(72px + 4 * 28px)"
+          pinned={!!pinned}
+          onGo={handleGoto}
+          onClear={handleAddressClear}
+          onEscape={() => setGotoOpen(false)}
+          radiusAction={radiusPlacedFor ? undefined : addressRadiusAction}
+        />
+      )}
 
       {/* Phase 163: Distance | Area, units and Clear, beside the Measure button. */}
       {drawMode === "measure" && (

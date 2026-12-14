@@ -64,7 +64,7 @@ describe("PC-4 the cursor readout pastes back", () => {
 
 describe("PC-5 errors and non-coordinates", () => {
   it("out of range -> a message naming the axis", () => {
-    const r = parseCoordinates("-74.0060, 40.7128 ") as { ok: false; error: string };
+    const r = parseCoordinates("-120.5, 40.7128 ") as { ok: false; error: string };
     expect(r.ok).toBe(false);
     expect(r.error).toMatch(/Latitude must be between -90 and 90/);
     const r2 = parseCoordinates("40, 200") as { ok: false; error: string };

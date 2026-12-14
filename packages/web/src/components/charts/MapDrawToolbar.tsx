@@ -28,6 +28,9 @@
  * separate toolbar buttons. One "Spatial filter" button (funnel + map-pin badge) arms the tool used
  * last (box first); while any of them is armed, a side column beside it lists the four tools —
  * the same pattern as the Measure panel.
+ *
+ * Phase 170 (GOTO-V25-01): "Go to coordinates" (crosshairs) toggles the coordinates strip
+ * (MapGotoStrip). Not a draw mode, so it never calls onModeChange.
  * Review (2026-12-11): Edit shapes and Clear all shapes also live in that column (it stays open while
  * editing); the icon is just the funnel. Toolbar: Pan, Info, Spatial filter, Measure.
  */
@@ -44,6 +47,7 @@ import {
   faRuler,
   faTrash,
   faFilter,
+  faCrosshairs,
 } from "@fortawesome/free-solid-svg-icons";
 // Note: faVectorSquare is not in @fortawesome/free-solid-svg-icons at this version.
 // Using faCropSimple (rectangular crop/selection) as semantic equivalent for bbox drawing.
@@ -60,6 +64,10 @@ type Props = {
   // the filter buttons' hover tooltip so the user knows BEFORE drawing whether
   // their shape will actually filter anything. Empty array → action-oriented warning.
   eligibleTargetTableNames: string[];
+  /** Phase 170: the Go to coordinates strip is open. */
+  gotoOpen?: boolean;
+  /** Phase 170: open / close the Go to coordinates strip (shown when provided; not a draw mode). */
+  onToggleGoto?: () => void;
 };
 
 type FilterMode = "bbox" | "lasso" | "circle" | "radius";
@@ -96,6 +104,8 @@ export default function MapDrawToolbar({
   shapesCount,
   onClearAll,
   eligibleTargetTableNames,
+  gotoOpen = false,
+  onToggleGoto,
 }: Props) {
   // Filter tools + Edit are disabled when this map has no eligible spatial targets —
   // drawing a shape would silently produce no chip and no materialize (orphan-shape UX).
@@ -153,6 +163,18 @@ export default function MapDrawToolbar({
           <FontAwesomeIcon icon={faFilter} />
         </button>
         {simple("measure")}
+        {onToggleGoto && (
+          <button
+            type="button"
+            className={`map-draw-toolbar-btn${gotoOpen ? " is-active" : ""}`}
+            aria-label="Go to coordinates"
+            aria-expanded={gotoOpen}
+            title="Go to coordinates"
+            onClick={onToggleGoto}
+          >
+            <FontAwesomeIcon icon={faCrosshairs} />
+          </button>
+        )}
       </div>
       {filterOn && (
         <div className="map-draw-toolbar map-filter-panel" role="group" aria-label="Spatial filter tools">

@@ -9201,7 +9201,7 @@ describe("MapChartRenderer — Phase 170 go to coordinates", () => {
       fireEvent.change(f, { target: { value: "40.7128, -74.0060" } });
       fireEvent.keyDown(f, { key: "Enter" });
     });
-    expect(lastMockView.animate).toHaveBeenCalledWith(expect.objectContaining({ zoom: 15 }));
+    expect(lastMockView.animate).toHaveBeenCalledWith(expect.objectContaining({ zoom: 16 })); // PICK_POINT_MIN_ZOOM (same as address search)
     // A pin is down: the strip offers the address-search "Radius filter here" action.
     expect(screen.getByRole("button", { name: /^Radius filter here/ })).toBeInTheDocument();
   });
