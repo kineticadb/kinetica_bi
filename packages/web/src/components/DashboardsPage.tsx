@@ -2,7 +2,7 @@ import React, { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useR
 import { createPortal } from "react-dom";
 import { useAuthStore } from "../store/auth";
 import { PERMISSIONS } from "../lib/permissions";
-import { layersUsingTable, tableRemovalWarning } from "../lib/tableUsage";
+import { layersUsingTable, tableRemovalWarning, widgetsUsingTable } from "../lib/tableUsage";
 import {
   listDashboards,
   createDashboard,
@@ -2226,6 +2226,7 @@ const DashboardOpen = ({
         <TablePickerModal
           associatedTables={associatedTables}
           layers={savedLayers}
+          widgets={widgets}
           onAdd={handleAddTable}
           onRemove={handleRemoveTable}
           onClose={() => setShowTableModal(false)}
@@ -2390,6 +2391,7 @@ const breakAtUnderscores = (text: string) =>
 export const TablePickerModal = ({
   associatedTables,
   layers = [],
+  widgets = [],
   onAdd,
   onRemove,
   onClose
@@ -2397,6 +2399,8 @@ export const TablePickerModal = ({
   associatedTables: TableDto[];
   /** Dashboard map layers: removing a table they draw from warns and names them first. */
   layers?: readonly DashboardLayerDto[];
+  /** Dashboard widgets: chart / table widgets bound to the table are named too. */
+  widgets?: readonly WidgetDto[];
   onAdd: (tableId: number) => void;
   onRemove: (tableId: number) => void;
   onClose: () => void;
@@ -2445,7 +2449,7 @@ export const TablePickerModal = ({
                 <span>Actions</span>
               </div>
               {associatedTables.map((t) => {
-                const warning = confirmingId === t.id ? tableRemovalWarning(layersUsingTable(layers, t)) : null;
+                const warning = confirmingId === t.id ? tableRemovalWarning(layersUsingTable(layers, t), widgetsUsingTable(widgets, t)) : null;
                 return (
                 <Fragment key={t.id}>
                 <div className="ds-row dash-tables-grid">
