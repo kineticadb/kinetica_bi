@@ -2988,6 +2988,16 @@ export default function MapChartRenderer({ widget, tables = [] }: Props) {
   useEffect(() => {
     if (!viewsAvailable) setViewsOpen(false);
   }, [viewsAvailable]);
+  // Esc closes the column wherever focus is (after "Keep" the focused button is gone). An Esc inside
+  // a row's name input is stopped there and only cancels that edit.
+  useEffect(() => {
+    if (!viewsOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setViewsOpen(false);
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [viewsOpen]);
   const toggleViews = useCallback(() => {
     setViewsOpen((open) => {
       if (!open && columnMode) setDrawMode(previousModeRef.current);
