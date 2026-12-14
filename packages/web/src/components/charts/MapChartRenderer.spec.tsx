@@ -9146,4 +9146,23 @@ describe("Phase 167 MCR-BND: boundaries layer", () => {
     shapes = useSpatialFilterStore.getState().shapes;
     expect(shapes).toHaveLength(0);
   });
+
+  it("BOP-3: an outlines-only pick shows the polygon's name on its pill, not the word Boundary", async () => {
+    useSpatialFilterStore.getState().clearAll();
+    _materializeBoundaryMock.mockResolvedValue(ready(OVIEW, []));
+    _lookupBoundaryMock.mockResolvedValue({ key: "BK", label: "Brooklyn", wkt: "POLYGON((0 0,1 0,1 1,0 0))", value: null });
+    _layersState.layers = [bndLayer(false)];
+    const container = await mount();
+    await act(async () => {
+      container.querySelector(".widget-map-canvas")!.dispatchEvent(new CustomEvent("setdrawmode", { detail: "pan", bubbles: false }));
+    });
+    for (const h of [...(lastMapInstance?._singleclickHandlers ?? [])]) {
+      await act(async () => { await h({ coordinate: [111320, 222640], pixel: [10, 10] }); });
+    }
+    await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+    const shapes = useSpatialFilterStore.getState().shapes;
+    expect(shapes).toHaveLength(1);
+    expect(shapes[0]).toMatchObject({ type: "boundary", label: "Brooklyn", measurement: "Brooklyn" });
+    useSpatialFilterStore.getState().clearAll();
+  });
 });

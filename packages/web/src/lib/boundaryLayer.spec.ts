@@ -111,7 +111,15 @@ describe("BNDL-4: labels", () => {
     expect(boundaryShapeMeasurement({ keyColumn: "K", points: pts }, 1)).toBe("1 row");
     expect(boundaryShapeMeasurement({ keyColumn: "K", points: { ...pts, agg: "avg", valueColumn: "fare" } }, 12.5)).toBe("Average 12.5");
     expect(boundaryShapeMeasurement({ keyColumn: "K", points: { ...pts, agg: "avg", valueColumn: "fare" } }, null)).toBe("No data");
+  });
+
+  it("BOP-1: an outline-only pick is measured by the polygon's name (not the word Boundary)", () => {
+    expect(boundaryShapeMeasurement({ keyColumn: "K" }, null, "Brooklyn")).toBe("Brooklyn");
+    // No name back from the server: fall back to the layer kind.
+    expect(boundaryShapeMeasurement({ keyColumn: "K" }, null, "")).toBe("Boundary");
     expect(boundaryShapeMeasurement({ keyColumn: "K" }, null)).toBe("Boundary");
+    // With a value the name is NOT the measurement.
+    expect(boundaryShapeMeasurement({ keyColumn: "K", points: pts }, 1, "Brooklyn")).toBe("1 row");
   });
 });
 

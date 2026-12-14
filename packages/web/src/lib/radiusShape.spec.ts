@@ -104,6 +104,11 @@ describe("radiusShape — Phase 158", () => {
     expect(shapeChipText({ label: "Bbox 1", measurement: "5 km × 3 km" })).toBe("Bbox 1 (5 km × 3 km)");
   });
 
+  it("BOP-2: shapeChipText shows the label alone when the measurement repeats it (outline-only boundary)", () => {
+    expect(shapeChipText({ label: "Brooklyn", measurement: "Brooklyn" })).toBe("Brooklyn");
+    expect(shapeChipText({ label: "Brooklyn", measurement: "1,204 rows" })).toBe("Brooklyn (1,204 rows)");
+  });
+
   // Phase 158-06 (operator review): ONE palette for every drawn shape, from --accent-2.
   it("R6-COLORS: readShapeColors reads --accent-2 (stroke, 10% / 25% fill) and a --bg edge", () => {
     const el = document.createElement("div");
