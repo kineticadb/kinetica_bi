@@ -135,7 +135,23 @@ async function renderLine(config: Record<string, unknown>, rows: R[]) {
   const sql = Array.isArray(config.groupByColumns) && (config.groupByColumns as string[]).length >= 2 ? MULTI_SQL : SINGLE_SQL;
   const utils = render(wrap(<WidgetRenderer widget={makeWidget({ sql, ...config })} />));
   await waitFor(() => expect(captured.LineChart ?? captured.AreaChart).toBeTruthy());
+  await settle();
   return utils;
+}
+
+/**
+ * The first chart render is not the final one: the width measurement and store reloads re-render it
+ * (e.g. angle -45 then none; Y title "Fare ($)" then "Sum of fare"). Flush until no new chart render
+ * lands, so assertions never read an in-between render (flaky on slow CI runners).
+ */
+async function settle(): Promise<void> {
+  const renders = () => (captured.LineChart?.length ?? 0) + (captured.AreaChart?.length ?? 0);
+  for (let i = 0, prev = -1; i < 20 && renders() !== prev; i++) {
+    prev = renders();
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 0));
+    });
+  }
 }
 
 function chartKids(): { chart: Record<string, unknown>; kids: React.ReactElement[]; name: string } {
