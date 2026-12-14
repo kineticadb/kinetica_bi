@@ -184,7 +184,7 @@ const LAYER_ALLOW_LIST: FieldDescriptors = {
   // WMS render mode — NESTED in layer.config (wmsUrlBuilder reads config.renderMode)
   // camelCase (renderMode) is the REAL field name. Phase 58 had this wrong.
   renderMode: {
-    schema: z.enum(["raster", "heatmap", "classbreak", "contour"]),
+    schema: z.enum(["raster", "heatmap", "classbreak", "contour", "h3", "boundary"]),
     location: "layer.config",
   },
   // Layer visibility — NESTED in layer.config (layerVisibility.ts reads config.visible)
