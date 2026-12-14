@@ -2265,7 +2265,7 @@ export default function MapChartRenderer({ widget, tables = [] }: Props) {
           type: "boundary",
           wkt: hit.wkt,
           label: hit.label,
-          measurement: boundaryShapeMeasurement(bcfg.boundary, hit.value),
+          measurement: boundaryShapeMeasurement(bcfg.boundary, hit.value, hit.label),
           boundary: {
             tableId: bTarget.layer.table_id,
             wktColumn: bcfg.wktColumn as string,

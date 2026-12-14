@@ -81,9 +81,12 @@ export function buildRadiusShape(args: { lon: number; lat: number; radiusM: numb
   };
 }
 
-/** Chip text: a radius shape's label already holds its size; other shapes add "(measurement)". */
+/**
+ * Chip text: a radius shape's label already holds its size; other shapes add "(measurement)",
+ * unless the measurement just repeats the label (outline-only boundary: both are the polygon's name).
+ */
 export function shapeChipText(shape: Pick<Shape, "label" | "measurement"> & { circle?: unknown }): string {
-  if (shape.circle) return shape.label;
+  if (shape.circle || shape.measurement === shape.label) return shape.label;
   return `${shape.label} (${shape.measurement})`;
 }
 
