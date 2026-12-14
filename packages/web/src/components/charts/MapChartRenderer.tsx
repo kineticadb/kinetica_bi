@@ -145,6 +145,8 @@ import { useRadiusPrefStore } from "../../store/radiusPrefStore";
 import AddressSearchBox from "./AddressSearchBox";
 import { formatCursorCoords } from "../../lib/cursorCoords";
 import MapMeasurePanel from "./MapMeasurePanel";
+import MapSavedViewsPanel from "./MapSavedViewsPanel";
+import { getSavedViews, addView, renameView, deleteView, newViewId, type SavedView } from "../../lib/savedViews";
 import MapSwipe from "./MapSwipe";
 import { getRenderPixel } from "ol/render";
 import {
@@ -2983,6 +2985,58 @@ export default function MapChartRenderer({ widget, tables = [] }: Props) {
     setDrawMode(mode);
   }, []);
 
+  // ── Phase 168 (SVIEW-V25-01..04): saved views ─────────────────────────────
+  // A column toggle, not a draw mode: Pan / Info stay usable while it is open. It never shows together
+  // with the filter or Measure columns (opening it leaves those tools; arming them closes it).
+  const savedViews = useMemo(() => getSavedViews(widgetConfig), [widgetConfig.savedViews]);
+  const saveWidgetConfig = dashboardCtx?.saveWidgetConfig;
+  const canEditViews = !!dashboardCtx?.canConfigure && !!saveWidgetConfig && widget.id > 0;
+  const viewsAvailable = canEditViews || savedViews.length > 0;
+  const [viewsOpen, setViewsOpen] = useState(false);
+  const columnMode = ["bbox", "lasso", "circle", "radius", "edit", "measure"].includes(drawMode);
+  useEffect(() => {
+    if (columnMode) setViewsOpen(false);
+  }, [columnMode]);
+  useEffect(() => {
+    if (!viewsAvailable) setViewsOpen(false);
+  }, [viewsAvailable]);
+  // Esc closes the column wherever focus is (after "Keep" the focused button is gone). An Esc inside
+  // a row's name input is stopped there and only cancels that edit.
+  useEffect(() => {
+    if (!viewsOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setViewsOpen(false);
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [viewsOpen]);
+  const toggleViews = useCallback(() => {
+    setViewsOpen((open) => {
+      if (!open && columnMode) setDrawMode(previousModeRef.current);
+      return !open;
+    });
+  }, [columnMode]);
+  const persistViews = useCallback(
+    (next: SavedView[] | null) => {
+      if (!next || !saveWidgetConfig) return;
+      saveWidgetConfig(widget.id, { savedViews: next }).catch(() => {});
+    },
+    [saveWidgetConfig, widget.id],
+  );
+  const goToView = useCallback((v: SavedView) => {
+    mapRef.current?.getView().animate({ center: v.center, zoom: v.zoom, duration: 400 });
+  }, []);
+  const saveCurrentView = useCallback(
+    (name: string) => {
+      const view = mapRef.current?.getView();
+      const center = view?.getCenter();
+      const zoom = view?.getZoom();
+      if (!center || zoom === undefined) return;
+      persistViews(addView(savedViews, { id: newViewId(), name, center: [center[0], center[1]], zoom }));
+    },
+    [persistViews, savedViews],
+  );
+
   // ── Phase 169 (SWIPE-V25-01..05): swipe ───────────────────────────────────
   // A toggle (not a draw mode). Left layer drawn only left of the divider, Right layer only right of
   // it, every other layer on both sides. Session only. The clip runs on each OpenLayers layer's own
@@ -3481,12 +3535,30 @@ export default function MapChartRenderer({ widget, tables = [] }: Props) {
         shapesCount={shapesCount}
         onClearAll={() => useSpatialFilterStore.getState().clearAll()}
         eligibleTargetTableNames={eligibleTargetTableNames}
+        viewsAvailable={viewsAvailable}
+        viewsOpen={viewsOpen}
+        onToggleViews={toggleViews}
         swipeAvailable={swipeAvailable}
         swipeOn={swipeOn}
         onToggleSwipe={toggleSwipe}
       />
 
-      {/* Phase 169: swipe divider + Left / Right picker (attached to the Swipe button, toolbar row 5). */}
+      {/* Phase 168: the saved views column beside the Saved views button. */}
+      {viewsOpen && (
+        <MapSavedViewsPanel
+          views={savedViews}
+          canEdit={canEditViews}
+          onGo={goToView}
+          onSave={saveCurrentView}
+          onRename={(id, name) => persistViews(renameView(savedViews, id, name))}
+          onDelete={(id) => persistViews(deleteView(savedViews, id))}
+          onEscape={() => setViewsOpen(false)}
+        />
+      )}
+
+      {/* Phase 169: swipe divider + Left / Right picker, attached to the Swipe button (the row after Saved
+          views when that button shows). The picker hides while the saved views column (which would cover
+          it) is open; the divider keeps working. */}
       {swipeOn && (
         <MapSwipe
           frac={swipeFrac}
@@ -3494,7 +3566,8 @@ export default function MapChartRenderer({ widget, tables = [] }: Props) {
           options={swipeOptions}
           pick={swipePick}
           onPick={(side, id) => setSwipePick((p) => setSwipeSide(p, side, id))}
-          pickerTop="calc(72px + 4 * 28px)"
+          pickerTop={`calc(72px + ${viewsAvailable ? 5 : 4} * 28px)`}
+          showPicker={!viewsOpen}
         />
       )}
 

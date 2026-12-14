@@ -20,11 +20,13 @@ type Props = {
   onPick: (side: SwipeSide, id: number | null) => void;
   /** CSS `top` of the picker strip (the Swipe button's row in the toolbar). */
   pickerTop: string;
+  /** False while another column covers the picker's place (the divider stays). Default true. */
+  showPicker?: boolean;
 };
 
 const stop = (e: SyntheticEvent) => e.stopPropagation();
 
-export default function MapSwipe({ frac, onFrac, options, pick, onPick, pickerTop }: Props) {
+export default function MapSwipe({ frac, onFrac, options, pick, onPick, pickerTop, showPicker = true }: Props) {
   const rootRef = useRef<HTMLDivElement>(null);
   const dragCleanupRef = useRef<(() => void) | null>(null);
   useEffect(() => () => dragCleanupRef.current?.(), []);
@@ -103,6 +105,7 @@ export default function MapSwipe({ frac, onFrac, options, pick, onPick, pickerTo
           </div>
         </div>
       </div>
+      {showPicker && (
       <div
         className="map-swipe-picker"
         role="group"
@@ -116,6 +119,7 @@ export default function MapSwipe({ frac, onFrac, options, pick, onPick, pickerTo
         {select("left", "Left layer")}
         {select("right", "Right layer")}
       </div>
+      )}
     </>
   );
 }

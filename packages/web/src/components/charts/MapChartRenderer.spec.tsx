@@ -16,7 +16,7 @@
  *   Plus: ResizeObserver, XHR imageLoadFunction, error overlay, basemap swap
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { render, screen, fireEvent, act, within } from "@testing-library/react";
+import { render, screen, fireEvent, act, within, cleanup } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { WidgetDto, DashboardLayerDto, TableDto } from "../../api/client";
 // Phase 61 GAP-61-01: real widgetActionStore (NOT mocked) — drive a runtime layer
@@ -640,6 +640,10 @@ vi.mock("./MapDrawToolbar", () => ({
         {/* Phase 163: Pan + Measure (onModeChange only, like the real toolbar). */}
         <button aria-label="Pan" onClick={() => props.onModeChange("pan")} />
         <button aria-label="Measure" onClick={() => props.onModeChange("measure")} />
+        {/* Phase 168: Saved views is a column toggle (not a draw mode). */}
+        {props.viewsAvailable && (
+          <button aria-label="Saved views" aria-expanded={!!props.viewsOpen} onClick={props.onToggleViews} />
+        )}
         {/* Phase 169: Swipe is a toggle (not a draw mode). */}
         {props.swipeAvailable && <button aria-label="Swipe" aria-pressed={!!props.swipeOn} onClick={props.onToggleSwipe} />}
       </div>
@@ -9181,6 +9185,100 @@ describe("Phase 167 MCR-BND: boundaries layer", () => {
 });
 
 /* ------------------------------------------------------------------ */
+/*  Phase 168 (SVIEW-V25-01..04): saved views                          */
+/* ------------------------------------------------------------------ */
+describe("MapChartRenderer — Phase 168 saved views", () => {
+  const VIEWS = [
+    { id: "a", name: "Manhattan", center: [-8235000, 4975000], zoom: 12 },
+    { id: "b", name: "JFK", center: [-8221000, 4955000], zoom: 13.5 },
+  ];
+  beforeEach(() => {
+    _filterState.filters = {};
+    _layersState.layers = [];
+    lastMapInstance = null;
+    lastMockView = null;
+    vi.clearAllMocks();
+    vi.stubGlobal("ResizeObserver", MockResizeObserver);
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  const mount = async (config: Record<string, unknown>, ctx: { canConfigure?: boolean; saveWidgetConfig?: any } = {}) => {
+    let utils!: ReturnType<typeof render>;
+    await act(async () => {
+      utils = render(
+        <DashboardContextProvider dashboardId={1} widgets={[]} dynamicViews={[]} retryDynamicView={() => {}} {...ctx}>
+          <MapChartRenderer widget={makeWidget(config)} tables={defaultTables} />
+        </DashboardContextProvider>,
+      );
+    });
+    return utils;
+  };
+  const press = async (name: string) => {
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name })); });
+  };
+
+  it("SVR-1 viewer + no views: no Saved views button", async () => {
+    await mount({});
+    expect(screen.queryByRole("button", { name: "Saved views" })).toBeNull();
+  });
+
+  it("SVR-2 viewer with views: opens the list; a name animates the map to that view", async () => {
+    await mount({ savedViews: VIEWS });
+    await press("Saved views");
+    expect(screen.getByRole("group", { name: "Saved views" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Save current view" })).toBeNull();
+    await press("Go to JFK");
+    expect(lastMockView.animate).toHaveBeenCalledWith(expect.objectContaining({ center: VIEWS[1].center, zoom: 13.5 }));
+    await press("Saved views");
+    expect(screen.queryByRole("group", { name: "Saved views" })).toBeNull();
+  });
+
+  it("SVR-3 editor saves the current view into the widget config", async () => {
+    const saveWidgetConfig = vi.fn().mockResolvedValue(undefined);
+    await mount({ savedViews: VIEWS }, { canConfigure: true, saveWidgetConfig });
+    await press("Saved views");
+    await press("Save current view");
+    const input = screen.getByRole("textbox", { name: "New view name" });
+    await act(async () => { fireEvent.keyDown(input, { key: "Enter" }); });
+    expect(saveWidgetConfig).toHaveBeenCalledTimes(1);
+    const [id, patch] = saveWidgetConfig.mock.calls[0];
+    expect(id).toBe(10);
+    expect(patch.savedViews).toHaveLength(3);
+    expect(patch.savedViews[2]).toMatchObject({ name: "View 3", center: [100, 200], zoom: 10 });
+    expect(patch.savedViews.slice(0, 2)).toEqual(VIEWS);
+  });
+
+  it("SVR-4 editor with no views still gets the button; delete writes the shorter list", async () => {
+    const saveWidgetConfig = vi.fn().mockResolvedValue(undefined);
+    await mount({}, { canConfigure: true, saveWidgetConfig });
+    expect(screen.getByRole("button", { name: "Saved views" })).toBeInTheDocument();
+    cleanup();
+    await mount({ savedViews: VIEWS }, { canConfigure: true, saveWidgetConfig });
+    await press("Saved views");
+    await press("Delete Manhattan");
+    await press("Confirm delete Manhattan");
+    expect(saveWidgetConfig).toHaveBeenCalledWith(10, { savedViews: [VIEWS[1]] });
+  });
+
+  it("SVR-6 Esc closes the column even when focus is outside it (e.g. after Keep)", async () => {
+    await mount({ savedViews: VIEWS });
+    await press("Saved views");
+    await act(async () => { fireEvent.keyDown(document.body, { key: "Escape" }); });
+    expect(screen.queryByRole("group", { name: "Saved views" })).toBeNull();
+  });
+
+  it("SVR-5 the column and the Measure column never show together", async () => {
+    await mount({ savedViews: VIEWS });
+    await press("Measure");
+    await press("Saved views");
+    expect(screen.getByRole("group", { name: "Saved views" })).toBeInTheDocument();
+    expect(screen.getByRole("toolbar", { name: "Drawing tools" }).getAttribute("data-draw-mode")).not.toBe("measure");
+    await press("Measure");
+    expect(screen.queryByRole("group", { name: "Saved views" })).toBeNull();
+  });
+});
+
+/* ------------------------------------------------------------------ */
 /*  Phase 169 (SWIPE-V25-01..05): swipe                                */
 /* ------------------------------------------------------------------ */
 describe("MapChartRenderer — Phase 169 swipe", () => {
@@ -9253,5 +9351,18 @@ describe("MapChartRenderer — Phase 169 swipe", () => {
     expect(moves).toEqual([[0, 0], [400, 0], [400, 400], [0, 400]]);
     olLayer(0)._listeners.postrender[0](ev);
     expect(ctx.restore).toHaveBeenCalled();
+  });
+
+  it("SWR-5 (stack) with Saved views shown, the picker sits one row lower and hides while that column is open", async () => {
+    await act(async () => {
+      render(<MapChartRenderer widget={makeWidget({ savedViews: [{ id: "a", name: "A", center: [0, 0], zoom: 3 }] })} tables={defaultTables} />);
+    });
+    await press("Swipe");
+    expect(screen.getByRole("group", { name: "Swipe layers" }).style.top).toBe("calc(212px)"); // 72px + 5 × 28px (jsdom folds the calc)
+    await press("Saved views");
+    expect(screen.queryByRole("group", { name: "Swipe layers" })).toBeNull();
+    expect(screen.getByRole("slider", { name: "Swipe divider" })).toBeInTheDocument();
+    await press("Saved views");
+    expect(screen.getByRole("group", { name: "Swipe layers" })).toBeInTheDocument();
   });
 });

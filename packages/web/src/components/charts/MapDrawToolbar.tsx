@@ -29,6 +29,9 @@
  * last (box first); while any of them is armed, a side column beside it lists the four tools —
  * the same pattern as the Measure panel.
  *
+ * Phase 168 (SVIEW-V25-01): "Saved views" (bookmark) below Measure toggles the saved views column
+ * (MapSavedViewsPanel). It is not a draw mode, so it never calls onModeChange.
+ *
  * Phase 169 (SWIPE-V25-01): "Swipe" (last) turns the swipe divider on/off. It is a toggle, not a
  * draw mode — panning, Info and the filter tools keep working — so it never calls onModeChange.
  * Review (2026-12-11): Edit shapes and Clear all shapes also live in that column (it stays open while
@@ -47,6 +50,7 @@ import {
   faRuler,
   faTrash,
   faFilter,
+  faBookmark,
   faTableColumns,
 } from "@fortawesome/free-solid-svg-icons";
 // Note: faVectorSquare is not in @fortawesome/free-solid-svg-icons at this version.
@@ -64,6 +68,12 @@ type Props = {
   // the filter buttons' hover tooltip so the user knows BEFORE drawing whether
   // their shape will actually filter anything. Empty array → action-oriented warning.
   eligibleTargetTableNames: string[];
+  /** Phase 168: show the "Saved views" button (the map has views, or the user can save one). */
+  viewsAvailable?: boolean;
+  /** Phase 168: the saved views column is open. */
+  viewsOpen?: boolean;
+  /** Phase 168: open / close the saved views column (a toggle, not a draw mode). */
+  onToggleViews?: () => void;
   /** Phase 169: show the Swipe button (the map has at least one visible layer). */
   swipeAvailable?: boolean;
   /** Phase 169: swipe is on. */
@@ -106,6 +116,9 @@ export default function MapDrawToolbar({
   shapesCount,
   onClearAll,
   eligibleTargetTableNames,
+  viewsAvailable = false,
+  viewsOpen = false,
+  onToggleViews,
   swipeAvailable = false,
   swipeOn = false,
   onToggleSwipe,
@@ -166,6 +179,18 @@ export default function MapDrawToolbar({
           <FontAwesomeIcon icon={faFilter} />
         </button>
         {simple("measure")}
+        {viewsAvailable && (
+          <button
+            type="button"
+            className={`map-draw-toolbar-btn${viewsOpen ? " is-active" : ""}`}
+            aria-label="Saved views"
+            aria-expanded={viewsOpen}
+            title="Saved views"
+            onClick={() => onToggleViews?.()}
+          >
+            <FontAwesomeIcon icon={faBookmark} />
+          </button>
+        )}
         {swipeAvailable && (
           <button
             type="button"
