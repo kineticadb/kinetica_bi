@@ -66,6 +66,17 @@ export function aiLayerColumnRefs(
     if (typeof v === "string" && v.trim() !== "") out.push(v.trim());
   };
   for (const k of ["latColumn", "lonColumn", "wktColumn", "wkbColumn", "valueColumn"]) add(cfg[k]);
+  // 166/167: nested h3 value column and boundary key / label (all on the layer's own table). The
+  // boundary POINTS columns are on another table (config.boundary.points.tableId), so they are not
+  // listed here: these refs are checked against the layer's table.
+  const nested = (v: unknown): Record<string, unknown> | undefined =>
+    typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : undefined;
+  add(nested(cfg.h3)?.valueColumn);
+  const b = nested(cfg.boundary);
+  if (b) {
+    add(b.keyColumn);
+    add(b.labelColumn);
+  }
   // 153: top-level cb_config/track_config (never layer.config.*); names only - breaks/values are never read.
   const cb = parseTop(top?.cb_config);
   if (cb) add(cb.attr);

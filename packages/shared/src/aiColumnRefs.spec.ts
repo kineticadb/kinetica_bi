@@ -72,3 +72,16 @@ describe("aiLayerColumnRefs top-level cb/track (153)", () => {
     expect(aiLayerColumnRefs({ latColumn: "lat", lonColumn: "lon" })).toEqual(["lat", "lon"]);
   });
 });
+
+describe("aiLayerColumnRefs nested h3 / boundary columns", () => {
+  it("REFS-H3B-1 H3 value column and boundary key / label count; the points table's columns do not (another table)", () => {
+    expect(aiLayerColumnRefs({ latColumn: "lat", lonColumn: "lon", renderMode: "h3", h3: { agg: "avg", valueColumn: "fare" } })).toEqual(["lat", "lon", "fare"]);
+    expect(
+      aiLayerColumnRefs({
+        wktColumn: "WKT", renderMode: "boundary",
+        boundary: { keyColumn: "GEOID", labelColumn: "NAME", points: { tableId: 1, lonColumn: "plon", latColumn: "plat", agg: "sum", valueColumn: "fare" } },
+      }),
+    ).toEqual(["WKT", "GEOID", "NAME"]);
+    expect(aiLayerColumnRefs({ h3: "junk", boundary: ["x"] })).toEqual([]);
+  });
+});

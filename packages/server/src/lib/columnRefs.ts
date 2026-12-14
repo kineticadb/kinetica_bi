@@ -177,6 +177,14 @@ export const COLUMN_REF_SITES = [
   "layer.config.lonColumn",
   "layer.config.wktColumn",
   "layer.config.wkbColumn",
+  // --- H3 (166) / boundaries (167): nested under config.h3 / config.boundary. h3 + boundary key/label
+  // are on the layer's RESOLVED table; boundary.points.* on the points table (its own tableId) ---
+  "layer.config.h3.valueColumn",
+  "layer.config.boundary.keyColumn",
+  "layer.config.boundary.labelColumn",
+  "layer.config.boundary.points.lonColumn",
+  "layer.config.boundary.points.latColumn",
+  "layer.config.boundary.points.valueColumn",
   "layer.cb_config.attr",
   "layer.track_config.trackIdAttr",
   "layer.track_config.trackOrderAttr",
@@ -902,6 +910,51 @@ const visitColumnRefSites = (
         value: cfg.wkbColumn, column, site: "layer.config.wkbColumn",
         path: "config.wkbColumn", recordKind, recordId, recordLabel, resolved, query, emit,
       });
+    }
+
+    // H3 (166) / boundaries (167): columns nested under config.h3 / config.boundary, read by NAMED
+    // KEY only. The boundary points columns belong to the points table (its own tableId, same rule
+    // as widget spatialTargets elements), never the layer's polygon table.
+    const h3 = isPlainObject(cfg.h3) ? cfg.h3 : undefined;
+    const boundary = isPlainObject(cfg.boundary) ? cfg.boundary : undefined;
+    const points = boundary && isPlainObject(boundary.points) ? boundary.points : undefined;
+    const pointsId = points ? asPositiveInt(points.tableId) : undefined;
+    const pointsResolved: { tableId: number | null; tableScope: ColumnRefTableScope } =
+      pointsId !== undefined ? { tableId: pointsId, tableScope: "scoped" } : { tableId: null, tableScope: "unresolved" };
+    for (const column of columns) {
+      if (h3) {
+        emitStructured({
+          value: h3.valueColumn, column, site: "layer.config.h3.valueColumn",
+          path: "config.h3.valueColumn", recordKind, recordId, recordLabel, resolved, query, emit,
+        });
+      }
+      if (boundary) {
+        emitStructured({
+          value: boundary.keyColumn, column, site: "layer.config.boundary.keyColumn",
+          path: "config.boundary.keyColumn", recordKind, recordId, recordLabel, resolved, query, emit,
+        });
+        emitStructured({
+          value: boundary.labelColumn, column, site: "layer.config.boundary.labelColumn",
+          path: "config.boundary.labelColumn", recordKind, recordId, recordLabel, resolved, query, emit,
+        });
+      }
+      if (points) {
+        emitStructured({
+          value: points.lonColumn, column, site: "layer.config.boundary.points.lonColumn",
+          path: "config.boundary.points.lonColumn", recordKind, recordId, recordLabel,
+          resolved: pointsResolved, query, emit,
+        });
+        emitStructured({
+          value: points.latColumn, column, site: "layer.config.boundary.points.latColumn",
+          path: "config.boundary.points.latColumn", recordKind, recordId, recordLabel,
+          resolved: pointsResolved, query, emit,
+        });
+        emitStructured({
+          value: points.valueColumn, column, site: "layer.config.boundary.points.valueColumn",
+          path: "config.boundary.points.valueColumn", recordKind, recordId, recordLabel,
+          resolved: pointsResolved, query, emit,
+        });
+      }
     }
 
     // cb_config / track_config — Task 2 (Plan 123-03). Each TEXT column is parsed ONCE per layer

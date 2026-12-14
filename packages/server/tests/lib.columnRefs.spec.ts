@@ -108,7 +108,7 @@ const makeTableView = (
 // -----------------------------------------------------------------------------------------------
 
 describe("COLUMN_REF_SITES", () => {
-  it("GOLDEN: the site registry is exactly the 41 inventoried sites, in order", () => {
+  it("GOLDEN: the site registry is exactly the 47 inventoried sites, in order", () => {
     expect(COLUMN_REF_SITES).toEqual([
       "widget.config.metricColumn",
       "widget.config.groupByColumn",
@@ -137,6 +137,12 @@ describe("COLUMN_REF_SITES", () => {
       "layer.config.lonColumn",
       "layer.config.wktColumn",
       "layer.config.wkbColumn",
+      "layer.config.h3.valueColumn",
+      "layer.config.boundary.keyColumn",
+      "layer.config.boundary.labelColumn",
+      "layer.config.boundary.points.lonColumn",
+      "layer.config.boundary.points.latColumn",
+      "layer.config.boundary.points.valueColumn",
       "layer.cb_config.attr",
       "layer.track_config.trackIdAttr",
       "layer.track_config.trackOrderAttr",
@@ -152,7 +158,7 @@ describe("COLUMN_REF_SITES", () => {
       "tableView.filter_clause",
       "dynamicView.columns_json[].name",
     ]);
-    expect(COLUMN_REF_SITES).toHaveLength(41);
+    expect(COLUMN_REF_SITES).toHaveLength(47);
   });
 
   it("GOLDEN: FREE_SQL_SITES is exactly the five locked free-SQL sites and every entry is in COLUMN_REF_SITES", () => {
@@ -1024,6 +1030,42 @@ describe("layer config column bindings", () => {
     expect(hit?.confidence).toBe("exact");
   });
 
+  // H3 (166) / boundaries (167) layers keep their columns nested under config.h3 / config.boundary.
+  it("SITE layer.config.h3.valueColumn: an H3 layer's value column is an exact finding on the layer's table", () => {
+    const layer = makeLayer({
+      id: 4101, table_id: 1, config: { spatialMode: "latlon", renderMode: "h3", h3: { agg: "avg", valueColumn: "fare_amount", resolution: "auto" } },
+    });
+    const refs = collectColumnRefs(makeInput({ layers: [layer] }), { tableId: 1, columns: ["fare_amount"] });
+    const hit = refs.find((r) => r.site === "layer.config.h3.valueColumn");
+    expect(hit?.path).toBe("config.h3.valueColumn");
+    expect(hit?.tableId).toBe(1);
+    expect(hit?.confidence).toBe("exact");
+  });
+
+  it("SITE layer.config.boundary.*: key + label on the polygon table; points columns on the POINTS table", () => {
+    const layer = makeLayer({
+      id: 4102, table_id: 2,
+      config: {
+        spatialMode: "wkt", wktColumn: "WKT", renderMode: "boundary",
+        boundary: {
+          keyColumn: "GEOID", labelColumn: "NAME",
+          points: { tableId: 1, lonColumn: "pickup_longitude", latColumn: "pickup_latitude", agg: "sum", valueColumn: "fare_amount" },
+        },
+      },
+    });
+    const input = makeInput({ layers: [layer] });
+    const poly = collectColumnRefs(input, { tableId: 2, columns: ["GEOID", "NAME", "pickup_longitude"] });
+    expect(poly.find((r) => r.site === "layer.config.boundary.keyColumn")).toMatchObject({ path: "config.boundary.keyColumn", tableId: 2, confidence: "exact" });
+    expect(poly.find((r) => r.site === "layer.config.boundary.labelColumn")).toMatchObject({ path: "config.boundary.labelColumn", tableId: 2, confidence: "exact" });
+    // the points table's columns never count against the polygon table
+    expect(poly.some((r) => r.site.startsWith("layer.config.boundary.points."))).toBe(false);
+    const pts = collectColumnRefs(input, { tableId: 1, columns: ["pickup_longitude", "pickup_latitude", "fare_amount", "GEOID"] });
+    expect(pts.find((r) => r.site === "layer.config.boundary.points.lonColumn")).toMatchObject({ path: "config.boundary.points.lonColumn", tableId: 1, confidence: "exact" });
+    expect(pts.find((r) => r.site === "layer.config.boundary.points.latColumn")).toMatchObject({ tableId: 1 });
+    expect(pts.find((r) => r.site === "layer.config.boundary.points.valueColumn")).toMatchObject({ tableId: 1 });
+    expect(pts.some((r) => r.site === "layer.config.boundary.keyColumn")).toBe(false);
+  });
+
   it("SITE layer.config.wkbColumn: a populated wkbColumn is an exact finding (SYNTHETIC — zero instances in either database; only wktColumn is ever populated)", () => {
     const layer = makeLayer({
       id: 4002, table_id: 1, config: { ...layer4Config, wkbColumn: "geom_wkb" },
@@ -1776,6 +1818,18 @@ describe("site coverage — criterion 1", () => {
       lonColumn: sentinel("layer.config.lonColumn"),
       wktColumn: sentinel("layer.config.wktColumn"),
       wkbColumn: sentinel("layer.config.wkbColumn"),
+      h3: { agg: "sum", valueColumn: sentinel("layer.config.h3.valueColumn") },
+      boundary: {
+        keyColumn: sentinel("layer.config.boundary.keyColumn"),
+        labelColumn: sentinel("layer.config.boundary.labelColumn"),
+        points: {
+          tableId: 1,
+          lonColumn: sentinel("layer.config.boundary.points.lonColumn"),
+          latColumn: sentinel("layer.config.boundary.points.latColumn"),
+          agg: "sum",
+          valueColumn: sentinel("layer.config.boundary.points.valueColumn"),
+        },
+      },
     },
     cb_config: JSON.stringify({ attr: sentinel("layer.cb_config.attr") }),
     track_config: JSON.stringify({
