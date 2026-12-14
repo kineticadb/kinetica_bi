@@ -1,7 +1,7 @@
 /** Manage Dashboard Tables: removing a table that map layers draw from warns and names them first. */
 import { describe, it, expect, vi } from "vitest";
 import { render, screen, fireEvent } from "@testing-library/react";
-import type { DashboardLayerDto, TableDto } from "../api/client";
+import type { DashboardLayerDto, TableDto, WidgetDto } from "../api/client";
 
 vi.mock("../api/client", async (orig) => ({
   ...(await orig<typeof import("../api/client")>()),
@@ -43,5 +43,12 @@ describe("UNLINK-WARN", () => {
     expect(screen.queryByRole("alert")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Yes" }));
     expect(onRemove).toHaveBeenCalledWith(2);
+  });
+  it("UNLINK-4: widgets bound to the table are named too", () => {
+    const widget = { id: 5, type: "bar", title: "Fares by hour", config: { tableId: 2 } } as unknown as WidgetDto;
+    render(<TablePickerModal associatedTables={[taxi, states]} layers={[layer]} widgets={[widget]} onAdd={vi.fn()} onRemove={vi.fn()} onClose={vi.fn()} />);
+    fireEvent.click(removeBtns()[1]);
+    expect(screen.getByRole("alert")).toHaveTextContent("Used by 1 widget: Fares by hour. It will stop showing data.");
+    expect(screen.getByRole("button", { name: "Remove anyway" })).toBeInTheDocument();
   });
 });
