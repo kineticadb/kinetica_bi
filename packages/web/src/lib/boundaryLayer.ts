@@ -129,9 +129,13 @@ export function boundaryValueLabel(b: BoundaryLayerConfig | undefined): string {
   return p.agg === "count" || !p.valueColumn ? a : `${a} of ${p.valueColumn}`;
 }
 
-/** Chip / pill text for a picked polygon. */
-export function boundaryShapeMeasurement(b: BoundaryLayerConfig | undefined, value: number | null): string {
-  if (!b || !boundaryHasPoints(b)) return "Boundary";
+/** Chip / pill text for a picked polygon. Outlines only (no value): the polygon's name, else "Boundary". */
+export function boundaryShapeMeasurement(
+  b: BoundaryLayerConfig | undefined,
+  value: number | null,
+  name?: string,
+): string {
+  if (!b || !boundaryHasPoints(b)) return name || "Boundary";
   const p = b.points!;
   if (value === null || !Number.isFinite(value)) return "No data";
   if (p.agg === "count") return `${fmt(value, 0)} ${value === 1 ? "row" : "rows"}`;
