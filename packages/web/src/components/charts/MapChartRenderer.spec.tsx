@@ -9247,6 +9247,13 @@ describe("MapChartRenderer — Phase 168 saved views", () => {
     expect(saveWidgetConfig).toHaveBeenCalledWith(10, { savedViews: [VIEWS[1]] });
   });
 
+  it("SVR-6 Esc closes the column even when focus is outside it (e.g. after Keep)", async () => {
+    await mount({ savedViews: VIEWS });
+    await press("Saved views");
+    await act(async () => { fireEvent.keyDown(document.body, { key: "Escape" }); });
+    expect(screen.queryByRole("group", { name: "Saved views" })).toBeNull();
+  });
+
   it("SVR-5 the column and the Measure column never show together", async () => {
     await mount({ savedViews: VIEWS });
     await press("Measure");
