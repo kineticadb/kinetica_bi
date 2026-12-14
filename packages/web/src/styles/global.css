@@ -2711,6 +2711,237 @@ input[type="checkbox"],
   transform: translateY(-100%);
 }
 
+/* Phase 168 (SVIEW-V25-01): the saved views column beside the "Saved views" button (toolbar row 5),
+   top-aligned with it and growing downward; scrolls on short maps. Tokens only. */
+.map-views-panel {
+  position: absolute;
+  top: calc(72px + 4 * 28px);
+  left: calc(0.5em + 28px + var(--space-2));
+  z-index: 1001;
+  width: 220px;
+  max-height: calc(100% - 72px - 4 * 28px - var(--space-2));
+  overflow-y: auto;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-1);
+  background: var(--map-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  font-size: var(--text-xs);
+  pointer-events: auto;
+}
+
+.map-views-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.map-views-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: 26px;
+}
+
+.map-views-go {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  color: var(--text);
+  font-size: var(--text-xs);
+  padding: var(--space-1);
+  cursor: pointer;
+}
+
+.map-views-go:hover {
+  background: var(--map-surface-hover);
+  color: var(--accent);
+}
+
+.map-views-icon {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  color: var(--muted);
+  font-size: var(--text-xs);
+  padding: 0;
+  cursor: pointer;
+}
+
+.map-views-icon:hover {
+  color: var(--accent);
+  border-color: var(--border);
+}
+
+.map-views-icon.map-views-icon-danger:hover {
+  color: var(--danger);
+}
+
+.map-views-go:focus-visible,
+.map-views-icon:focus-visible,
+.map-views-add:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.map-views-input.ds-input {
+  height: 24px;
+  font-size: var(--text-xs);
+  padding-top: 0;
+  padding-bottom: 0;
+}
+
+.map-views-confirm .btn-sm,
+.map-views-confirm .ghost-sm,
+.map-views-save .btn-sm {
+  font-size: var(--text-xs);
+  padding: 0 var(--space-2);
+  height: 24px;
+}
+
+.map-views-confirm-text {
+  flex: 1;
+  color: var(--text);
+}
+
+.map-views-empty {
+  padding: var(--space-1);
+}
+
+.map-views-save {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  border-top: 1px solid var(--border);
+  padding-top: var(--space-1);
+}
+
+.map-views-add {
+  flex: 1;
+  text-align: left;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  color: var(--accent);
+  font-size: var(--text-xs);
+  padding: var(--space-1);
+  cursor: pointer;
+}
+
+.map-views-add:hover {
+  background: var(--map-surface-hover);
+}
+
+/* Phase 169 (SWIPE-V25-02/03/06): swipe divider + handle. The overlay covers the map but takes no
+   pointer events; only the divider's 12px hit strip and the handle do. Sits under the toolbars. */
+.map-swipe {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 1000;
+}
+
+.map-swipe-divider {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 12px;
+  transform: translateX(-50%);
+  pointer-events: auto;
+  cursor: ew-resize;
+  touch-action: none;
+}
+
+.map-swipe-divider::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 2px;
+  transform: translateX(-50%);
+  background: var(--accent);
+  box-shadow: 0 0 0 1px var(--bg);
+}
+
+.map-swipe-handle {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 28px;
+  height: 28px;
+  transform: translate(-50%, -50%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: var(--map-surface);
+  border: 2px solid var(--accent);
+  color: var(--accent);
+  font-size: var(--text-sm);
+  cursor: ew-resize;
+  touch-action: none;
+}
+
+.map-swipe-handle:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* The Left / Right picker: a 28px strip attached to the Swipe button (top set inline = its row). */
+.map-swipe-picker {
+  position: absolute;
+  left: calc(0.5em + 28px);
+  height: 28px;
+  box-sizing: border-box;
+  z-index: 1001;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 0 var(--space-1) 0 var(--space-2);
+  background: var(--map-surface);
+  border: 1px solid var(--border);
+  border-left: 2px solid var(--accent);
+  border-radius: 0 var(--radius-md) var(--radius-md) 0;
+  pointer-events: auto;
+}
+
+.map-swipe-field {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.map-swipe-picker .ds-field-label,
+.map-swipe-picker .ds-select {
+  font-size: var(--text-xs);
+}
+
+.map-swipe-picker .ds-select {
+  height: 22px;
+  max-width: 11em;
+  box-sizing: border-box;
+  padding-top: 0;
+  padding-bottom: 0;
+}
+
 /* Phase 170 (GOTO-V25-01/05): the "Go to coordinates" strip, attached to its toolbar button (top
    set inline = its row) in the radius strip's look: 28px row, flush, accent left edge. Tokens only. */
 .map-goto-strip {

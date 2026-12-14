@@ -1660,6 +1660,25 @@ const DashboardOpen = ({
       .catch((err) => setError(err.message));
   };
 
+  // Phase 168 (SVIEW-V25-02/03): a map saves its "Saved views" list from the map itself (no Configure
+  // modal). Merges the patch into the LATEST saved config (ref: never a stale closure), persists it,
+  // and keeps an open Configure modal on the same widget in sync. Refused while AI changes are unsaved
+  // or for an AI session widget (negative id).
+  const widgetsRef = useRef(widgets);
+  widgetsRef.current = widgets;
+  const saveWidgetConfig = useCallback(async (widgetId: number, patch: Record<string, unknown>) => {
+    const w = widgetsRef.current.find((x) => x.id === widgetId);
+    if (!w || widgetId < 0 || isAiEditLocked()) throw new Error("This widget can't be changed right now");
+    try {
+      const updated = await updateWidget(widgetId, { config: { ...w.config, ...patch } });
+      setWidgets((prev) => prev.map((x) => (x.id === updated.id ? updated : x)));
+      setConfiguringWidget((prev) => (prev && prev.id === updated.id ? updated : prev));
+    } catch (err) {
+      useToastStore.getState().showToast("Couldn't save the change — check your connection", "error");
+      throw err;
+    }
+  }, []);
+
   const handleRemoveWidget = useCallback((widgetId: number) => {
     if (isAiEditLocked()) return;
     deleteWidget(widgetId)
@@ -1939,6 +1958,8 @@ const DashboardOpen = ({
       applyWidgetAction={applyAction}
       applyWidgetActions={applyActions}
       ai={aiAskContext}
+      canConfigure={canConfigure}
+      saveWidgetConfig={saveWidgetConfig}
     >
       <div
         ref={containerRef as React.RefObject<HTMLDivElement>}
