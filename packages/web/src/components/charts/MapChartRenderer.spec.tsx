@@ -629,6 +629,8 @@ vi.mock("./MapDrawToolbar", () => ({
         {/* Phase 163: Pan + Measure (onModeChange only, like the real toolbar). */}
         <button aria-label="Pan" onClick={() => props.onModeChange("pan")} />
         <button aria-label="Measure" onClick={() => props.onModeChange("measure")} />
+        {/* Phase 170: Go to coordinates toggles its strip (not a draw mode). */}
+        <button aria-label="Go to coordinates" aria-expanded={!!props.gotoOpen} onClick={props.onToggleGoto} />
       </div>
     );
   }),
@@ -9164,5 +9166,62 @@ describe("Phase 167 MCR-BND: boundaries layer", () => {
     expect(shapes).toHaveLength(1);
     expect(shapes[0]).toMatchObject({ type: "boundary", label: "Brooklyn", measurement: "Brooklyn" });
     useSpatialFilterStore.getState().clearAll();
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/*  Phase 170 (GOTO-V25-01..03): go to coordinates                     */
+/* ------------------------------------------------------------------ */
+describe("MapChartRenderer — Phase 170 go to coordinates", () => {
+  beforeEach(() => {
+    _filterState.filters = {};
+    _layersState.layers = [];
+    lastMapInstance = null;
+    lastMockView = null;
+    vi.clearAllMocks();
+    vi.stubGlobal("ResizeObserver", MockResizeObserver);
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  const mount = async () => {
+    await act(async () => {
+      render(<MapChartRenderer widget={makeWidget()} tables={defaultTables} />);
+    });
+  };
+  const press = async (name: string) => {
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name })); });
+  };
+
+  it("GTR-1 the strip opens from the toolbar; Go zooms to street level and drops the pin", async () => {
+    await mount();
+    expect(screen.queryByRole("textbox", { name: "Coordinates" })).toBeNull();
+    await press("Go to coordinates");
+    const f = screen.getByRole("textbox", { name: "Coordinates" });
+    await act(async () => {
+      fireEvent.change(f, { target: { value: "40.7128, -74.0060" } });
+      fireEvent.keyDown(f, { key: "Enter" });
+    });
+    expect(lastMockView.animate).toHaveBeenCalledWith(expect.objectContaining({ zoom: 15 }));
+    // A pin is down: the strip offers the address-search "Radius filter here" action.
+    expect(screen.getByRole("button", { name: /^Radius filter here/ })).toBeInTheDocument();
+  });
+
+  it("GTR-2 already closer than street level: the zoom is kept", async () => {
+    await mount();
+    lastMockView.getZoom.mockReturnValue(17);
+    await press("Go to coordinates");
+    const f = screen.getByRole("textbox", { name: "Coordinates" });
+    await act(async () => {
+      fireEvent.change(f, { target: { value: "40.7128, -74.0060" } });
+      fireEvent.keyDown(f, { key: "Enter" });
+    });
+    expect(lastMockView.animate).toHaveBeenCalledWith(expect.objectContaining({ zoom: 17 }));
+  });
+
+  it("GTR-3 the strip and the Measure column never show together", async () => {
+    await mount();
+    await press("Go to coordinates");
+    await press("Measure");
+    expect(screen.queryByRole("textbox", { name: "Coordinates" })).toBeNull();
   });
 });
