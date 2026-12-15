@@ -46,6 +46,8 @@ export type AddressSearchBoxProps = {
   /** A pin is on the map: show the action row and the × button. */
   pinned: boolean;
   radiusAction?: { label: string; disabled: boolean; title: string; onClick: () => void };
+  /** Phase 172 (NEAR-V26-05): "Nearest here" — open the Nearest tool at the pin. */
+  nearestAction?: { label: string; disabled: boolean; title: string; onClick: () => void };
   /** 162-07: show at most this many result rows (the map passes what fits in ~half its height). */
   maxRows?: number;
   /** 162-09: set when a top-corner Layers panel is shown (searchBoxLayout); no width = magnifier only. */
@@ -87,7 +89,7 @@ function coordResult(q: string): GeocodeResult | null {
 }
 
 export default function AddressSearchBox(p: AddressSearchBoxProps) {
-  const { typeahead, attribution, narrow, getView, onPick, onClear, pinned, radiusAction } = p;
+  const { typeahead, attribution, narrow, getView, onPick, onClear, pinned, radiusAction, nearestAction } = p;
   const maxRows = Math.max(1, p.maxRows ?? GEOCODE_MAX_ROWS);
   const search = p.search ?? geocodeSearch;
 
@@ -412,17 +414,30 @@ export default function AddressSearchBox(p: AddressSearchBoxProps) {
               )}
             </div>
           )}
-          {pinned && radiusAction && (
+          {pinned && (radiusAction || nearestAction) && (
             <div className="address-search-actions">
-              <button
-                type="button"
-                className="ghost-sm"
-                disabled={radiusAction.disabled}
-                title={radiusAction.title}
-                onClick={radiusAction.onClick}
-              >
-                {radiusAction.label}
-              </button>
+              {radiusAction && (
+                <button
+                  type="button"
+                  className="ghost-sm"
+                  disabled={radiusAction.disabled}
+                  title={radiusAction.title}
+                  onClick={radiusAction.onClick}
+                >
+                  {radiusAction.label}
+                </button>
+              )}
+              {nearestAction && (
+                <button
+                  type="button"
+                  className="ghost-sm"
+                  disabled={nearestAction.disabled}
+                  title={nearestAction.title}
+                  onClick={nearestAction.onClick}
+                >
+                  {nearestAction.label}
+                </button>
+              )}
             </div>
           )}
         </>

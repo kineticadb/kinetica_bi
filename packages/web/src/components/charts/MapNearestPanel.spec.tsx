@@ -102,8 +102,10 @@ describe("MapNearestPanel (172)", () => {
     const p = setup();
     const onDown = vi.fn();
     const g = group();
-    g.parentElement!.addEventListener("pointerdown", onDown);
+    // The map viewport is an ancestor of the column's React root: a stopped event never reaches it.
+    document.body.addEventListener("pointerdown", onDown);
     fireEvent.pointerDown(g);
+    document.body.removeEventListener("pointerdown", onDown);
     expect(onDown).not.toHaveBeenCalled();
     fireEvent.keyDown(within(g).getByRole("combobox", { name: "Show" }), { key: "Escape" });
     expect(p.onEscape).toHaveBeenCalledTimes(1);
@@ -116,13 +118,14 @@ describe("MapNearestPanel (172)", () => {
   });
 
   it("NNP-7: CSS: the column sits beside the Nearest button (toolbar row 2), tokens only, reuses the saved views column look", () => {
+    setup();
     const css = fs.readFileSync(path.resolve(__dirname, "../../styles/global.css"), "utf8");
     const rule = (sel: string) => css.match(new RegExp(`\\n${sel.replace(/[.-]/g, (c) => `\\${c}`)}\\s*\\{([^}]*)\\}`))?.[1] ?? null;
     const col = rule(".map-views-panel.map-nearest-panel");
     expect(col).toMatch(/top:\s*calc\(72px \+ 2 \* 28px\)/);
     expect(col).toMatch(/max-height:\s*calc\(100% - 72px - 2 \* 28px - var\(--space-2\)\)/);
     expect(group().className).toContain("map-views-panel");
-    const block = css.slice(css.indexOf("Phase 172"), css.indexOf("/* end Phase 172 */"));
+    const block = css.slice(css.indexOf("/* Phase 172 (NEAR-V26"), css.indexOf("/* end Phase 172 */"));
     expect(block.length).toBeGreaterThan(100);
     expect(block).not.toMatch(/#[0-9a-fA-F]{3,8}\b/);
     expect(block).not.toMatch(/rgba?\(/);

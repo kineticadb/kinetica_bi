@@ -164,6 +164,21 @@ import { formatCursorCoords } from "../../lib/cursorCoords";
 import MapMeasurePanel from "./MapMeasurePanel";
 import MapGotoStrip, { type GotoTarget } from "./MapGotoStrip";
 import MapSavedViewsPanel from "./MapSavedViewsPanel";
+import MapNearestPanel, { type NearestFilterState, type NearestPanelRow } from "./MapNearestPanel";
+import { mapNearest, type MapNearestRow } from "../../api/client";
+import {
+  NEAREST_DEFAULT_LIMIT,
+  NEAREST_Z_INDEX,
+  nearestLayerOptions,
+  buildNearestRequest,
+  formatNearestDistance,
+  nearestFilterRadiusM,
+  nearestRadiusShape,
+  nearestRowFields,
+  createNearestStyle,
+  type NearestPoint,
+} from "../../lib/nearest";
+import { useColumnDisplayConfigStore, resolveLabel, resolveFormatter } from "../../store/columnDisplayConfigStore";
 import { getSavedViews, addView, renameView, deleteView, newViewId, type SavedView } from "../../lib/savedViews";
 import MapSwipe from "./MapSwipe";
 import { getRenderPixel } from "ol/render";
@@ -1136,6 +1151,9 @@ export default function MapChartRenderer({ widget, tables = [] }: Props) {
   const suggestionRows = suggestionRowsFor(mapHeight);
   const pinLayerRef = useRef<VectorLayer<VectorSource> | null>(null);
   const pinSourceRef = useRef<VectorSource | null>(null);
+  // Phase 172: the Nearest tool's own layer (picked-point pin + selected-record ring).
+  const nearestLayerRef = useRef<VectorLayer<VectorSource> | null>(null);
+  const nearestSourceRef = useRef<VectorSource | null>(null);
   const [pinned, setPinned] = useState<GeocodeResult | null>(null);
   // 162-08: set once 'Radius filter here' placed its circle; the action hides until the next pick or clear.
   const [radiusPlacedFor, setRadiusPlacedFor] = useState<GeocodeResult | null>(null);
@@ -1491,6 +1509,8 @@ export default function MapChartRenderer({ widget, tables = [] }: Props) {
       // 162: the pin layer belonged to the disposed map; the next pick creates a fresh one.
       pinLayerRef.current = null;
       pinSourceRef.current = null;
+      nearestLayerRef.current = null;
+      nearestSourceRef.current = null;
       // Phase 171: same for the pending-corridor preview layer.
       corridorPreviewLayerRef.current = null;
       corridorPreviewSourceRef.current = null;
@@ -1613,6 +1633,7 @@ export default function MapChartRenderer({ widget, tables = [] }: Props) {
       vectorLayerRef.current?.changed();
       pinLayerRef.current?.changed();
       corridorPreviewLayerRef.current?.changed();
+      nearestLayerRef.current?.changed();
     });
     observer.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme", "style"] });
     return () => observer.disconnect();
@@ -1645,7 +1666,8 @@ export default function MapChartRenderer({ widget, tables = [] }: Props) {
       drawMode === "radius" ||
       drawMode === "corridor" ||
       drawMode === "edit" ||
-      drawMode === "measure"
+      drawMode === "measure" ||
+      drawMode === "nearest"
     ) return;
     previousModeRef.current = drawMode;
   }, [drawMode]);
@@ -1658,7 +1680,7 @@ export default function MapChartRenderer({ widget, tables = [] }: Props) {
     const cursor =
       drawMode === "pan" ? "grab" :
       drawMode === "bbox" || drawMode === "lasso" || drawMode === "circle" || drawMode === "radius" ||
-      drawMode === "corridor" || drawMode === "measure" ? "crosshair" :
+      drawMode === "corridor" || drawMode === "measure" || drawMode === "nearest" ? "crosshair" :
       // Edit (Phase 161) and info: "". In edit mode the ShapeEditInteraction sets hover cursors.
       "";
     viewport.style.cursor = cursor;
@@ -3188,6 +3210,11 @@ export default function MapChartRenderer({ widget, tables = [] }: Props) {
       setRadiusPromptOpen(true);
       return;
     }
+    // Phase 172: the Nearest button again closes its column (back to Pan / Info).
+    if (mode === "nearest" && drawModeRef.current === "nearest") {
+      setDrawMode(previousModeRef.current);
+      return;
+    }
     setDrawMode(mode);
   }, []);
 
@@ -3199,7 +3226,7 @@ export default function MapChartRenderer({ widget, tables = [] }: Props) {
   const canEditViews = !!dashboardCtx?.canConfigure && !!saveWidgetConfig && widget.id > 0;
   const viewsAvailable = canEditViews || savedViews.length > 0;
   const [viewsOpen, setViewsOpen] = useState(false);
-  const columnMode = ["bbox", "lasso", "circle", "radius", "corridor", "edit", "measure"].includes(drawMode);
+  const columnMode = ["bbox", "lasso", "circle", "radius", "corridor", "edit", "measure", "nearest"].includes(drawMode);
   useEffect(() => {
     if (columnMode) setViewsOpen(false);
   }, [columnMode]);
@@ -3223,8 +3250,8 @@ export default function MapChartRenderer({ widget, tables = [] }: Props) {
       return !open;
     });
   }, [columnMode]);
-  // Toolbar rows (0-based): Pan, Info, Spatial filter, Measure, [Saved views], Go to coordinates, Swipe.
-  const gotoRow = 4 + (viewsAvailable ? 1 : 0);
+  // Toolbar rows (0-based): Pan, Info, Nearest (172), Spatial filter, Measure, [Saved views], Go to coordinates, Swipe.
+  const gotoRow = 5 + (viewsAvailable ? 1 : 0);
   const persistViews = useCallback(
     (next: SavedView[] | null) => {
       if (!next || !saveWidgetConfig) return;
@@ -3425,7 +3452,7 @@ export default function MapChartRenderer({ widget, tables = [] }: Props) {
   // there is exactly an address-search pick of a point: same zoom rule, same pin, same
   // "Radius filter here" action; × clears it like the search box's ×.
   const [gotoOpen, setGotoOpen] = useState(false);
-  const gotoColumnMode = ["bbox", "lasso", "circle", "radius", "corridor", "edit", "measure"].includes(drawMode);
+  const gotoColumnMode = ["bbox", "lasso", "circle", "radius", "corridor", "edit", "measure", "nearest"].includes(drawMode);
   useEffect(() => {
     if (gotoColumnMode) setGotoOpen(false);
   }, [gotoColumnMode]);
@@ -3469,6 +3496,228 @@ export default function MapChartRenderer({ widget, tables = [] }: Props) {
       },
     }),
     [radiusPref, eligibleTargetTableNames, pinned, widget.id],
+  );
+
+  // ── Phase 172 (NEAR-V26-01..05): nearest N ──────────────────────────────
+  // A mode with a side column. While armed, a map click picks a point (pinned) and the column lists
+  // the N nearest records of the chosen layer's table (same FROM view as its tiles / Info). Changing
+  // the layer or N, or a new point, re-runs (the previous request is aborted). Leaving the mode (Esc,
+  // the button again, another tool, Saved views / Go to coordinates) clears the point, pin and ring.
+  const nearestOptions = useMemo(() => nearestLayerOptions(includedLayers), [includedLayers]);
+  const [nearestLayerPick, setNearestLayerPick] = useState<number | null>(null);
+  const nearestLayer =
+    nearestOptions.find((l) => l.id === nearestLayerPick) ?? nearestOptions[0] ?? null;
+  const [nearestLimit, setNearestLimit] = useState(NEAREST_DEFAULT_LIMIT);
+  const [nearestPoint, setNearestPoint] = useState<NearestPoint | null>(null);
+  const [nearestResult, setNearestResult] = useState<
+    | { status: "idle" | "loading" | "error"; rows: MapNearestRow[]; columns: string[] }
+    | { status: "ok"; rows: MapNearestRow[]; columns: string[] }
+  >({ status: "idle", rows: [], columns: [] });
+  const [nearestActive, setNearestActive] = useState<number | null>(null);
+  const [nearestApplied, setNearestApplied] = useState(false);
+  const nearestAbortRef = useRef<AbortController | null>(null);
+  const nearestOn = drawMode === "nearest";
+
+  // Leaving the mode drops everything it showed.
+  useEffect(() => {
+    if (nearestOn) return;
+    nearestAbortRef.current?.abort();
+    nearestAbortRef.current = null;
+    setNearestPoint(null);
+    setNearestResult({ status: "idle", rows: [], columns: [] });
+    setNearestActive(null);
+    setNearestApplied(false);
+  }, [nearestOn]);
+
+  // A click on the map picks the point (Effect 6's info popup steps aside in this mode).
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !nearestOn) return;
+    const handler = (event: { coordinate: number[] }) => {
+      if (!mountedRef.current) return;
+      const [rawLon, lat] = transform(event.coordinate, "EPSG:3857", "EPSG:4326") as [number, number];
+      setNearestPoint({ lon: wrapLongitude(rawLon), lat });
+    };
+    map.on("singleclick", handler as never);
+    return () => {
+      map.un("singleclick", handler as never);
+    };
+  }, [nearestOn]);
+
+  // Esc leaves the mode (fields in the column stop their own keys and call onEscape).
+  useEffect(() => {
+    if (!nearestOn) return;
+    const handler = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      const t = e.target;
+      if (
+        t instanceof HTMLInputElement ||
+        t instanceof HTMLSelectElement ||
+        t instanceof HTMLTextAreaElement ||
+        (t instanceof HTMLElement && t.isContentEditable)
+      ) return;
+      setDrawMode(previousModeRef.current);
+    };
+    window.addEventListener("keydown", handler);
+    return () => window.removeEventListener("keydown", handler);
+  }, [nearestOn]);
+
+  // Run the query: point + layer + N. Re-reads the layer's current FROM view each time.
+  const nearestLayerKey = nearestLayer?.id ?? null;
+  useEffect(() => {
+    if (!nearestOn || !nearestPoint || !nearestLayer) return;
+    nearestAbortRef.current?.abort();
+    setNearestActive(null);
+    setNearestApplied(false);
+    const req = buildNearestRequest(nearestLayer, nearestPoint, nearestLimit);
+    if (!req) {
+      nearestAbortRef.current = null;
+      setNearestResult({ status: "error", rows: [], columns: [] });
+      return;
+    }
+    const ac = new AbortController();
+    nearestAbortRef.current = ac;
+    setNearestResult({ status: "loading", rows: [], columns: [] });
+    mapNearest(req, ac.signal)
+      .then((res) => {
+        if (ac.signal.aborted || !mountedRef.current) return;
+        setNearestResult({ status: "ok", rows: res.rows ?? [], columns: res.columns ?? [] });
+      })
+      .catch((err) => {
+        if (ac.signal.aborted || (err as { name?: string })?.name === "AbortError" || !mountedRef.current) return;
+        setNearestResult({ status: "error", rows: [], columns: [] });
+      });
+    // nearestLayer is read through its id (the object is rebuilt on unrelated layer edits).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [nearestOn, nearestPoint, nearestLayerKey, nearestLimit]);
+
+  useEffect(() => () => nearestAbortRef.current?.abort(), []);
+
+  // Column labels / formats of the layer's table (same cache as the info popup).
+  const nearestTableId = nearestLayer?.table_id;
+  useEffect(() => {
+    if (nearestOn && nearestTableId !== undefined && nearestTableId !== null) {
+      void useColumnDisplayConfigStore.getState().loadConfig(nearestTableId);
+    }
+  }, [nearestOn, nearestTableId]);
+  const columnConfigVersion = useColumnDisplayConfigStore((st) => st.configVersion);
+
+  // Pin at the picked point, ring on the selected record.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    let source = nearestSourceRef.current;
+    if (!nearestPoint) {
+      source?.clear();
+      return;
+    }
+    if (!source || !nearestLayerRef.current) {
+      source = new VectorSource();
+      const layer = new VectorLayer({
+        source,
+        zIndex: NEAREST_Z_INDEX,
+        style: createNearestStyle(() => readShapeColors()) as never,
+      });
+      map.addLayer(layer);
+      nearestLayerRef.current = layer;
+      nearestSourceRef.current = source;
+    }
+    source.clear();
+    const pin = new Feature({ geometry: new Point(transform([nearestPoint.lon, nearestPoint.lat], "EPSG:4326", "EPSG:3857")) });
+    pin.set("kind", "pin");
+    source.addFeature(pin);
+    const row = nearestActive !== null ? nearestResult.rows[nearestActive] : undefined;
+    if (row && row.lon !== null && row.lat !== null) {
+      const ring = new Feature({ geometry: new Point(transform([row.lon, row.lat], "EPSG:4326", "EPSG:3857")) });
+      ring.set("kind", "ring");
+      source.addFeature(ring);
+    }
+  }, [nearestPoint, nearestActive, nearestResult]);
+
+  const goToNearestRow = useCallback(
+    (i: number) => {
+      const row = nearestResult.rows[i];
+      const map = mapRef.current;
+      if (!row || row.lon === null || row.lat === null || !map) return;
+      const view = map.getView();
+      // Same move as an address / coordinates pick: centre, street level, never zooming out.
+      view.animate({
+        center: transform([row.lon, row.lat], "EPSG:4326", "EPSG:3857"),
+        zoom: Math.max(view.getZoom() ?? 0, PICK_POINT_MIN_ZOOM),
+        duration: PICK_ANIMATE_MS,
+      });
+      setNearestActive(i);
+    },
+    [nearestResult],
+  );
+
+  const eligibleTargetTableIds = useMemo(
+    () =>
+      new Set(
+        getSpatialTargets({ config: widget.config as Pick<MapWidgetConfig, "spatialTargets"> })
+          .filter(isSpatialTargetEligible)
+          .map((t) => t.tableId),
+      ),
+    [widget.config],
+  );
+
+  const nearestFilter: NearestFilterState = (() => {
+    if (nearestApplied) return { kind: "applied" };
+    if (!nearestLayer || !eligibleTargetTableIds.has(nearestLayer.table_id)) {
+      return { kind: "unavailable", reason: "This layer's table is not a spatial filter target of this map, so these records can't be filtered." };
+    }
+    if (nearestFilterRadiusM(nearestResult.rows) === null) {
+      return { kind: "unavailable", reason: "These records are too far apart for a radius filter (over 1000 km)." };
+    }
+    return {
+      kind: "ready",
+      onClick: () => {
+        if (!nearestPoint) return;
+        const shape = nearestRadiusShape(nearestPoint, nearestResult.rows);
+        if (!shape) return;
+        // A normal radius filter; drawn here, so auto-zoom leaves this map where it is.
+        useSpatialFilterStore.getState().addShape({ ...shape, drawnOnWidgetId: widget.id });
+        setNearestApplied(true);
+      },
+    };
+  })();
+
+  const nearestRows: NearestPanelRow[] = useMemo(() => {
+    void columnConfigVersion;
+    if (nearestResult.status !== "ok" || !nearestLayer) return [];
+    const tableId = nearestLayer.table_id;
+    return nearestResult.rows.map((r, i) => ({
+      key: String(i),
+      rank: i + 1,
+      distance: formatNearestDistance(r.distanceM),
+      fields: nearestRowFields(nearestLayer, nearestResult.columns, r.fields, {
+        label: (c) => resolveLabel(tableId, c),
+        format: (c, v) => {
+          const out = resolveFormatter(tableId, c)(v);
+          if (out === null || out === undefined) return "";
+          return typeof out === "object" ? JSON.stringify(out) : String(out);
+        },
+      }),
+      canGo: r.lon !== null && r.lat !== null,
+    }));
+  }, [nearestResult, nearestLayer, columnConfigVersion]);
+
+  // "Nearest here" on the address / coordinates pin: Nearest at that point.
+  const nearestAction = useMemo(
+    () => ({
+      label: "Nearest here",
+      disabled: nearestOptions.length === 0,
+      title:
+        nearestOptions.length === 0
+          ? "Nearest: no point or WKT layers on this map"
+          : "List the records nearest to this point",
+      onClick: () => {
+        if (!pinned) return;
+        setDrawMode("nearest");
+        setNearestPoint({ lon: wrapLongitude(pinned.lon), lat: pinned.lat });
+      },
+    }),
+    [nearestOptions.length, pinned],
   );
 
   // ── Phase 161 (EDIT-V24-05): typed radius for the selected radius circle ──
@@ -3777,6 +4026,7 @@ export default function MapChartRenderer({ widget, tables = [] }: Props) {
           onClear={handleAddressClear}
           pinned={!!pinned}
           radiusAction={radiusPlacedFor ? undefined : addressRadiusAction}
+          nearestAction={nearestAction}
           maxRows={suggestionRows}
         />
       )}
@@ -3818,7 +4068,27 @@ export default function MapChartRenderer({ widget, tables = [] }: Props) {
         swipeAvailable={swipeAvailable}
         swipeOn={swipeOn}
         onToggleSwipe={toggleSwipe}
+        nearestLayerCount={nearestOptions.length}
       />
+
+      {/* Phase 172: the Nearest column beside the Nearest button (toolbar row 2). */}
+      {nearestOn && (
+        <MapNearestPanel
+          layers={nearestOptions.map((l) => ({ id: l.id, name: layerNameFor(l) }))}
+          layerId={nearestLayer?.id ?? null}
+          onLayer={setNearestLayerPick}
+          limit={nearestLimit}
+          onLimit={setNearestLimit}
+          hasPoint={nearestPoint !== null}
+          status={nearestResult.status}
+          error={nearestResult.status === "error" ? "Couldn't load the nearest records." : undefined}
+          rows={nearestRows}
+          activeIndex={nearestActive}
+          onRow={goToNearestRow}
+          filter={nearestFilter}
+          onEscape={() => setDrawMode(previousModeRef.current)}
+        />
+      )}
 
       {/* Phase 168: the saved views column beside the Saved views button. */}
       {viewsOpen && (
@@ -3842,6 +4112,7 @@ export default function MapChartRenderer({ widget, tables = [] }: Props) {
           onClear={handleAddressClear}
           onEscape={() => setGotoOpen(false)}
           radiusAction={radiusPlacedFor ? undefined : addressRadiusAction}
+          nearestAction={nearestAction}
         />
       )}
 
@@ -3856,7 +4127,7 @@ export default function MapChartRenderer({ widget, tables = [] }: Props) {
           pick={swipePick}
           onPick={(side, id) => setSwipePick((p) => setSwipeSide(p, side, id))}
           pickerTop={`calc(72px + ${gotoRow + 1} * 28px)`}
-          showPicker={!viewsOpen && !gotoOpen}
+          showPicker={!viewsOpen && !gotoOpen && !nearestOn}
         />
       )}
 

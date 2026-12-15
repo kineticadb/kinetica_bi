@@ -22,11 +22,13 @@ type Props = {
   onClear: () => void;
   onEscape: () => void;
   radiusAction?: GotoRadiusAction;
+  /** Phase 172 (NEAR-V26-05): "Nearest here" next to the radius action (same shape). */
+  nearestAction?: GotoRadiusAction;
 };
 
 const stop = (e: SyntheticEvent) => e.stopPropagation();
 
-export default function MapGotoStrip({ top, pinned, onGo, onClear, onEscape, radiusAction }: Props) {
+export default function MapGotoStrip({ top, pinned, onGo, onClear, onEscape, radiusAction, nearestAction }: Props) {
   const [text, setText] = useState("");
   const [message, setMessage] = useState<string | null>(null);
 
@@ -104,6 +106,17 @@ export default function MapGotoStrip({ top, pinned, onGo, onClear, onEscape, rad
             onClick={radiusAction.onClick}
           >
             {radiusAction.label}
+          </button>
+        )}
+        {pinned && nearestAction && (
+          <button
+            type="button"
+            className="ghost-sm map-goto-radius"
+            disabled={nearestAction.disabled}
+            title={nearestAction.title}
+            onClick={nearestAction.onClick}
+          >
+            {nearestAction.label}
           </button>
         )}
       </div>

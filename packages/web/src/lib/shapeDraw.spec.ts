@@ -69,12 +69,12 @@ describe("formatArea — AREA-FMT readable area labels (161-06 operator review)"
 });
 
 describe("DRAW_MODES — readonly tuple ordering (matches toolbar render order)", () => {
-  it("DRAW_MODES is the readonly tuple ['pan','info','bbox','lasso','circle','radius','corridor','edit','measure'] in exact order", () => {
-    expect(DRAW_MODES).toEqual(["pan", "info", "bbox", "lasso", "circle", "radius", "corridor", "edit", "measure"]);
+  it("DRAW_MODES is the readonly tuple ['pan','info','bbox','lasso','circle','radius','corridor','edit','measure','nearest'] in exact order", () => {
+    expect(DRAW_MODES).toEqual(["pan", "info", "bbox", "lasso", "circle", "radius", "corridor", "edit", "measure", "nearest"]);
   });
 
-  it("DRAW_MODES has exactly 9 entries (Phase 161 adds edit, 163 adds measure, 171 adds corridor)", () => {
-    expect(DRAW_MODES.length).toBe(9);
+  it("DRAW_MODES has exactly 10 entries (Phase 161 adds edit, 163 adds measure, 171 adds corridor, 172 adds nearest)", () => {
+    expect(DRAW_MODES.length).toBe(10);
   });
 
   it("MEAS-TB-0: measure has no filter Draw interaction (MeasureController owns its own)", () => {
