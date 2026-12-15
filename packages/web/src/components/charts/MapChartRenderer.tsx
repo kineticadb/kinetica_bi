@@ -176,6 +176,10 @@ import {
   nearestRadiusShape,
   nearestRowFields,
   createNearestStyle,
+  nearestPanelInsetPx,
+  centerBesideInset,
+  nearestFitPadding,
+  nearestCircleExtent,
   type NearestPoint,
 } from "../../lib/nearest";
 import { useColumnDisplayConfigStore, resolveLabel, resolveFormatter } from "../../store/columnDisplayConfigStore";
@@ -3634,21 +3638,35 @@ export default function MapChartRenderer({ widget, tables = [] }: Props) {
     }
   }, [nearestPoint, nearestActive, nearestResult]);
 
+  // Pixels of the map the open Nearest column covers on the left.
+  const nearestInsetPx = useCallback(
+    () =>
+      nearestPanelInsetPx(
+        containerRef.current?.parentElement?.querySelector(".map-nearest-panel") as HTMLElement | null,
+        mapRef.current?.getViewport() as HTMLElement | undefined,
+      ),
+    [],
+  );
+
   const goToNearestRow = useCallback(
     (i: number) => {
       const row = nearestResult.rows[i];
       const map = mapRef.current;
       if (!row || row.lon === null || row.lat === null || !map) return;
       const view = map.getView();
-      // Same move as an address / coordinates pick: centre, street level, never zooming out.
+      // Same move as an address / coordinates pick: street level, never zooming out; centred in
+      // the part of the map beside the column, not under it.
+      const zoom = Math.max(view.getZoom() ?? 0, PICK_POINT_MIN_ZOOM);
+      const res = (view.getResolution() ?? 0) * Math.pow(2, (view.getZoom() ?? zoom) - zoom);
+      const coord = transform([row.lon, row.lat], "EPSG:4326", "EPSG:3857") as [number, number];
       view.animate({
-        center: transform([row.lon, row.lat], "EPSG:4326", "EPSG:3857"),
-        zoom: Math.max(view.getZoom() ?? 0, PICK_POINT_MIN_ZOOM),
+        center: centerBesideInset(coord, res, nearestInsetPx()),
+        zoom,
         duration: PICK_ANIMATE_MS,
       });
       setNearestActive(i);
     },
-    [nearestResult],
+    [nearestResult, nearestInsetPx],
   );
 
   const eligibleTargetTableIds = useMemo(
@@ -3678,6 +3696,11 @@ export default function MapChartRenderer({ widget, tables = [] }: Props) {
         // A normal radius filter; drawn here, so auto-zoom leaves this map where it is.
         useSpatialFilterStore.getState().addShape({ ...shape, drawnOnWidgetId: widget.id });
         setNearestApplied(true);
+        // Show the whole circle beside the column (auto-zoom skips the map it was drawn on).
+        mapRef.current?.getView().fit(nearestCircleExtent(shape.circle), {
+          padding: nearestFitPadding(nearestInsetPx()),
+          duration: PICK_ANIMATE_MS,
+        });
       },
     };
   })();

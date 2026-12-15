@@ -26,6 +26,9 @@ import { resolveLayerViewName } from "./resolveLayerViewName";
 import { renderInfoTemplate } from "./renderInfoTemplate";
 import { buildRadiusShape, type ShapeColors } from "./radiusShape";
 import { createPinStyleCache } from "./addressPin";
+import { circular } from "ol/geom/Polygon";
+import { transformExtent } from "ol/proj";
+import type { Extent } from "ol/extent";
 
 export const NEAREST_LIMITS = [5, 10, 25, 50, 100] as const;
 export const NEAREST_DEFAULT_LIMIT = 10;
@@ -158,4 +161,38 @@ export function createNearestStyle(readColors: () => ShapeColors) {
     }
     return pinFor(colors);
   };
+}
+
+// UAT 2026-12-15: the column covers a big share of a normal-size map, so the view is placed in the
+// part of the map beside it (the record a row click goes to; the "Filter to these" circle).
+
+type HasRect = { getBoundingClientRect?: () => { left: number; right: number; width: number } } | null | undefined;
+
+/** Pixels of the map's left side the column covers (its right edge from the map's left); 0 when unknown or over 2/3 of the map. */
+export function nearestPanelInsetPx(panel: HasRect, viewport: HasRect): number {
+  if (typeof panel?.getBoundingClientRect !== "function" || typeof viewport?.getBoundingClientRect !== "function") return 0;
+  const p = panel.getBoundingClientRect();
+  const v = viewport.getBoundingClientRect();
+  const inset = p.right - v.left;
+  if (!(inset > 0) || !(v.width > 0) || inset > (v.width * 2) / 3) return 0;
+  return inset;
+}
+
+/** The view centre that puts `coord` half-way across the part of the map right of `insetPx`. */
+export function centerBesideInset(coord: [number, number], resolution: number, insetPx: number): [number, number] {
+  return [coord[0] - (insetPx / 2) * resolution, coord[1]];
+}
+
+export const NEAREST_FIT_PAD_PX = 24;
+
+/** view.fit padding [top, right, bottom, left]: a margin all round, plus the column on the left. */
+export function nearestFitPadding(insetPx: number): [number, number, number, number] {
+  const p = NEAREST_FIT_PAD_PX;
+  return [p, p, p, insetPx + p];
+}
+
+/** The radius circle's bounds in the map's projection (EPSG:3857). */
+export function nearestCircleExtent(circle: { lon: number; lat: number; radiusM: number }): Extent {
+  const poly = circular([circle.lon, circle.lat], circle.radiusM, 64);
+  return transformExtent(poly.getExtent(), "EPSG:4326", "EPSG:3857");
 }
