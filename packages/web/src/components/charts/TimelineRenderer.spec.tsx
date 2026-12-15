@@ -1042,3 +1042,147 @@ describe("TimelineRenderer — player controls (Phase 174)", () => {
     expect(src).toMatch(/useTimelinePlayer\(\{[\s\S]*commit: commitFilter/);
   });
 });
+
+// ---------------------------------------------------------------------------
+// TPLAY-V26-07: Zoom to band / Full range.
+// ---------------------------------------------------------------------------
+describe("TimelineRenderer — zoom to band (TPLAY-V26-07)", () => {
+  const HOURS = ["2024-01-01 00:00:00", "2024-01-01 01:00:00", "2024-01-01 02:00:00", "2024-01-01 03:00:00"];
+  const ZPRED = "pickup_time >= '2024-01-01 01:00:00' AND pickup_time < '2024-01-01 03:00:00'";
+  type Range = { lo: number; hi: number } | null;
+
+  /** SQL-aware runSql mock: the range probe answers `fullRange` or (with the zoom predicate) `zoomRange`. */
+  function mockBySql(opts: { fullRange: Range; zoomRange: Range }) {
+    const rangeResp = (r: Range) => r
+      ? { column_headers: ["lo", "hi"], column_1: [r.lo], column_2: [r.hi] }
+      : { column_headers: ["lo", "hi"], column_1: [null], column_2: [null] };
+    (runSql as unknown as ReturnType<typeof vi.fn>).mockImplementation((sql: string) => {
+      if (sql.includes(" AS lo")) return Promise.resolve(rangeResp(sql.includes(">= '") ? opts.zoomRange : opts.fullRange));
+      if (sql.includes("ORDER BY value DESC")) {
+        return Promise.resolve({ column_headers: ["series", "value"], column_1: ["A"], column_2: [5] });
+      }
+      if (sql.includes(" AS series,")) {
+        return Promise.resolve({
+          column_headers: ["bucket", "series", "value"],
+          column_1: HOURS, column_2: HOURS.map(() => "A"), column_3: HOURS.map((_, i) => i + 1),
+        });
+      }
+      return Promise.resolve({ column_headers: ["bucket", "value"], column_1: HOURS, column_2: HOURS.map((_, i) => i + 1) });
+    });
+  }
+  const sqls = () => (runSql as unknown as ReturnType<typeof vi.fn>).mock.calls.map((c) => c[0] as string);
+  function setBand(lo: string, hi: string) {
+    mockFilters = {
+      1: [{ column: "pickup_time", operator: "between", value: [lo, hi], dataType: "datetime", sourceWidgetId: 100, addedAt: 1 }],
+    };
+  }
+  const btn = (name: string) => screen.getByRole("button", { name }) as HTMLButtonElement;
+
+  it("TZ-R1: Zoom to band + Full range sit in the player row as labelled, titled ghost-sm icon buttons", async () => {
+    setBand(HOURS[1], HOURS[2]);
+    mockBySql({ fullRange: { lo: 0, hi: 4 * 3600 }, zoomRange: { lo: 3600, hi: 3 * 3600 } });
+    render(<TimelineRenderer widget={makeWidget({ playerControls: true })} tables={TABLES} />);
+    const row = await screen.findByTestId("timeline-player");
+    for (const name of ["Zoom to band", "Full range"]) {
+      expect(row).toContainElement(btn(name));
+      expect(btn(name).className).toBe("ghost-sm");
+      expect(btn(name).getAttribute("title")).toBeTruthy();
+      expect(btn(name).querySelector("svg")).not.toBeNull();
+    }
+    expect(btn("Zoom to band").disabled).toBe(false);
+    expect(btn("Full range").disabled).toBe(true);
+    expect(screen.queryByTestId("timeline-zoom-range")).toBeNull();
+  });
+
+  it("TZ-R2: no band → Zoom to band disabled", async () => {
+    mockBySql({ fullRange: { lo: 0, hi: 4 * 3600 }, zoomRange: null });
+    render(<TimelineRenderer widget={makeWidget({ playerControls: true })} tables={TABLES} />);
+    await screen.findByTestId("timeline-player");
+    expect(btn("Zoom to band").disabled).toBe(true);
+  });
+
+  it("TZ-R3: Zoom to band limits the probe + metric queries to band start .. end + one interval, re-picks a finer interval, commits no filter", async () => {
+    setBand(HOURS[1], HOURS[2]);
+    mockBySql({ fullRange: { lo: 0, hi: 4 * 3600 }, zoomRange: { lo: 3600, hi: 3 * 3600 } });
+    const widget = makeWidget({ playerControls: true });
+    const before = JSON.stringify(widget.config);
+    render(<TimelineRenderer widget={widget} tables={TABLES} />);
+    await screen.findByTestId("timeline-player");
+    await waitFor(() => expect(screen.getByTestId("timeline-renderer").getAttribute("data-interval")).toBe("hour"));
+    const n = sqls().length;
+    await act(async () => { fireEvent.click(btn("Zoom to band")); });
+    await waitFor(() => expect(screen.getByTestId("timeline-renderer").getAttribute("data-interval")).toBe("minute"));
+    const after = sqls().slice(n);
+    const probe = after.find((s) => s.includes(" AS lo"))!;
+    const metric = after.find((s) => s.includes(" AS value"))!;
+    expect(probe).toContain(`WHERE pickup_time IS NOT NULL AND (${ZPRED})`);
+    expect(metric).toContain(`AND (${ZPRED})`);
+    expect(metric).toContain("DATE_TRUNC('minute', pickup_time)");
+    expect(mockSetBulkFilters).not.toHaveBeenCalled();
+    expect(JSON.stringify(widget.config)).toBe(before);
+    expect(btn("Full range").disabled).toBe(false);
+    expect(screen.getByTestId("timeline-zoom-range").textContent).toContain("2024-01-01 01:00 – 2024-01-01 02:00");
+  });
+
+  it("TZ-R4: Full range clears the zoom — queries go back to the unlimited range", async () => {
+    setBand(HOURS[1], HOURS[2]);
+    mockBySql({ fullRange: { lo: 0, hi: 4 * 3600 }, zoomRange: { lo: 3600, hi: 3 * 3600 } });
+    render(<TimelineRenderer widget={makeWidget({ playerControls: true })} tables={TABLES} />);
+    await screen.findByTestId("timeline-player");
+    await act(async () => { fireEvent.click(btn("Zoom to band")); });
+    await waitFor(() => expect(btn("Full range").disabled).toBe(false));
+    const n = sqls().length;
+    await act(async () => { fireEvent.click(btn("Full range")); });
+    await waitFor(() => expect(screen.getByTestId("timeline-renderer").getAttribute("data-interval")).toBe("hour"));
+    const after = sqls().slice(n);
+    expect(after.length).toBeGreaterThan(0);
+    for (const s of after) expect(s).not.toContain(">= '");
+    expect(btn("Full range").disabled).toBe(true);
+    expect(screen.queryByTestId("timeline-zoom-range")).toBeNull();
+  });
+
+  it("TZ-R5: zoom combines with customWhere, the combination-view FROM-swap and the grouped top-N query", async () => {
+    const hash = "table:1:x";
+    mockVizToHash["w:100"] = hash;
+    mockRegistry[hash] = { viewName: "_kbi_combo_test", materializing: false, expiresAt: Date.now() + 60_000 };
+    setBand(HOURS[1], HOURS[2]);
+    mockBySql({ fullRange: { lo: 0, hi: 4 * 3600 }, zoomRange: { lo: 3600, hi: 3 * 3600 } });
+    render(<TimelineRenderer widget={makeWidget({ playerControls: true, customWhere: "x = 1", groupByColumn: "vendor" })} tables={TABLES} />);
+    await screen.findByTestId("timeline-player");
+    const n = sqls().length;
+    await act(async () => { fireEvent.click(btn("Zoom to band")); });
+    await waitFor(() => expect(sqls().slice(n).some((s) => s.includes(" AS series,"))).toBe(true));
+    const after = sqls().slice(n);
+    const top = after.find((s) => s.includes("ORDER BY value DESC"))!;
+    const main = after.find((s) => s.includes(" AS series,"))!;
+    for (const s of [top, main]) {
+      expect(s).toContain("FROM _kbi_combo_test");
+      expect(s).toContain(`AND (${ZPRED})`);
+      expect(s).toContain("AND (x = 1)");
+    }
+    expect(after.find((s) => s.includes(" AS lo"))).toContain("FROM _kbi_combo_test");
+  });
+
+  it("TZ-R6: a config change resets the zoom", async () => {
+    setBand(HOURS[1], HOURS[2]);
+    mockBySql({ fullRange: { lo: 0, hi: 4 * 3600 }, zoomRange: { lo: 3600, hi: 3 * 3600 } });
+    const { rerender } = render(<TimelineRenderer widget={makeWidget({ playerControls: true })} tables={TABLES} />);
+    await screen.findByTestId("timeline-player");
+    await act(async () => { fireEvent.click(btn("Zoom to band")); });
+    await waitFor(() => expect(btn("Full range").disabled).toBe(false));
+    rerender(<TimelineRenderer widget={makeWidget({ playerControls: true, showLegend: false })} tables={TABLES} />);
+    await waitFor(() => expect(btn("Full range").disabled).toBe(true));
+    expect(screen.queryByTestId("timeline-zoom-range")).toBeNull();
+  });
+
+  it("TZ-R7: a zoomed view whose range has no data still offers Full range", async () => {
+    setBand(HOURS[1], HOURS[2]);
+    mockBySql({ fullRange: { lo: 0, hi: 4 * 3600 }, zoomRange: null });
+    render(<TimelineRenderer widget={makeWidget({ playerControls: true })} tables={TABLES} />);
+    await screen.findByTestId("timeline-player");
+    await act(async () => { fireEvent.click(btn("Zoom to band")); });
+    await waitFor(() => expect(btn("Full range").disabled).toBe(false));
+    await act(async () => { fireEvent.click(btn("Full range")); });
+    await waitFor(() => expect(screen.getByTestId("timeline-renderer").getAttribute("data-interval")).toBe("hour"));
+  });
+});

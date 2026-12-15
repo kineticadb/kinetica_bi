@@ -370,3 +370,26 @@ describe("buildTimelineSql — overflowProbe (Phase 127 D-16)", () => {
     expect(buildTimelineSql({ ...base, overflowProbe: true })).toBe(buildTimelineSql(base));
   });
 });
+
+describe("buildTimelineSql — zoom time range (TPLAY-V26-07)", () => {
+  const m: TimelineMetric = { column: "fare", aggregation: "SUM", color: "FF66C2A5" } as TimelineMetric;
+  const iv = INTERVAL_LADDER.find((i) => i.key === "day")! as TimelineInterval;
+  const base = { schema: "demo", table: "t", timeCol: "ts", metric: m, interval: iv, maxIntervals: 100 };
+  const R = { start: "2024-01-01 00:00:00", endExclusive: "2024-04-01 00:00:00" };
+  const PRED = " AND (ts >= '2024-01-01 00:00:00' AND ts < '2024-04-01 00:00:00')";
+
+  it("TZ-S1: ungrouped — range predicate follows IS NOT NULL, before customWhere", () => {
+    expect(buildTimelineSql({ ...base, timeRange: R, customWhere: "x = 1" })).toContain(
+      `WHERE ts IS NOT NULL${PRED} AND (x = 1) GROUP BY bucket`,
+    );
+  });
+
+  it("TZ-S2: grouped — range predicate combines with the IN allow-list and customWhere", () => {
+    const sql = buildTimelineSql({ ...base, groupByColumn: "v", seriesIn: ["a"], timeRange: R, customWhere: "x = 1" });
+    expect(sql).toContain(`WHERE ts IS NOT NULL AND v IS NOT NULL AND v IN ('a')${PRED} AND (x = 1) GROUP BY bucket, series`);
+  });
+
+  it("TZ-S3: no range → byte-identical to before", () => {
+    expect(buildTimelineSql({ ...base, timeRange: undefined })).toBe(buildTimelineSql(base));
+  });
+});
