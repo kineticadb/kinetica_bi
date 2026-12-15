@@ -108,7 +108,7 @@ export function TimelinePlayerControls({ player }: { player: TimelinePlayer }): 
         <span
           className="config-hint"
           data-testid="timeline-zoom-range"
-          title={`Zoomed view: from ${player.zoom.start} up to (not including) ${player.zoom.endExclusive}. Full range clears it.`}
+          title={`Zoomed view: from ${player.zoom.start} to ${player.zoom.end}, the band's filter range. Full range clears it.`}
           style={{ fontSize: 11, margin: 0, whiteSpace: "nowrap" }}
         >
           Zoomed: {zoomRangeLabel(player.zoom)}

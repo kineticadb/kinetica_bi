@@ -279,9 +279,9 @@ export default function TimelineRenderer({ widget, tables }: Props): JSX.Element
     configKey: JSON.stringify(widget.config ?? {}),
     interval,
   });
-  // TPLAY-V26-07: the zoomed visible range [start, endExclusive) — null = full range (byte-identical SQL).
+  // TPLAY-V26-07: the zoomed visible range [start, end] (the band filter's bounds) — null = full range (byte-identical SQL).
   const zoomStart = player.zoom?.start;
-  const zoomEndExclusive = player.zoom?.endExclusive;
+  const zoomEnd = player.zoom?.end;
 
   // Fetch on mount + when relevant config / filterVersion changes (re-bin on filter)
   // eslint-disable-next-line react-hooks/rules-of-hooks
@@ -312,8 +312,8 @@ export default function TimelineRenderer({ widget, tables }: Props): JSX.Element
 
     const ctrl = new AbortController();
     let cancelled = false;
-    const timeRange = zoomStart !== undefined && zoomEndExclusive !== undefined
-      ? { start: zoomStart, endExclusive: zoomEndExclusive }
+    const timeRange = zoomStart !== undefined && zoomEnd !== undefined
+      ? { start: zoomStart, end: zoomEnd }
       : null;
 
     async function fetchData() {
@@ -487,7 +487,7 @@ export default function TimelineRenderer({ widget, tables }: Props): JSX.Element
     // Phase 100: re-fetch when a custom metric expression is edited.
     customMetricsConfigVersion,
     // TPLAY-V26-07: re-fetch (and re-pick the interval) when the zoom changes.
-    zoomStart, zoomEndExclusive,
+    zoomStart, zoomEnd,
   ]);
 
   // ----- Drag state machine -----

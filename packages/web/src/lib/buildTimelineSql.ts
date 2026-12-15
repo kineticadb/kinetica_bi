@@ -56,7 +56,7 @@ export type BuildTimelineSqlArgs = {
   overflowProbe?: boolean;
   /**
    * TPLAY-V26-07: the zoom's visible range — ANDed after IS NOT NULL (before customWhere) as
-   * `timeCol >= start AND timeCol < endExclusive`. Absent → byte-identical output.
+   * `timeCol >= start AND timeCol <= end` (the band filter's own bounds). Absent → byte-identical output.
    */
   timeRange?: TimelineTimeRange | null;
 };

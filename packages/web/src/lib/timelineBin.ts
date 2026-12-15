@@ -172,10 +172,10 @@ export function buildTimelineRangeQuery(args: {
 }
 
 /**
- * TPLAY-V26-07: the timeline's zoomed visible range — [start, endExclusive). Both are bucket-label-shaped
- * date/time literals (see isSafeTimeLiteral).
+ * TPLAY-V26-07: the timeline's zoomed visible range — [start, end], inclusive, the same bounds as the BETWEEN
+ * filter the band commits. Both are bucket-label-shaped date/time literals (see isSafeTimeLiteral).
  */
-export type TimelineTimeRange = { start: string; endExclusive: string };
+export type TimelineTimeRange = { start: string; end: string };
 
 /** Strict date / date-time literal shape: "YYYY-MM-DD", optionally " HH:MM", ":SS", ".fff". Nothing else. */
 const TIME_LITERAL_RE = /^\d{4}-\d{2}-\d{2}( \d{2}:\d{2}(:\d{2}(\.\d+)?)?)?$/;
@@ -191,34 +191,13 @@ function quoteTimeLiteral(s: string): string {
 }
 
 /**
- * TPLAY-V26-07: ` AND (<timeCol> >= '<start>' AND <timeCol> < '<endExclusive>')` — the same leading-AND
+ * TPLAY-V26-07: ` AND (<timeCol> >= '<start>' AND <timeCol> <= '<end>')` — the same leading-AND
  * suffix shape as andCustomWhere, appended after the builders' `WHERE <timeCol> IS NOT NULL`.
  * Absent range → "" (byte-identical no-op). Literals outside the strict shape throw — never emitted.
  */
 export function andTimeRange(timeCol: string, range?: TimelineTimeRange | null): string {
   if (!range) return "";
-  return ` AND (${timeCol} >= ${quoteTimeLiteral(range.start)} AND ${timeCol} < ${quoteTimeLiteral(range.endExclusive)})`;
-}
-
-/**
- * TPLAY-V26-07: a bucket label plus one interval, calendar-exact in UTC (labels are UTC wall-clock strings),
- * keeping the label's shape (date-only stays date-only; a fractional-seconds suffix is kept). null when the
- * label is not a strict date/time literal.
- */
-export function addTimelineInterval(label: string, interval: TimelineInterval): string | null {
-  const m = /^(\d{4})-(\d{2})-(\d{2})(?: (\d{2}):(\d{2})(?::(\d{2})(\.\d+)?)?)?$/.exec(label);
-  if (!m) return null;
-  const d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3], +(m[4] ?? 0), +(m[5] ?? 0), +(m[6] ?? 0)));
-  if (interval.key === "year") d.setUTCFullYear(d.getUTCFullYear() + 1);
-  else if (interval.key === "quarter") d.setUTCMonth(d.getUTCMonth() + 3);
-  else if (interval.key === "month") d.setUTCMonth(d.getUTCMonth() + 1);
-  else d.setTime(d.getTime() + interval.ms); // week / day / sub-day: fixed length in UTC
-  const p2 = (n: number) => String(n).padStart(2, "0");
-  const date = `${String(d.getUTCFullYear()).padStart(4, "0")}-${p2(d.getUTCMonth() + 1)}-${p2(d.getUTCDate())}`;
-  if (m[4] === undefined) return date;
-  const hm = `${p2(d.getUTCHours())}:${p2(d.getUTCMinutes())}`;
-  if (m[6] === undefined) return `${date} ${hm}`;
-  return `${date} ${hm}:${p2(d.getUTCSeconds())}${m[7] ?? ""}`;
+  return ` AND (${timeCol} >= ${quoteTimeLiteral(range.start)} AND ${timeCol} <= ${quoteTimeLiteral(range.end)})`;
 }
 
 export type TimelineIntervalKey = TimelineInterval["key"];

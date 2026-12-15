@@ -12,7 +12,7 @@
  *
  * TPLAY-V26-07: the zoom (Zoom to band / Full range) is session-only React state here too — never written to
  * the widget config, never a filter. Zoom and Full range stop playback; a config change or unmount resets it;
- * the chip being cleared keeps it. The renderer limits its queries to `zoom` (start .. endExclusive).
+ * the chip being cleared keeps it. The renderer limits its queries to `zoom` (start .. end, inclusive).
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";

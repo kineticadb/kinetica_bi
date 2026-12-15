@@ -16,7 +16,7 @@
  */
 
 import type { ActiveFilter } from "../store/filterStore";
-import { addTimelineInterval, isSafeTimeLiteral, type TimelineInterval } from "./timelineBin";
+import { isSafeTimeLiteral, type TimelineInterval } from "./timelineBin";
 
 export type PlayerMode = "sliding" | "cumulative";
 export type BucketRange = { start: number; end: number };
@@ -125,11 +125,10 @@ export function excludeOwnTimelineBand(
 // ---------------------------------------------------------------------------
 
 /**
- * The zoomed visible range. `start` / `end` are the band's two bucket labels; `end` is the START of the band's
- * last bucket, so the queries use `endExclusive` = end + one (pre-zoom) interval as an exclusive upper bound —
- * the zoomed view covers exactly the band's buckets, no more, no less.
+ * The zoomed visible range: the band's two bucket labels, inclusive — exactly the BETWEEN the band commits as
+ * its filter, so the zoomed timeline shows the same time the other widgets show (live UAT 2026-12-15).
  */
-export type TimelineZoom = { start: string; end: string; endExclusive: string };
+export type TimelineZoom = { start: string; end: string };
 
 /** The zoom for a band at the current interval. null without a band / interval, or for any unsafe label. */
 export function zoomFromBand(
@@ -139,15 +138,13 @@ export function zoomFromBand(
   if (!band || !interval) return null;
   const [start, end] = band;
   if (!isSafeTimeLiteral(start) || !isSafeTimeLiteral(end) || end < start) return null;
-  const endExclusive = addTimelineInterval(end, interval);
-  if (!endExclusive || !isSafeTimeLiteral(endExclusive)) return null;
-  return { start, end, endExclusive };
+  return { start, end };
 }
 
 /**
  * Does the band cover the whole visible range? Unzoomed: it spans the first to the last bucket. Zoomed: it also
- * counts when it spans the zoom's own band labels (finer buckets run past the zoom's end label, up to
- * endExclusive, so the index test alone would miss the band that was just zoomed to).
+ * counts when it spans the zoom's own band labels (the finer buckets need not land exactly on the
+ * zoom's labels, so the index test alone could miss the band that was just zoomed to).
  */
 export function bandCoversVisible(
   buckets: readonly string[],
