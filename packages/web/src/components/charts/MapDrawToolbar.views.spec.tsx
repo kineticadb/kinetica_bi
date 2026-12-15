@@ -28,12 +28,12 @@ describe("SVIEW-TB", () => {
 
   it("SVTB-1 no views and no edit right -> no button (toolbar unchanged)", () => {
     setup(false);
-    expect(labels()).toEqual(["Pan", "Info", "Spatial filter", "Measure"]);
+    expect(labels()).toEqual(["Pan", "Info", "Nearest", "Spatial filter", "Measure"]);
   });
 
   it("SVTB-2 the button sits below Measure and toggles the column", () => {
     const { onToggleViews, onModeChange } = setup(true);
-    expect(labels()).toEqual(["Pan", "Info", "Spatial filter", "Measure", "Saved views"]);
+    expect(labels()).toEqual(["Pan", "Info", "Nearest", "Spatial filter", "Measure", "Saved views"]);
     const btn = screen.getByRole("button", { name: "Saved views" });
     expect(btn).toHaveAttribute("aria-expanded", "false");
     expect(btn).toHaveAttribute("title", "Saved views");

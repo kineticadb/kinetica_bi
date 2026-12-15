@@ -30,7 +30,7 @@ describe("FILTER-MENU", () => {
 
   it("FM-1: the toolbar is Pan, Info, Spatial filter, Measure — the tools, Edit shapes and the trash are not in it", () => {
     setup("info", ["demo.nyctaxi"], 3);
-    expect(toolbarLabels()).toEqual(["Pan", "Info", "Spatial filter", "Measure"]);
+    expect(toolbarLabels()).toEqual(["Pan", "Info", "Nearest", "Spatial filter", "Measure"]);
     for (const t of [...TOOLS, "Edit shapes", "Clear all shapes"]) expect(screen.queryByRole("button", { name: t })).toBeNull();
   });
 
@@ -121,8 +121,11 @@ describe("FILTER-MENU", () => {
     expect(strip).toMatch(/left:\s*calc\(0\.5em \+ 2 \* 28px \+ var\(--space-2\)\)/);
     expect(strip).toMatch(/border-left:\s*2px solid var\(--accent\)/);
     // Phase 171: Draw corridor is column row 5 (its width strip), so Edit shapes moved to row 6.
-    expect(rule(".map-radius-inline.map-radius-inline-corridor")).toMatch(/top:\s*calc\(72px \+ 6 \* 28px\)/);
-    expect(rule(".map-radius-inline.map-radius-inline-edit")).toMatch(/top:\s*calc\(72px \+ 7 \* 28px\)/);
+    // Phase 172: Nearest (toolbar row 2) pushes the Spatial filter button, and its column, one row down.
+    expect(strip).toMatch(/top:\s*calc\(72px \+ 6 \* 28px\)/);
+    expect(rule(".map-draw-toolbar.map-filter-panel")).toMatch(/top:\s*calc\(72px \+ 3 \* 28px\)/);
+    expect(rule(".map-radius-inline.map-radius-inline-corridor")).toMatch(/top:\s*calc\(72px \+ 7 \* 28px\)/);
+    expect(rule(".map-radius-inline.map-radius-inline-edit")).toMatch(/top:\s*calc\(72px \+ 8 \* 28px\)/);
   });
 
   it("FM-12 (review): the focus ring is drawn INSIDE the button (neighbours and the radius strip can't cover it); white on the active fill", () => {

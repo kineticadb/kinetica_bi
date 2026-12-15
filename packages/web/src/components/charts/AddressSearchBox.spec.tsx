@@ -473,4 +473,25 @@ describe("AddressSearchBox — Phase 170 coordinates (GOTO-V25-04)", () => {
     await flush();
     expect(search).toHaveBeenCalledTimes(1);
   });
+  it("ADDRBOX-11 (172): with a pin the action row also offers 'Nearest here' (after the radius action, or alone)", () => {
+    const onNearest = vi.fn();
+    const nearestAction = { label: "Nearest here", disabled: false, title: "List the nearest records to this point", onClick: onNearest };
+    const { unmount } = setup({
+      pinned: true,
+      radiusAction: { label: "Radius filter here (500 m)", disabled: false, title: "", onClick: vi.fn() },
+      nearestAction,
+    });
+    const row = document.querySelector(".address-search-actions")!;
+    expect([...row.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Radius filter here (500 m)", "Nearest here"]);
+    const b = screen.getByRole("button", { name: "Nearest here" });
+    expect(b.className).toBe("ghost-sm");
+    fireEvent.click(b);
+    expect(onNearest).toHaveBeenCalledTimes(1);
+    unmount();
+    const { unmount: u2 } = setup({ pinned: true, nearestAction });
+    expect(screen.getByRole("button", { name: "Nearest here" })).toBeInTheDocument();
+    u2();
+    setup({ pinned: false, nearestAction });
+    expect(screen.queryByRole("button", { name: "Nearest here" })).toBeNull();
+  });
 });

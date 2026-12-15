@@ -11,7 +11,7 @@ describe("GOTO-TB", () => {
       <MapDrawToolbar drawMode="info" onModeChange={onModeChange} shapesCount={0} onClearAll={vi.fn()} eligibleTargetTableNames={[]} gotoOpen={false} onToggleGoto={onToggleGoto} />,
     );
     const labels = [...screen.getByRole("toolbar", { name: "Drawing tools" }).querySelectorAll("button")].map((b) => b.getAttribute("aria-label"));
-    expect(labels).toEqual(["Pan", "Info", "Spatial filter", "Measure", "Go to coordinates"]);
+    expect(labels).toEqual(["Pan", "Info", "Nearest", "Spatial filter", "Measure", "Go to coordinates"]);
     const b = screen.getByRole("button", { name: "Go to coordinates" });
     expect(b).toHaveAttribute("aria-expanded", "false");
     expect(b).toHaveAttribute("title", "Go to coordinates");

@@ -96,6 +96,9 @@ const _toastMock = vi.fn();
 // Phase 160 (ZOOM-V24-01): layerExtent mock for the "Zoom to layer" button; reset per describe.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const _layerExtentMock: any = vi.fn(() => Promise.resolve({ bounds: null, count: 0 }));
+// Phase 172: POST /api/map/nearest client.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const _mapNearestMock: any = vi.fn(() => new Promise(() => {}));
 
 // Phase 21: per-test infoSelectionStore state (replaced by tests as needed)
 const _infoSelectionState = {
@@ -511,6 +514,9 @@ vi.mock("../../api/client", () => ({
   // Phase 160: POST /api/map/layer-extent client
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   layerExtent: (req: any, signal?: any) => _layerExtentMock(req, signal),
+  // Phase 172: POST /api/map/nearest client
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  mapNearest: (req: any, signal?: any) => _mapNearestMock(req, signal),
   // Phase 166: H3 hexagon layer endpoints
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   materializeH3: (req: any, signal?: any) => _materializeH3Mock(req, signal),
@@ -635,6 +641,8 @@ vi.mock("./MapDrawToolbar", () => ({
           <button aria-label="Clear all shapes" onClick={props.onClearAll} />
         )}
         <button aria-label="Draw bounding box" onClick={() => props.onModeChange("bbox")} />
+        {/* Phase 172: Nearest asks for the "nearest" mode, also while active (the renderer toggles). */}
+        <button aria-label="Nearest" data-nearest-count={props.nearestLayerCount} onClick={() => props.onModeChange("nearest")} />
         {/* Phase 158: the real toolbar's Radius button only signals onModeChange("radius"). */}
         <button aria-label="Radius from point" onClick={() => props.onModeChange("radius")} />
         {/* Phase 171: Draw corridor only signals onModeChange("corridor"). */}
@@ -678,6 +686,7 @@ vi.mock("./AddressSearchBox", () => ({
         <button onClick={() => props.onPick(ADDR_PICK_POINT)}>stub-pick-point</button>
         <button onClick={() => props.onClear()}>stub-clear</button>
         <button onClick={() => props.radiusAction?.onClick()}>stub-radius</button>
+        <button data-nearest-label={props.nearestAction?.label} onClick={() => props.nearestAction?.onClick()}>stub-nearest</button>
       </div>
     );
   }),
@@ -9365,7 +9374,7 @@ describe("MapChartRenderer — Phase 169 swipe", () => {
       render(<MapChartRenderer widget={makeWidget({ savedViews: [{ id: "a", name: "A", center: [0, 0], zoom: 3 }] })} tables={defaultTables} />);
     });
     await press("Swipe");
-    expect(screen.getByRole("group", { name: "Swipe layers" }).style.top).toBe("calc(240px)"); // 72px + 6 × 28px: Saved views, Go to coordinates, then Swipe (jsdom folds the calc)
+    expect(screen.getByRole("group", { name: "Swipe layers" }).style.top).toBe("calc(268px)"); // 72px + 7 × 28px: Nearest (172), Saved views, Go to coordinates, then Swipe (jsdom folds the calc)
     await press("Saved views");
     expect(screen.queryByRole("group", { name: "Swipe layers" })).toBeNull();
     expect(screen.getByRole("slider", { name: "Swipe divider" })).toBeInTheDocument();
@@ -9430,7 +9439,7 @@ describe("MapChartRenderer — Phase 170 go to coordinates", () => {
     expect(screen.queryByRole("textbox", { name: "Coordinates" })).toBeNull();
   });
 
-  it("GTR-4 (stack) toolbar order and rows: views row 4, goto row 5, swipe row 6; views and the strip close each other; the swipe picker hides while either is open", async () => {
+  it("GTR-4 (stack) toolbar order and rows: views row 5, goto row 6, swipe row 7 (Phase 172: Nearest is row 2); views and the strip close each other; the swipe picker hides while either is open", async () => {
     _layersState.layers = [makeLayer({ id: 1, position: 0 })];
     await act(async () => {
       render(<MapChartRenderer widget={makeWidget({ savedViews: [{ id: "a", name: "A", center: [0, 0], zoom: 3 }] })} tables={defaultTables} />);
@@ -9438,9 +9447,9 @@ describe("MapChartRenderer — Phase 170 go to coordinates", () => {
     const labels = [...screen.getByRole("toolbar", { name: "Drawing tools" }).querySelectorAll("button")].map((b) => b.getAttribute("aria-label"));
     expect(labels.slice(-3)).toEqual(["Saved views", "Go to coordinates", "Swipe"]);
     await press("Swipe");
-    expect(screen.getByRole("group", { name: "Swipe layers" }).style.top).toBe("calc(240px)"); // 72 + 6 × 28
+    expect(screen.getByRole("group", { name: "Swipe layers" }).style.top).toBe("calc(268px)"); // 72 + 7 × 28
     await press("Go to coordinates");
-    expect(screen.getByRole("group", { name: "Go to coordinates" }).style.top).toBe("calc(212px)"); // 72 + 5 × 28
+    expect(screen.getByRole("group", { name: "Go to coordinates" }).style.top).toBe("calc(240px)"); // 72 + 6 × 28
     expect(screen.queryByRole("group", { name: "Swipe layers" })).toBeNull();
     await press("Saved views");
     expect(screen.queryByRole("group", { name: "Go to coordinates" })).toBeNull();
@@ -9691,5 +9700,236 @@ describe("Phase 171 corridor filter (CORR-V26)", () => {
     });
     expect(useSpatialFilterStore.getState().spatialFilterVersion).toBe(v0 + 1);
     expect(useSpatialFilterStore.getState().shapes[0].corridor?.coords[1]).toEqual([0.06, 0]);
+  });
+});
+
+/* ================================================================== */
+/*  Phase 172 nearest N (NEAR-V26-01..05)                              */
+/* ================================================================== */
+
+describe("Phase 172 nearest N (NEAR-V26)", () => {
+  const D = 111320; // the ol/proj mock divides by this in both directions
+  const ROWS = [
+    { distanceM: 2.2, lon: -73.98, lat: 40.75, fields: { id: 1, name: "Alpha" } },
+    { distanceM: 57.01, lon: -73.97, lat: 40.76, fields: { id: 2, name: "Beta" } },
+    { distanceM: 1234.2, lon: -73.96, lat: 40.77, fields: { id: 3, name: "Gamma" } },
+  ];
+  const TARGETS = [{ tableId: 11, spatialMode: "latlon", lonCol: "lon", latCol: "lat" }];
+
+  beforeEach(() => {
+    _filterState.filters = {};
+    _filterState.filterVersion = 0;
+    _filterViewState.views = {};
+    _comboVizToHash = {};
+    _comboRegistry = {};
+    _layersState.layers = [
+      makeLayer({ id: 1, position: 0, table_id: 10, config: { ...makeLayer().config, name: "Pickups" } }),
+      makeLayer({ id: 2, position: 1, table_id: 11, config: { ...makeLayer().config, name: "Dropoffs" } }),
+    ];
+    lastMapInstance = null;
+    lastMockView = null;
+    lastVectorLayerInstance = null;
+    lastVectorSourceInstance = null;
+    allVectorLayerInstances.length = 0;
+    allVectorSourceInstances.length = 0;
+    allImageLayerInstances.length = 0;
+    allImageWmsInstances.length = 0;
+    tileLoadListeners = {};
+    lastViewportElement = null;
+    vi.clearAllMocks();
+    _mapNearestMock.mockImplementation(() => Promise.resolve({ rows: ROWS, columns: ["id", "name", "lon", "lat"] }));
+    vi.stubGlobal("ResizeObserver", MockResizeObserver);
+    useSpatialFilterStore.getState().clearAll();
+  });
+
+  afterEach(() => {
+    _mapNearestMock.mockImplementation(() => new Promise(() => {}));
+    vi.restoreAllMocks();
+  });
+
+  const renderMap = async (cfg: Record<string, unknown> = { spatialTargets: TARGETS }) => {
+    let out!: ReturnType<typeof render>;
+    await act(async () => {
+      out = render(<MapChartRenderer widget={makeWidget(cfg)} tables={defaultTables} />);
+    });
+    return out;
+  };
+  const press = async (name: string) => {
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name })); });
+  };
+  const modeOf = (container: Element) =>
+    container.querySelector("[data-testid='draw-mode-debug']")?.getAttribute("data-draw-mode");
+  const column = () => screen.queryByRole("group", { name: "Nearest records" });
+  /** A map click at lon/lat (every singleclick listener, like OL). */
+  const clickMap = async (lon: number, lat: number) => {
+    const handlers = [...lastMapInstance._singleclickHandlers];
+    await act(async () => {
+      for (const h of handlers) await h({ coordinate: [lon * D, lat * D], pixel: [400, 300] });
+    });
+  };
+  const nearestLayer = () => allVectorLayerInstances.find((l) => l._zIndex === 10003); // NEAREST_Z_INDEX, above the measure layer
+  const kinds = () => (nearestLayer()?._opts.source.getFeatures() ?? []).map((f: any) => f.get("kind"));
+
+  it("NNR-1: Nearest opens its column; a map click asks for the N nearest of the top-most layer at the clicked lon/lat", async () => {
+    const { container } = await renderMap();
+    expect(screen.getByRole("button", { name: "Nearest" }).getAttribute("data-nearest-count")).toBe("2");
+    await press("Nearest");
+    expect(modeOf(container)).toBe("nearest");
+    expect(column()).not.toBeNull();
+    expect(column()!.textContent).toContain("Click the map to list the nearest records.");
+    expect(lastViewportElement.style.cursor).toBe("crosshair");
+    await clickMap(-73.9855, 40.758);
+    expect(_mapNearestMock).toHaveBeenCalledTimes(1);
+    const [req, signal] = _mapNearestMock.mock.calls[0];
+    expect(req).toMatchObject({ layerId: 2, tableId: 11, spatialMode: "latlon", spatialColumns: { lonCol: "lon", latCol: "lat" }, limit: 10 });
+    expect(req.lon).toBeCloseTo(-73.9855, 6);
+    expect(req.lat).toBeCloseTo(40.758, 6);
+    expect(signal).toBeInstanceOf(AbortSignal);
+    // The picked point is pinned; no info popup query ran.
+    expect(kinds()).toEqual(["pin"]);
+    expect(_infoQueryMock).not.toHaveBeenCalled();
+    const rows = within(column()!).getAllByRole("button", { name: /^Go to record/ });
+    expect(rows).toHaveLength(3);
+    expect(rows[0].textContent).toContain("2 m");
+    expect(rows[2].textContent).toContain("1.23 km");
+    expect(rows[0].textContent).toContain("name: Alpha");
+  });
+
+  it("NNR-2: changing Show or Layer, or clicking a new point, re-runs and aborts the previous request", async () => {
+    await renderMap();
+    await press("Nearest");
+    await clickMap(-73.98, 40.75);
+    const first = _mapNearestMock.mock.calls[0][1] as AbortSignal;
+    await act(async () => { fireEvent.change(within(column()!).getByRole("combobox", { name: "Show" }), { target: { value: "25" } }); });
+    expect(first.aborted).toBe(true);
+    expect(_mapNearestMock.mock.calls.at(-1)[0]).toMatchObject({ layerId: 2, limit: 25 });
+    await act(async () => { fireEvent.change(within(column()!).getByRole("combobox", { name: "Layer" }), { target: { value: "1" } }); });
+    expect(_mapNearestMock.mock.calls.at(-1)[0]).toMatchObject({ layerId: 1, tableId: 10, limit: 25 });
+    await clickMap(-73.5, 40.5);
+    const last = _mapNearestMock.mock.calls.at(-1)[0];
+    expect(last.lon).toBeCloseTo(-73.5, 6);
+    expect(last.layerId).toBe(1);
+    expect(_mapNearestMock).toHaveBeenCalledTimes(4);
+  });
+
+  it("NNR-3: a row click pans/zooms to the record (never zooming out) and rings it", async () => {
+    await renderMap();
+    await press("Nearest");
+    await clickMap(-73.98, 40.75);
+    lastMockView.animate.mockClear();
+    await act(async () => { fireEvent.click(within(column()!).getByRole("button", { name: "Go to record 2" })); });
+    expect(lastMockView.animate).toHaveBeenCalledTimes(1);
+    const arg = lastMockView.animate.mock.calls[0][0];
+    expect(arg.center[0]).toBeCloseTo(-73.97 / D, 9);
+    expect(arg.center[1]).toBeCloseTo(40.76 / D, 9);
+    expect(arg.zoom).toBe(16);
+    expect(kinds().sort()).toEqual(["pin", "ring"]);
+    lastMockView.getZoom.mockReturnValue(18);
+    await act(async () => { fireEvent.click(within(column()!).getByRole("button", { name: "Go to record 1" })); });
+    expect(lastMockView.animate.mock.calls.at(-1)[0].zoom).toBe(18);
+    expect(within(column()!).getByRole("button", { name: "Go to record 1" }).getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("NNR-4: Filter to these adds ONE radius shape centred on the picked point, r = ceil(Nth distance)", async () => {
+    await renderMap();
+    await press("Nearest");
+    await clickMap(-73.98, 40.75);
+    await press("Filter to these");
+    const shapes = useSpatialFilterStore.getState().shapes;
+    expect(shapes).toHaveLength(1);
+    expect(shapes[0].type).toBe("radius");
+    expect(shapes[0].circle!.radiusM).toBe(1235);
+    expect(shapes[0].circle!.lon).toBeCloseTo(-73.98, 6);
+    expect(shapes[0].circle!.lat).toBeCloseTo(40.75, 6);
+    expect(shapes[0].drawnOnWidgetId).toBe(10);
+    expect(screen.queryByRole("button", { name: "Filter to these" })).toBeNull();
+    expect(column()!.textContent).toContain("Radius filter added");
+  });
+
+  it("NNR-5: the layer's table is not a spatial target -> no Filter to these, with the reason", async () => {
+    await renderMap({ spatialTargets: [{ tableId: 10, spatialMode: "latlon", lonCol: "lon", latCol: "lat" }] });
+    await press("Nearest");
+    await clickMap(-73.98, 40.75);
+    expect(screen.queryByRole("button", { name: "Filter to these" })).toBeNull();
+    expect(column()!.textContent).toContain("not a spatial filter target of this map");
+    await act(async () => { fireEvent.change(within(column()!).getByRole("combobox", { name: "Layer" }), { target: { value: "1" } }); });
+    expect(screen.getByRole("button", { name: "Filter to these" })).toBeInTheDocument();
+  });
+
+  it("NNR-6: error and empty states", async () => {
+    _mapNearestMock.mockImplementationOnce(() => Promise.reject(new Error("boom")));
+    await renderMap();
+    await press("Nearest");
+    await clickMap(-73.98, 40.75);
+    expect(within(column()!).getByRole("alert").textContent).toBe("Couldn't load the nearest records.");
+    _mapNearestMock.mockImplementationOnce(() => Promise.resolve({ rows: [], columns: [] }));
+    await clickMap(-73.9, 40.7);
+    expect(column()!.textContent).toContain("No records found");
+  });
+
+  it("NNR-7: Esc, the button again, another tool or Saved views close it and clear the pin; the swipe picker hides while it is open", async () => {
+    const { container } = await act(async () =>
+      render(<MapChartRenderer widget={makeWidget({ spatialTargets: TARGETS, savedViews: [{ id: "a", name: "A", center: [0, 0], zoom: 3 }] })} tables={defaultTables} />),
+    );
+    await press("Swipe");
+    expect(screen.getByRole("group", { name: "Swipe layers" })).toBeInTheDocument();
+    await press("Nearest");
+    expect(screen.queryByRole("group", { name: "Swipe layers" })).toBeNull();
+    await clickMap(-73.98, 40.75);
+    expect(kinds()).toEqual(["pin"]);
+    await act(async () => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); });
+    expect(column()).toBeNull();
+    expect(modeOf(container)).toBe("info");
+    expect(kinds()).toEqual([]);
+    expect(screen.getByRole("group", { name: "Swipe layers" })).toBeInTheDocument();
+
+    await press("Nearest");
+    await press("Nearest");
+    expect(column()).toBeNull();
+    expect(modeOf(container)).toBe("info");
+
+    await press("Nearest");
+    await press("Measure");
+    expect(column()).toBeNull();
+
+    await press("Nearest");
+    await press("Saved views");
+    expect(column()).toBeNull();
+    expect(screen.getByRole("group", { name: "Saved views" })).toBeInTheDocument();
+    await press("Nearest");
+    expect(screen.queryByRole("group", { name: "Saved views" })).toBeNull();
+    expect(column()).not.toBeNull();
+  });
+
+  it("NNR-8: 'Nearest here' on the Go to coordinates pin opens Nearest at that point", async () => {
+    const { container } = await renderMap();
+    await press("Go to coordinates");
+    const f = screen.getByRole("textbox", { name: "Coordinates" });
+    await act(async () => {
+      fireEvent.change(f, { target: { value: "40.7128, -74.0060" } });
+      fireEvent.keyDown(f, { key: "Enter" });
+    });
+    await press("Nearest here");
+    expect(modeOf(container)).toBe("nearest");
+    expect(column()).not.toBeNull();
+    expect(_mapNearestMock).toHaveBeenCalledTimes(1);
+    expect(_mapNearestMock.mock.calls[0][0]).toMatchObject({ layerId: 2, lon: -74.006, lat: 40.7128, limit: 10 });
+  });
+
+  it("NNR-9: the address search pin offers the same 'Nearest here'", async () => {
+    mockGeocodeStatus = { enabled: true, provider: "photon", typeahead: true, suggestions: true, attribution: "x" };
+    const { container } = await renderMap({ spatialTargets: TARGETS, showAddressSearch: true });
+    await act(async () => { fireEvent.click(screen.getByText("stub-pick-point")); });
+    expect(screen.getByText("stub-nearest").getAttribute("data-nearest-label")).toBe("Nearest here");
+    await act(async () => { fireEvent.click(screen.getByText("stub-nearest")); });
+    expect(modeOf(container)).toBe("nearest");
+    expect(_mapNearestMock.mock.calls[0][0]).toMatchObject({ lon: -73.9855, lat: 40.758 });
+    mockGeocodeStatus = null;
+  });
+
+  it("NNR-10: no point / WKT layers -> the toolbar gets 0 (button disabled) and no column can open", async () => {
+    _layersState.layers = [makeLayer({ id: 1, config: { spatialMode: "wkb", wkbColumn: "G", renderMode: "raster", visible: true } })];
+    await renderMap();
+    expect(screen.getByRole("button", { name: "Nearest" }).getAttribute("data-nearest-count")).toBe("0");
   });
 });

@@ -48,4 +48,24 @@ describe("GTS: go to coordinates strip", () => {
     fireEvent.click(screen.getByRole("button", { name: "Radius filter here (500 m)" }));
     expect(onClick).toHaveBeenCalled();
   });
+  it("GTS-5 (172) with a pin, a 'Nearest here' action next to the radius action; it stays after a radius was placed", () => {
+    const onNearest = vi.fn();
+    const radius = { label: "Radius filter here (500 m)", disabled: false, title: "", onClick: vi.fn() };
+    const nearestAction = { label: "Nearest here", disabled: false, title: "List the nearest records to this point", onClick: onNearest };
+    const { unmount } = render(
+      <MapGotoStrip top="calc(72px + 5 * 28px)" pinned onGo={vi.fn()} onClear={vi.fn()} onEscape={vi.fn()} radiusAction={radius} nearestAction={nearestAction} />,
+    );
+    const names = screen.getAllByRole("button").map((b) => b.textContent);
+    expect(names.indexOf("Nearest here")).toBe(names.indexOf("Radius filter here (500 m)") + 1);
+    const b = screen.getByRole("button", { name: "Nearest here" });
+    expect(b.className).toBe("ghost-sm map-goto-radius");
+    expect(b).toHaveAttribute("title", "List the nearest records to this point");
+    fireEvent.click(b);
+    expect(onNearest).toHaveBeenCalledTimes(1);
+    unmount();
+    setup({ pinned: true, nearestAction });
+    expect(screen.getByRole("button", { name: "Nearest here" })).toBeInTheDocument();
+    setup({ pinned: false, nearestAction });
+    expect(screen.getAllByRole("button", { name: "Nearest here" })).toHaveLength(1);
+  });
 });
