@@ -317,11 +317,11 @@ describe("useTimelinePlayer — zoom to band (TPLAY-V26-07)", () => {
     expect(result.current.player.canFullRange).toBe(false);
   });
 
-  it("TZ-H2: Zoom to band sets the visible range (end + one old interval) and commits no filter (band unchanged)", () => {
+  it("TZ-H2: Zoom to band sets the visible range to the band (the filter's own bounds) and commits no filter (band unchanged)", () => {
     const { result, commits } = setupZoom([MONTHS[1], MONTHS[2]]);
     act(() => result.current.player.zoomToBand());
     expect(result.current.player.zoom).toEqual({
-      start: "2024-02-01 00:00:00", end: "2024-03-01 00:00:00", endExclusive: "2024-04-01 00:00:00",
+      start: "2024-02-01 00:00:00", end: "2024-03-01 00:00:00",
     });
     expect(result.current.player.canFullRange).toBe(true);
     expect(commits).toEqual([]);
@@ -360,7 +360,7 @@ describe("useTimelinePlayer — zoom to band (TPLAY-V26-07)", () => {
     expect(result.current.player.canZoomToBand).toBe(true);
     act(() => result.current.player.zoomToBand());
     expect(result.current.player.zoom).toEqual({
-      start: "2024-02-02 00:00:00", end: "2024-02-03 00:00:00", endExclusive: "2024-02-04 00:00:00",
+      start: "2024-02-02 00:00:00", end: "2024-02-03 00:00:00",
     });
     act(() => result.current.player.fullRange());
     expect(result.current.player.zoom).toBeNull();

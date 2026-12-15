@@ -221,27 +221,14 @@ import { INTERVAL_LADDER, type TimelineInterval } from "./timelineBin";
 const IV = (key: string) => INTERVAL_LADDER.find((i) => i.key === key)! as TimelineInterval;
 
 describe("zoomFromBand (TPLAY-V26-07)", () => {
-  it("TZ1: month band → start = band start, end = band end label, endExclusive = end + one month", () => {
+  // Live UAT 2026-12-15: the zoomed view must show exactly what the band filters (the drag commits
+  // BETWEEN start AND end label), not one more bucket past the end label.
+  it("TZ1: the zoom range is the band's own labels, the same bounds as the filter it commits", () => {
     expect(zoomFromBand(["2024-01-01 00:00:00", "2024-03-01 00:00:00"], IV("month"))).toEqual({
       start: "2024-01-01 00:00:00",
       end: "2024-03-01 00:00:00",
-      endExclusive: "2024-04-01 00:00:00",
     });
-  });
-
-  it("TZ2: calendar-exact for year / quarter / week / day / hour / minute (month lengths, leap years)", () => {
-    expect(zoomFromBand(["2020-01-01 00:00:00", "2023-01-01 00:00:00"], IV("year"))?.endExclusive).toBe("2024-01-01 00:00:00");
-    expect(zoomFromBand(["2024-01-01 00:00:00", "2024-10-01 00:00:00"], IV("quarter"))?.endExclusive).toBe("2025-01-01 00:00:00");
-    expect(zoomFromBand(["2023-11-01 00:00:00", "2024-01-01 00:00:00"], IV("month"))?.endExclusive).toBe("2024-02-01 00:00:00");
-    expect(zoomFromBand(["2024-02-05 00:00:00", "2024-02-26 00:00:00"], IV("week"))?.endExclusive).toBe("2024-03-04 00:00:00");
-    expect(zoomFromBand(["2024-02-01 00:00:00", "2024-02-28 00:00:00"], IV("day"))?.endExclusive).toBe("2024-02-29 00:00:00");
-    expect(zoomFromBand(["2024-12-31 00:00:00", "2024-12-31 23:00:00"], IV("hour"))?.endExclusive).toBe("2025-01-01 00:00:00");
-    expect(zoomFromBand(["2024-01-01 10:00:00", "2024-01-01 10:59:00"], IV("minute"))?.endExclusive).toBe("2024-01-01 11:00:00");
-  });
-
-  it("TZ3: keeps the label's shape (date-only stays date-only; fractional seconds kept)", () => {
-    expect(zoomFromBand(["2024-01-01", "2024-01-05"], IV("day"))?.endExclusive).toBe("2024-01-06");
-    expect(zoomFromBand(["2024-01-01 00:00:00.000", "2024-01-05 00:00:00.000"], IV("day"))?.endExclusive).toBe("2024-01-06 00:00:00.000");
+    expect(zoomFromBand(["2024-01-01", "2024-01-05"], IV("day"))).toEqual({ start: "2024-01-01", end: "2024-01-05" });
   });
 
   it("TZ4: refuses anything that is not a strict date/time literal (no SQL can ride in on a label)", () => {
@@ -255,7 +242,7 @@ describe("zoomFromBand (TPLAY-V26-07)", () => {
 });
 
 describe("bandCoversVisible / playerBand — Sliding full-cover rule (TPLAY-V26-07)", () => {
-  const ZOOM: TimelineZoom = { start: "2024-01-01", end: "2024-01-03", endExclusive: "2024-01-04" };
+  const ZOOM: TimelineZoom = { start: "2024-01-01", end: "2024-01-03" };
 
   it("TZ5: not zoomed — a band from the first to the last bucket covers the visible range; a narrower one does not", () => {
     expect(bandCoversVisible(B, [B[0], B[5]], null)).toBe(true);
@@ -302,9 +289,9 @@ describe("canZoomToBand / zoomRangeLabel (TPLAY-V26-07)", () => {
   });
 
   it("TZ12: the zoom readout trims all-zero time parts", () => {
-    expect(zoomRangeLabel({ start: "2024-01-01 00:00:00", end: "2024-03-01 00:00:00", endExclusive: "2024-04-01 00:00:00" }))
+    expect(zoomRangeLabel({ start: "2024-01-01 00:00:00", end: "2024-03-01 00:00:00" }))
       .toBe("2024-01-01 – 2024-03-01");
-    expect(zoomRangeLabel({ start: "2024-01-01 10:00:00.000", end: "2024-01-01 12:00:00.000", endExclusive: "2024-01-01 13:00:00.000" }))
+    expect(zoomRangeLabel({ start: "2024-01-01 10:00:00.000", end: "2024-01-01 12:00:00.000" }))
       .toBe("2024-01-01 10:00 – 2024-01-01 12:00");
   });
 });

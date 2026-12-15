@@ -1048,7 +1048,7 @@ describe("TimelineRenderer — player controls (Phase 174)", () => {
 // ---------------------------------------------------------------------------
 describe("TimelineRenderer — zoom to band (TPLAY-V26-07)", () => {
   const HOURS = ["2024-01-01 00:00:00", "2024-01-01 01:00:00", "2024-01-01 02:00:00", "2024-01-01 03:00:00"];
-  const ZPRED = "pickup_time >= '2024-01-01 01:00:00' AND pickup_time < '2024-01-01 03:00:00'";
+  const ZPRED = "pickup_time >= '2024-01-01 01:00:00' AND pickup_time <= '2024-01-01 02:00:00'";
   type Range = { lo: number; hi: number } | null;
 
   /** SQL-aware runSql mock: the range probe answers `fullRange` or (with the zoom predicate) `zoomRange`. */
@@ -1101,7 +1101,7 @@ describe("TimelineRenderer — zoom to band (TPLAY-V26-07)", () => {
     expect(btn("Zoom to band").disabled).toBe(true);
   });
 
-  it("TZ-R3: Zoom to band limits the probe + metric queries to band start .. end + one interval, re-picks a finer interval, commits no filter", async () => {
+  it("TZ-R3: Zoom to band limits the probe + metric queries to the band (start .. end, inclusive), re-picks a finer interval, commits no filter", async () => {
     setBand(HOURS[1], HOURS[2]);
     mockBySql({ fullRange: { lo: 0, hi: 4 * 3600 }, zoomRange: { lo: 3600, hi: 3 * 3600 } });
     const widget = makeWidget({ playerControls: true });

@@ -196,20 +196,20 @@ describe("TICKYEAR: sub-month ticks name the year when the buckets cross a year"
 import { andTimeRange, isSafeTimeLiteral } from "./timelineBin";
 
 describe("andTimeRange / range probe (TPLAY-V26-07)", () => {
-  const R = { start: "2024-01-01 00:00:00", endExclusive: "2024-04-01 00:00:00" };
+  const R = { start: "2024-01-01 00:00:00", end: "2024-03-01 00:00:00" };
 
   it("TZ-B1: absent range → '' (byte-identical no-op)", () => {
     expect(andTimeRange("ts", undefined)).toBe("");
     expect(andTimeRange("ts", null)).toBe("");
   });
 
-  it("TZ-B2: emits ' AND (col >= start AND col < endExclusive)' with quoted literals", () => {
-    expect(andTimeRange("ts", R)).toBe(" AND (ts >= '2024-01-01 00:00:00' AND ts < '2024-04-01 00:00:00')");
+  it("TZ-B2: emits ' AND (col >= start AND col <= end)' — the drag filter's own BETWEEN bounds", () => {
+    expect(andTimeRange("ts", R)).toBe(" AND (ts >= '2024-01-01 00:00:00' AND ts <= '2024-03-01 00:00:00')");
   });
 
   it("TZ-B3: refuses any literal outside the strict date/time shape (throws, never emits)", () => {
-    expect(() => andTimeRange("ts", { start: "2024-01-01' OR '1'='1", endExclusive: R.endExclusive })).toThrow();
-    expect(() => andTimeRange("ts", { start: R.start, endExclusive: "2024-04-01 00:00:00 --" })).toThrow();
+    expect(() => andTimeRange("ts", { start: "2024-01-01' OR '1'='1", end: R.end })).toThrow();
+    expect(() => andTimeRange("ts", { start: R.start, end: "2024-04-01 00:00:00 --" })).toThrow();
     expect(isSafeTimeLiteral("2024-01-01")).toBe(true);
     expect(isSafeTimeLiteral("2024-01-01 10:00")).toBe(true);
     expect(isSafeTimeLiteral("2024-01-01 10:00:00.123")).toBe(true);
@@ -220,7 +220,7 @@ describe("andTimeRange / range probe (TPLAY-V26-07)", () => {
   it("TZ-B4: the range probe is limited to the zoom range; no range → unchanged", () => {
     expect(buildTimelineRangeQuery({ schema: "demo", table: "t", timeCol: "ts", timeRange: R })).toBe(
       "SELECT EXTRACT(EPOCH FROM MIN(ts)) AS lo, EXTRACT(EPOCH FROM MAX(ts)) AS hi FROM demo.t " +
-      "WHERE ts IS NOT NULL AND (ts >= '2024-01-01 00:00:00' AND ts < '2024-04-01 00:00:00')",
+      "WHERE ts IS NOT NULL AND (ts >= '2024-01-01 00:00:00' AND ts <= '2024-03-01 00:00:00')",
     );
     expect(buildTimelineRangeQuery({ schema: "demo", table: "t", timeCol: "ts" })).toBe(
       "SELECT EXTRACT(EPOCH FROM MIN(ts)) AS lo, EXTRACT(EPOCH FROM MAX(ts)) AS hi FROM demo.t WHERE ts IS NOT NULL",
