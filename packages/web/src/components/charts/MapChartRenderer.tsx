@@ -2924,7 +2924,10 @@ export default function MapChartRenderer({ widget, tables = [] }: Props) {
       setCorridorWidth({ radiusM: pref.unit === "km" ? pref.value * 1000 : pref.value, value: pref.value, unit: pref.unit });
       setCorridorCount((n) => n + 1);
       setPendingCorridor(coords);
-      draw.setActive(false);
+      // OL finishes the line on the second click's pointerup and dispatches the dblclick right
+      // after, in the same call. An inactive Draw lets that dblclick through to DoubleClickZoom,
+      // so pause the Draw on the next tick, after it has swallowed the dblclick.
+      setTimeout(() => draw.setActive(false), 0);
     });
 
     map.addInteraction(draw);
