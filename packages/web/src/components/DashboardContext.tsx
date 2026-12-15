@@ -85,6 +85,10 @@ export type DashboardContextValue = {
   applyWidgetActions: (actions: WidgetAction[], controlId: number) => WidgetActionsResult;
   /** 137: accessor the AI Assistant widget uses to ask. Provided by DashboardsPage (137-11); undefined = widget shows "unavailable". */
   ai?: AskContext;
+  /** Phase 168: the user may change widget settings (Configure); undefined = no. */
+  canConfigure?: boolean;
+  /** Phase 168: merge `patch` into a saved widget's config and persist it; undefined = not available. */
+  saveWidgetConfig?: (widgetId: number, patch: Record<string, unknown>) => Promise<void>;
 };
 
 const DashboardContext = createContext<DashboardContextValue | null>(null);
@@ -123,6 +127,8 @@ export const DashboardContextProvider = ({
   applyWidgetAction = noopApplyWidgetAction,
   applyWidgetActions = noopApplyWidgetActions,
   ai,
+  canConfigure,
+  saveWidgetConfig,
   children,
 }: {
   dashboardId: number;
@@ -135,6 +141,10 @@ export const DashboardContextProvider = ({
   applyWidgetActions?: (actions: WidgetAction[], controlId: number) => WidgetActionsResult;
   /** 137: optional AI ask accessor. */
   ai?: AskContext;
+  /** Phase 168: optional — the map's saved views are editable only when true. */
+  canConfigure?: boolean;
+  /** Phase 168: optional — persists a widget config patch (saved views). */
+  saveWidgetConfig?: (widgetId: number, patch: Record<string, unknown>) => Promise<void>;
   children: ReactNode;
 }) => {
   // Memoize so consumers don't see a new context object identity on every
@@ -148,9 +158,11 @@ export const DashboardContextProvider = ({
       applyWidgetAction,
       applyWidgetActions,
       ai,
+      canConfigure,
+      saveWidgetConfig,
     }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [dashboardId, widgets, dynamicViews, retryDynamicView, applyWidgetAction, applyWidgetActions, ai],
+    [dashboardId, widgets, dynamicViews, retryDynamicView, applyWidgetAction, applyWidgetActions, ai, canConfigure, saveWidgetConfig],
   );
   return (
     <DashboardContext.Provider value={value}>

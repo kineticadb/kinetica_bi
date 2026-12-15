@@ -28,6 +28,9 @@
  * separate toolbar buttons. One "Spatial filter" button (funnel + map-pin badge) arms the tool used
  * last (box first); while any of them is armed, a side column beside it lists the four tools —
  * the same pattern as the Measure panel.
+ *
+ * Phase 168 (SVIEW-V25-01): "Saved views" (bookmark) below Measure toggles the saved views column
+ * (MapSavedViewsPanel). It is not a draw mode, so it never calls onModeChange.
  * Review (2026-12-11): Edit shapes and Clear all shapes also live in that column (it stays open while
  * editing); the icon is just the funnel. Toolbar: Pan, Info, Spatial filter, Measure.
  */
@@ -44,6 +47,7 @@ import {
   faRuler,
   faTrash,
   faFilter,
+  faBookmark,
 } from "@fortawesome/free-solid-svg-icons";
 // Note: faVectorSquare is not in @fortawesome/free-solid-svg-icons at this version.
 // Using faCropSimple (rectangular crop/selection) as semantic equivalent for bbox drawing.
@@ -60,6 +64,12 @@ type Props = {
   // the filter buttons' hover tooltip so the user knows BEFORE drawing whether
   // their shape will actually filter anything. Empty array → action-oriented warning.
   eligibleTargetTableNames: string[];
+  /** Phase 168: show the "Saved views" button (the map has views, or the user can save one). */
+  viewsAvailable?: boolean;
+  /** Phase 168: the saved views column is open. */
+  viewsOpen?: boolean;
+  /** Phase 168: open / close the saved views column (a toggle, not a draw mode). */
+  onToggleViews?: () => void;
 };
 
 type FilterMode = "bbox" | "lasso" | "circle" | "radius";
@@ -96,6 +106,9 @@ export default function MapDrawToolbar({
   shapesCount,
   onClearAll,
   eligibleTargetTableNames,
+  viewsAvailable = false,
+  viewsOpen = false,
+  onToggleViews,
 }: Props) {
   // Filter tools + Edit are disabled when this map has no eligible spatial targets —
   // drawing a shape would silently produce no chip and no materialize (orphan-shape UX).
@@ -153,6 +166,18 @@ export default function MapDrawToolbar({
           <FontAwesomeIcon icon={faFilter} />
         </button>
         {simple("measure")}
+        {viewsAvailable && (
+          <button
+            type="button"
+            className={`map-draw-toolbar-btn${viewsOpen ? " is-active" : ""}`}
+            aria-label="Saved views"
+            aria-expanded={viewsOpen}
+            title="Saved views"
+            onClick={() => onToggleViews?.()}
+          >
+            <FontAwesomeIcon icon={faBookmark} />
+          </button>
+        )}
       </div>
       {filterOn && (
         <div className="map-draw-toolbar map-filter-panel" role="group" aria-label="Spatial filter tools">
