@@ -11,6 +11,7 @@ import {
 } from "./timelinePlayerPacing";
 import { useFilterCombinationStore } from "../store/filterCombinationStore";
 import { useMapRenderBusyStore } from "../store/mapRenderBusyStore";
+import { useDynamicViewStore } from "../store/dynamicViewStore";
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -120,6 +121,14 @@ describe("isDashboardFrameSettled", () => {
     useMapRenderBusyStore.getState().setBusy(500, true);
     expect(isDashboardFrameSettled(DASH, 1)).toBe(false);
     useMapRenderBusyStore.getState().setBusy(500, false);
+    expect(isDashboardFrameSettled(DASH, 1)).toBe(true);
+  });
+
+  it("TPP-10: a dynamic view still rebuilding (pending) blocks — dv-bound maps draw only after it", () => {
+    useFilterCombinationStore.getState().markOrchestrated(1);
+    useDynamicViewStore.getState().markPending(5, "_kbi_dv_5");
+    expect(isDashboardFrameSettled(DASH, 1)).toBe(false);
+    useDynamicViewStore.getState().setView(5, { viewName: "_kbi_dv_5", status: "materialized" });
     expect(isDashboardFrameSettled(DASH, 1)).toBe(true);
   });
 });

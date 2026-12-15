@@ -27,7 +27,7 @@
  */
 
 import { legendTextFormatter } from "../../lib/chartLegend";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   CartesianGrid,
   Legend,
@@ -78,6 +78,10 @@ import { useCustomMetricsStore } from "../../store/customMetricsStore";
 import { resolveMetricExpr } from "../../lib/customMetricSql";
 // Phase 101 (YAXIS-V119-01/02/03/04): Y-axis scale mode — absent → {} → byte-identical.
 import { yAxisScaleProps } from "../../lib/yAxisScale";
+// Phase 174 (TPLAY-V26-01..06): timeline player.
+import { isPlayerControlsOn } from "../../lib/timelinePlayer";
+import { useTimelinePlayer } from "../../hooks/useTimelinePlayer";
+import { TimelinePlayerControls } from "./TimelinePlayerControls";
 
 type Props = {
   widget: WidgetDto;
@@ -121,6 +125,7 @@ export default function TimelineRenderer({ widget, tables }: Props): JSX.Element
   const dateFormatOverride = cfg.dateFormatOverride ?? "";
   const customWhere = cfg.customWhere ?? "";
   const yAxisScale = cfg.yAxisScale;
+  const playerOn = isPlayerControlsOn(widget.config);
 
   // Defensive: hard-cap to MAX_METRICS even if config persisted more. When grouped,
   // the chart uses a SINGLE metric (metrics[0]) split into one series per group value.
@@ -479,6 +484,18 @@ export default function TimelineRenderer({ widget, tables }: Props): JSX.Element
     useFilterViewStore.getState().markMaterializing(tableId as number, dashboardId);
   }
 
+  // ----- Phase 174: timeline player — every frame commits through commitFilter above. -----
+  // eslint-disable-next-line react-hooks/rules-of-hooks
+  const buckets = useMemo(() => data.map((r) => String(r.bucket)), [data]);
+  // eslint-disable-next-line react-hooks/rules-of-hooks
+  const player = useTimelinePlayer({
+    buckets,
+    appliedBand,
+    commit: commitFilter,
+    dashboardId,
+    configKey: JSON.stringify(widget.config ?? {}),
+  });
+
   // ----- Render -----
 
   // Chart margins are OUTER padding only — each value axis reserves its own width/height,
@@ -492,7 +509,9 @@ export default function TimelineRenderer({ widget, tables }: Props): JSX.Element
     ? { top: 10, right: 16, left: 4, bottom: 0 }
     : { top: 10, right: marginRight, left: 4, bottom: 0 };
 
-  if (loading) {
+  // Phase 174: with the player on, keep the chart (and player row) up while a frame's re-fetch is in
+  // flight instead of flashing "Loading…" on every frame.
+  if (loading && !(playerOn && data.length > 0)) {
     return <div className="widget-timeline widget-timeline--loading" data-testid="timeline-loading">Loading timeline…</div>;
   }
   if (error) {
@@ -539,8 +558,11 @@ export default function TimelineRenderer({ widget, tables }: Props): JSX.Element
       data-testid="timeline-renderer"
       data-interval={interval?.key ?? ""}
       data-vertical={vertical ? "true" : "false"}
-      style={{ width: "100%", height: "100%", cursor: "crosshair" }}
+      style={playerOn
+        ? { width: "100%", height: "100%", cursor: "crosshair", display: "flex", flexDirection: "column" }
+        : { width: "100%", height: "100%", cursor: "crosshair" }}
     >
+      {playerOn && <TimelinePlayerControls player={player} />}
       {/* Top-N affordance — surfaces silent series capping (no raw hex; theme token color). */}
       {grouped && top.truncated && (
         <div
@@ -563,6 +585,8 @@ export default function TimelineRenderer({ widget, tables }: Props): JSX.Element
           Limited to {rowLimit.shown.toLocaleString()} rows
         </div>
       )}
+      {/* Phase 174: with the player row on top, the chart takes the remaining height (player OFF: no wrapper). */}
+      <PlayerChartSlot playerOn={playerOn}>
       <ResponsiveContainer width="100%" height="100%">
         <LineChart
           data={data}
@@ -583,6 +607,7 @@ export default function TimelineRenderer({ widget, tables }: Props): JSX.Element
             isDraggingRef.current = false;
             if (dragStart && end && dragStart !== end) {
               const [from, to] = dragStart < end ? [dragStart, end] : [end, dragStart];
+              player.stop(); // Phase 174 (TPLAY-V26-05): a user drag stops playback
               commitFilter(from, to);
             }
             setDragStart(null);
@@ -742,6 +767,11 @@ export default function TimelineRenderer({ widget, tables }: Props): JSX.Element
           )}
         </LineChart>
       </ResponsiveContainer>
+      </PlayerChartSlot>
     </div>
   );
+}
+
+function PlayerChartSlot({ playerOn, children }: { playerOn: boolean; children: ReactNode }): JSX.Element {
+  return playerOn ? <div style={{ flex: 1, minHeight: 0 }}>{children}</div> : <>{children}</>;
 }

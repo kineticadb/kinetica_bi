@@ -65,6 +65,7 @@ import type { FilterSelectionConfig } from "../types/filterSelection";
 import type { Shape } from "../store/spatialFilterStore";
 import type { SpatialTarget } from "../lib/spatialTargets";
 import { coalesceCalendarFilterSelection } from "../lib/coalesceCalendarFilterSelection";
+import { excludeOwnTimelineBand, isPlayerControlsOn } from "../lib/timelinePlayer";
 
 // ---------------------------------------------------------------------------
 // Non-trigger widget types — AUTHORITATIVE source (Phase 93.5-02 removed the prior
@@ -148,7 +149,8 @@ export function useCombinationOrchestrator(
             isTriggerType(w.type) &&
             (w.config.tableId as number | undefined) !== undefined,
         )
-        .map((w) => `${w.id}:${w.config.tableId}`)
+        // Phase 174: a timeline's Player controls flag changes its resolved set → part of the key.
+        .map((w) => `${w.id}:${w.config.tableId}${w.type === "timeline" && isPlayerControlsOn(w.config) ? ":player" : ""}`)
         .sort()
         .join(","),
     [widgets],
@@ -285,7 +287,8 @@ export function useCombinationOrchestrator(
         if (typeof w.config.dynamicViewId === "number") continue;
 
         const cfg = w.type === "calendar" ? coalesceCalendarFilterSelection(w.config) : (w.config.filterSelection as FilterSelectionConfig | undefined);
-        const allFilters = (filterState.filters[tableId] ?? []) as ReturnType<typeof resolveFilterSet>;
+        // Phase 174: a timeline with Player controls ON is not narrowed by its own band (keeps its full range).
+        const allFilters = excludeOwnTimelineBand(w, (filterState.filters[tableId] ?? []) as ReturnType<typeof resolveFilterSet>);
         const resolved = resolveFilterSet(cfg, allFilters);
         const acceptedShapes = resolveSpatialShapes(cfg, shapes);
         const spatialTarget = targetsByTable.get(tableId);
@@ -844,6 +847,9 @@ export function useCombinationOrchestrator(
         }
         useFilterCombinationStore.getState().setVizHash(vizKey, undefined);
       }
+
+      // Phase 174 (TPLAY-V26-04): this tick's materializations are all marked — publish the version.
+      useFilterCombinationStore.getState().markOrchestrated(filterState.filterVersion);
     }, 300);
 
     return () => clearTimeout(timer);
