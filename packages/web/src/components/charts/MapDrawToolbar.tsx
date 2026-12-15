@@ -31,6 +31,9 @@
  *
  * Phase 168 (SVIEW-V25-01): "Saved views" (bookmark) below Measure toggles the saved views column
  * (MapSavedViewsPanel). It is not a draw mode, so it never calls onModeChange.
+ *
+ * Phase 169 (SWIPE-V25-01): "Swipe" (last) turns the swipe divider on/off. It is a toggle, not a
+ * draw mode — panning, Info and the filter tools keep working — so it never calls onModeChange.
  * Review (2026-12-11): Edit shapes and Clear all shapes also live in that column (it stays open while
  * editing); the icon is just the funnel. Toolbar: Pan, Info, Spatial filter, Measure.
  */
@@ -48,6 +51,7 @@ import {
   faTrash,
   faFilter,
   faBookmark,
+  faTableColumns,
 } from "@fortawesome/free-solid-svg-icons";
 // Note: faVectorSquare is not in @fortawesome/free-solid-svg-icons at this version.
 // Using faCropSimple (rectangular crop/selection) as semantic equivalent for bbox drawing.
@@ -70,6 +74,12 @@ type Props = {
   viewsOpen?: boolean;
   /** Phase 168: open / close the saved views column (a toggle, not a draw mode). */
   onToggleViews?: () => void;
+  /** Phase 169: show the Swipe button (the map has at least one visible layer). */
+  swipeAvailable?: boolean;
+  /** Phase 169: swipe is on. */
+  swipeOn?: boolean;
+  /** Phase 169: turn swipe on / off (a toggle, not a draw mode). */
+  onToggleSwipe?: () => void;
 };
 
 type FilterMode = "bbox" | "lasso" | "circle" | "radius";
@@ -109,6 +119,9 @@ export default function MapDrawToolbar({
   viewsAvailable = false,
   viewsOpen = false,
   onToggleViews,
+  swipeAvailable = false,
+  swipeOn = false,
+  onToggleSwipe,
 }: Props) {
   // Filter tools + Edit are disabled when this map has no eligible spatial targets —
   // drawing a shape would silently produce no chip and no materialize (orphan-shape UX).
@@ -176,6 +189,18 @@ export default function MapDrawToolbar({
             onClick={() => onToggleViews?.()}
           >
             <FontAwesomeIcon icon={faBookmark} />
+          </button>
+        )}
+        {swipeAvailable && (
+          <button
+            type="button"
+            className={`map-draw-toolbar-btn${swipeOn ? " is-active" : ""}`}
+            aria-label="Swipe"
+            aria-pressed={swipeOn}
+            title="Swipe: compare layers with a divider"
+            onClick={() => onToggleSwipe?.()}
+          >
+            <FontAwesomeIcon icon={faTableColumns} />
           </button>
         )}
       </div>

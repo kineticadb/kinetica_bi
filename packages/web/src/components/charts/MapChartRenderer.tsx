@@ -147,6 +147,18 @@ import { formatCursorCoords } from "../../lib/cursorCoords";
 import MapMeasurePanel from "./MapMeasurePanel";
 import MapSavedViewsPanel from "./MapSavedViewsPanel";
 import { getSavedViews, addView, renameView, deleteView, newViewId, type SavedView } from "../../lib/savedViews";
+import MapSwipe from "./MapSwipe";
+import { getRenderPixel } from "ol/render";
+import {
+  swipeLayerOptions,
+  defaultSwipePick,
+  reconcileSwipePick,
+  setSwipeSide,
+  swipeClipBox,
+  clipCanvasToBox,
+  type SwipePick,
+  type SwipeSide,
+} from "../../lib/mapSwipe";
 import { MeasureController } from "../../lib/measureController";
 import { useMeasurePrefStore, MEASURE_DEFAULT } from "../../store/measurePrefStore";
 import { useGeocodeStatusStore } from "../../store/geocodeStatusStore";
@@ -3025,6 +3037,68 @@ export default function MapChartRenderer({ widget, tables = [] }: Props) {
     [persistViews, savedViews],
   );
 
+  // ── Phase 169 (SWIPE-V25-01..05): swipe ───────────────────────────────────
+  // A toggle (not a draw mode). Left layer drawn only left of the divider, Right layer only right of
+  // it, every other layer on both sides. Session only. The clip runs on each OpenLayers layer's own
+  // prerender/postrender, so it is exact on every frame (pan, zoom, resize, new images).
+  const swipeOptions = useMemo(() => swipeLayerOptions(includedLayers, tables ?? []), [includedLayers, tables]);
+  const [swipeOn, setSwipeOn] = useState(false);
+  const [swipePick, setSwipePick] = useState<SwipePick>({ left: null, right: null });
+  const [swipeFrac, setSwipeFrac] = useState(0.5);
+  const swipeFracRef = useRef(0.5);
+  swipeFracRef.current = swipeFrac;
+  const swipeAvailable = swipeOptions.length > 0;
+  useEffect(() => {
+    if (!swipeAvailable) setSwipeOn(false);
+  }, [swipeAvailable]);
+  useEffect(() => {
+    setSwipePick((p) => reconcileSwipePick(p, swipeOptions));
+  }, [swipeOptions]);
+  const toggleSwipe = useCallback(() => {
+    setSwipeOn((on) => {
+      if (!on) setSwipePick(defaultSwipePick(swipeOptions));
+      return !on;
+    });
+    setSwipeFrac(0.5);
+  }, [swipeOptions]);
+  // Attach the clip to the picked layers. Re-runs when the layer objects are rebuilt (includedLayers).
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !swipeOn) return;
+    const offs: Array<() => void> = [];
+    (["left", "right"] as SwipeSide[]).forEach((side) => {
+      const id = swipePick[side];
+      const layer = id === null ? undefined : imageLayersRef.current.get(id);
+      if (!layer) return;
+      const pre = (e: unknown) => {
+        const ev = e as { context?: CanvasRenderingContext2D };
+        const size = map.getSize();
+        if (!ev.context || !size) return;
+        clipCanvasToBox(ev.context, swipeClipBox(side, swipeFracRef.current, [size[0], size[1]]), (p) =>
+          getRenderPixel(e as never, p),
+        );
+      };
+      const post = (e: unknown) => {
+        (e as { context?: CanvasRenderingContext2D }).context?.restore();
+      };
+      layer.on("prerender" as never, pre as never);
+      layer.on("postrender" as never, post as never);
+      offs.push(() => {
+        layer.un("prerender" as never, pre as never);
+        layer.un("postrender" as never, post as never);
+      });
+    });
+    map.render();
+    return () => {
+      offs.forEach((off) => off());
+      map.render();
+    };
+  }, [swipeOn, swipePick, includedLayers]);
+  // Moving the divider only needs a redraw (the clip reads swipeFracRef).
+  useEffect(() => {
+    if (swipeOn) mapRef.current?.render();
+  }, [swipeFrac, swipeOn]);
+
   const handleRadiusConfirm = useCallback(
     (r: RadiusChoice) => {
       useRadiusPrefStore.getState().setPref(widget.id, { value: r.value, unit: r.unit });
@@ -3464,6 +3538,9 @@ export default function MapChartRenderer({ widget, tables = [] }: Props) {
         viewsAvailable={viewsAvailable}
         viewsOpen={viewsOpen}
         onToggleViews={toggleViews}
+        swipeAvailable={swipeAvailable}
+        swipeOn={swipeOn}
+        onToggleSwipe={toggleSwipe}
       />
 
       {/* Phase 168: the saved views column beside the Saved views button. */}
@@ -3476,6 +3553,21 @@ export default function MapChartRenderer({ widget, tables = [] }: Props) {
           onRename={(id, name) => persistViews(renameView(savedViews, id, name))}
           onDelete={(id) => persistViews(deleteView(savedViews, id))}
           onEscape={() => setViewsOpen(false)}
+        />
+      )}
+
+      {/* Phase 169: swipe divider + Left / Right picker, attached to the Swipe button (the row after Saved
+          views when that button shows). The picker hides while the saved views column (which would cover
+          it) is open; the divider keeps working. */}
+      {swipeOn && (
+        <MapSwipe
+          frac={swipeFrac}
+          onFrac={setSwipeFrac}
+          options={swipeOptions}
+          pick={swipePick}
+          onPick={(side, id) => setSwipePick((p) => setSwipeSide(p, side, id))}
+          pickerTop={`calc(72px + ${viewsAvailable ? 5 : 4} * 28px)`}
+          showPicker={!viewsOpen}
         />
       )}
 

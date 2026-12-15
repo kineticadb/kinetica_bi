@@ -216,6 +216,8 @@ vi.mock("ol/Map", () => ({
     this.getView = vi.fn(() => mockView);
     this.updateSize = vi.fn();
     this.getSize = vi.fn(() => [800, 600]);
+    // Phase 169: swipe asks for a redraw when the clip or the divider changes.
+    this.render = vi.fn();
     // Edge-aware popup positioning needs click pixel coords from map.getPixelFromCoordinate.
     // For tests, return a deterministic pixel so pickPopupAnchor can compute consistently.
     this.getPixelFromCoordinate = vi.fn(() => [400, 300]);
@@ -374,6 +376,15 @@ vi.mock("ol/layer/Image", () => ({
     this.getMinZoom = vi.fn(() => this._minZoom);
     this.setMaxZoom = vi.fn((v: number) => { this._maxZoom = v; });
     this.getMaxZoom = vi.fn(() => this._maxZoom);
+    // Phase 169: swipe clipping listens on prerender / postrender.
+    this._listeners = {} as Record<string, Array<(e: unknown) => void>>;
+    this.on = vi.fn((type: string, fn: (e: unknown) => void) => {
+      (this._listeners[type] ??= []).push(fn);
+      return { type, listener: fn, target: this };
+    });
+    this.un = vi.fn((type: string, fn: (e: unknown) => void) => {
+      this._listeners[type] = (this._listeners[type] ?? []).filter((f: unknown) => f !== fn);
+    });
     allImageLayerInstances.push(this);
     return this;
   }),
@@ -633,6 +644,8 @@ vi.mock("./MapDrawToolbar", () => ({
         {props.viewsAvailable && (
           <button aria-label="Saved views" aria-expanded={!!props.viewsOpen} onClick={props.onToggleViews} />
         )}
+        {/* Phase 169: Swipe is a toggle (not a draw mode). */}
+        {props.swipeAvailable && <button aria-label="Swipe" aria-pressed={!!props.swipeOn} onClick={props.onToggleSwipe} />}
       </div>
     );
   }),
@@ -9262,5 +9275,94 @@ describe("MapChartRenderer — Phase 168 saved views", () => {
     expect(screen.getByRole("toolbar", { name: "Drawing tools" }).getAttribute("data-draw-mode")).not.toBe("measure");
     await press("Measure");
     expect(screen.queryByRole("group", { name: "Saved views" })).toBeNull();
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/*  Phase 169 (SWIPE-V25-01..05): swipe                                */
+/* ------------------------------------------------------------------ */
+describe("MapChartRenderer — Phase 169 swipe", () => {
+  beforeEach(() => {
+    _filterState.filters = {};
+    _layersState.layers = [
+      makeLayer({ id: 1, position: 0, config: { ...makeLayer().config, name: "Pickups" } }),
+      makeLayer({ id: 2, position: 1, config: { ...makeLayer().config, name: "Dropoffs" } }),
+    ];
+    lastMapInstance = null;
+    allImageLayerInstances.length = 0;
+    vi.clearAllMocks();
+    vi.stubGlobal("ResizeObserver", MockResizeObserver);
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  const mount = async () => {
+    await act(async () => {
+      render(<MapChartRenderer widget={makeWidget()} tables={defaultTables} />);
+    });
+  };
+  const press = async (name: string) => {
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name })); });
+  };
+  // Layer instance for a dashboard layer id: layers are added in render order (position 0 first).
+  const olLayer = (i: number) => allImageLayerInstances[i];
+  const listening = (l: any) => (l._listeners.prerender?.length ?? 0) > 0 && (l._listeners.postrender?.length ?? 0) > 0;
+
+  it("SWR-1 off: no divider, nothing clipped", async () => {
+    await mount();
+    expect(screen.queryByRole("slider", { name: "Swipe divider" })).toBeNull();
+    expect(allImageLayerInstances.length).toBe(2);
+    expect(allImageLayerInstances.some(listening)).toBe(false);
+  });
+
+  it("SWR-2 on: divider + picker; the top-most layer is clipped to the left; draw mode unchanged", async () => {
+    await mount();
+    const mode = () => screen.getByRole("toolbar", { name: "Drawing tools" }).getAttribute("data-draw-mode");
+    const before = mode();
+    await press("Swipe");
+    expect(screen.getByRole("slider", { name: "Swipe divider" })).toBeInTheDocument();
+    expect((screen.getByRole("combobox", { name: "Left layer" }) as HTMLSelectElement).value).toBe("1");
+    expect(listening(olLayer(0))).toBe(true);
+    expect(listening(olLayer(1))).toBe(false);
+    expect(mode()).toBe(before);
+  });
+
+  it("SWR-3 picking a Right layer clips it too; turning swipe off removes every clip", async () => {
+    await mount();
+    await press("Swipe");
+    await act(async () => {
+      fireEvent.change(screen.getByRole("combobox", { name: "Right layer" }), { target: { value: "2" } });
+    });
+    expect(listening(olLayer(0))).toBe(true);
+    expect(listening(olLayer(1))).toBe(true);
+    await press("Swipe");
+    expect(screen.queryByRole("slider", { name: "Swipe divider" })).toBeNull();
+    expect(allImageLayerInstances.some(listening)).toBe(false);
+  });
+
+  it("SWR-4 the prerender clip uses the divider: left layer keeps [0, x]", async () => {
+    await mount();
+    await press("Swipe");
+    lastMapInstance.getSize = vi.fn(() => [800, 400]);
+    const moves: number[][] = [];
+    const ctx = { save: vi.fn(), beginPath: vi.fn(), moveTo: vi.fn((x: number, y: number) => moves.push([x, y])), lineTo: vi.fn((x: number, y: number) => moves.push([x, y])), closePath: vi.fn(), clip: vi.fn(), restore: vi.fn() };
+    const ev = { context: ctx, inversePixelTransform: [1, 0, 0, 1, 0, 0], frameState: { pixelRatio: 1 } };
+    olLayer(0)._listeners.prerender[0](ev);
+    expect(ctx.clip).toHaveBeenCalled();
+    expect(moves).toEqual([[0, 0], [400, 0], [400, 400], [0, 400]]);
+    olLayer(0)._listeners.postrender[0](ev);
+    expect(ctx.restore).toHaveBeenCalled();
+  });
+
+  it("SWR-5 (stack) with Saved views shown, the picker sits one row lower and hides while that column is open", async () => {
+    await act(async () => {
+      render(<MapChartRenderer widget={makeWidget({ savedViews: [{ id: "a", name: "A", center: [0, 0], zoom: 3 }] })} tables={defaultTables} />);
+    });
+    await press("Swipe");
+    expect(screen.getByRole("group", { name: "Swipe layers" }).style.top).toBe("calc(212px)"); // 72px + 5 × 28px (jsdom folds the calc)
+    await press("Saved views");
+    expect(screen.queryByRole("group", { name: "Swipe layers" })).toBeNull();
+    expect(screen.getByRole("slider", { name: "Swipe divider" })).toBeInTheDocument();
+    await press("Saved views");
+    expect(screen.getByRole("group", { name: "Swipe layers" })).toBeInTheDocument();
   });
 });

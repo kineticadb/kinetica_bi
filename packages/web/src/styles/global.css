@@ -2849,6 +2849,99 @@ input[type="checkbox"],
   background: var(--map-surface-hover);
 }
 
+/* Phase 169 (SWIPE-V25-02/03/06): swipe divider + handle. The overlay covers the map but takes no
+   pointer events; only the divider's 12px hit strip and the handle do. Sits under the toolbars. */
+.map-swipe {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 1000;
+}
+
+.map-swipe-divider {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 12px;
+  transform: translateX(-50%);
+  pointer-events: auto;
+  cursor: ew-resize;
+  touch-action: none;
+}
+
+.map-swipe-divider::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 2px;
+  transform: translateX(-50%);
+  background: var(--accent);
+  box-shadow: 0 0 0 1px var(--bg);
+}
+
+.map-swipe-handle {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 28px;
+  height: 28px;
+  transform: translate(-50%, -50%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: var(--map-surface);
+  border: 2px solid var(--accent);
+  color: var(--accent);
+  font-size: var(--text-sm);
+  cursor: ew-resize;
+  touch-action: none;
+}
+
+.map-swipe-handle:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* The Left / Right picker: a 28px strip attached to the Swipe button (top set inline = its row). */
+.map-swipe-picker {
+  position: absolute;
+  left: calc(0.5em + 28px);
+  height: 28px;
+  box-sizing: border-box;
+  z-index: 1001;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 0 var(--space-1) 0 var(--space-2);
+  background: var(--map-surface);
+  border: 1px solid var(--border);
+  border-left: 2px solid var(--accent);
+  border-radius: 0 var(--radius-md) var(--radius-md) 0;
+  pointer-events: auto;
+}
+
+.map-swipe-field {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.map-swipe-picker .ds-field-label,
+.map-swipe-picker .ds-select {
+  font-size: var(--text-xs);
+}
+
+.map-swipe-picker .ds-select {
+  height: 22px;
+  max-width: 11em;
+  box-sizing: border-box;
+  padding-top: 0;
+  padding-bottom: 0;
+}
+
 /* The unit toggle shows text ("km" / "mi") instead of an icon. */
 .map-measure-unit {
   font-size: var(--text-xs);
