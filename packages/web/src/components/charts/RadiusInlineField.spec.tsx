@@ -190,3 +190,49 @@ describe("RadiusInlineField commit mode (EDIT-V24-05)", () => {
     expect(onChange).not.toHaveBeenCalled();
   });
 });
+
+// Phase 171 (CORR-V26-02): the corridor tool reuses this field as "Width", with Apply / Cancel.
+describe("RadiusInlineField — corridor width (171)", () => {
+  beforeEach(() => cleanup());
+
+  const width = () => screen.getByLabelText("Width") as HTMLInputElement;
+
+  it("CORR-INLINE-1: label='Width' names the visible label and the input; reasons say 'width'", () => {
+    render(<RadiusInlineField label="Width" groupLabel="Corridor width" value={500} unit="m" onChange={vi.fn()} />);
+    const group = screen.getByRole("group", { name: "Corridor width" });
+    expect(group.querySelector(".ds-field-label")?.textContent).toBe("Width");
+    expect(screen.queryByLabelText("Radius")).toBeNull();
+    fireEvent.change(width(), { target: { value: "0" } });
+    expect(width().getAttribute("aria-invalid")).toBe("true");
+    expect(width().getAttribute("title")).toBe("The width must be more than 0.");
+  });
+
+  it("CORR-INLINE-2: with onSubmit, Enter (valid) and the Apply button submit; invalid text does not", () => {
+    const onSubmit = vi.fn();
+    const onChange = vi.fn();
+    render(<RadiusInlineField label="Width" value={500} unit="m" onChange={onChange} onSubmit={onSubmit} onCancel={vi.fn()} />);
+    fireEvent.keyDown(width(), { key: "Enter" });
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+    expect(onSubmit).toHaveBeenCalledTimes(2);
+    fireEvent.change(width(), { target: { value: "abc" } });
+    fireEvent.keyDown(width(), { key: "Enter" });
+    fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+    expect(onSubmit).toHaveBeenCalledTimes(2);
+    expect((screen.getByRole("button", { name: "Apply" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("CORR-INLINE-3: the Cancel (×) button calls onCancel; Apply uses the paired small primary class", () => {
+    const onCancel = vi.fn();
+    render(<RadiusInlineField label="Width" value={500} unit="m" onChange={vi.fn()} onSubmit={vi.fn()} onCancel={onCancel} />);
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(onCancel).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("button", { name: "Apply" }).className).toBe("btn-primary btn-sm");
+  });
+
+  it("CORR-INLINE-4: without onSubmit there are no Apply / Cancel buttons (radius tool unchanged)", () => {
+    render(<RadiusInlineField value={500} unit="m" onChange={vi.fn()} />);
+    expect(screen.queryByRole("button", { name: "Apply" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
+  });
+});

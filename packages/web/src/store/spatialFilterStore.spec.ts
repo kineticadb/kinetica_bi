@@ -369,3 +369,51 @@ describe("Phase 167 BNDSF: boundary shapes", () => {
     expect("boundaryLayerId" in s).toBe(false);
   });
 });
+
+describe("corridor shapes — Phase 171 (CORR-V26-03/04)", () => {
+  const line = (): [number, number][] => [[-74.006, 40.7128], [-73.9855, 40.758]];
+  function addCorridor() {
+    useSpatialFilterStore.getState().addShape({
+      type: "corridor",
+      wkt: "POLYGON((0 0,1 0,1 1,0 0))",
+      measurement: "5.4 km",
+      label: "Corridor 500 m",
+      corridor: { coords: line(), widthM: 500 },
+    });
+    return useSpatialFilterStore.getState().shapes[0];
+  }
+
+  it("CORR-STORE-1: addShape keeps the corridor and its own label; other shapes get no corridor key", () => {
+    const k = addCorridor();
+    expect(k.type).toBe("corridor");
+    expect(k.label).toBe("Corridor 500 m");
+    expect(k.corridor).toEqual({ coords: line(), widthM: 500 });
+    useSpatialFilterStore.getState().addShape({ type: "bbox", wkt: "W", measurement: "M" });
+    const bbox = useSpatialFilterStore.getState().shapes[1];
+    expect(bbox.label).toBe("Bbox 2");
+    expect("corridor" in bbox).toBe(false);
+  });
+
+  it("CORR-STORE-2: updateShape patches the corridor in place; an equal corridor (new object) is a no-op", () => {
+    const k = addCorridor();
+    const v0 = useSpatialFilterStore.getState().spatialFilterVersion;
+    useSpatialFilterStore.getState().updateShape(k.id, { corridor: { coords: line(), widthM: 500 } });
+    expect(useSpatialFilterStore.getState().spatialFilterVersion).toBe(v0);
+
+    useSpatialFilterStore.getState().updateShape(k.id, {
+      corridor: { coords: line(), widthM: 1000 },
+      label: "Corridor 1 km",
+      wkt: "POLYGON((0 0,2 0,2 2,0 0))",
+    });
+    const after = useSpatialFilterStore.getState();
+    expect(after.spatialFilterVersion).toBe(v0 + 1);
+    expect(after.shapes[0].id).toBe(k.id);
+    expect(after.shapes[0].corridor).toEqual({ coords: line(), widthM: 1000 });
+    expect(after.shapes[0].label).toBe("Corridor 1 km");
+
+    const moved: [number, number][] = [[-74.006, 40.7128], [-73.9, 40.8]];
+    useSpatialFilterStore.getState().updateShape(k.id, { corridor: { coords: moved, widthM: 1000 } });
+    expect(useSpatialFilterStore.getState().spatialFilterVersion).toBe(v0 + 2);
+    expect(useSpatialFilterStore.getState().shapes[0].corridor?.coords).toEqual(moved);
+  });
+});

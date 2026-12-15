@@ -30,7 +30,7 @@
  *   - reset(): hard-set to 0 (NOT an increment — lifecycle wipe, not a mutation signal)
  *
  * Phase 161 (EDIT-V24-02..07): edits are IN PLACE. updateShape only takes wkt / measurement /
- * label / circle and spreads them over the existing shape, so id, type, addedAt, the label
+ * label / circle (/ corridor, Phase 171) and spreads them over the existing shape, so id, type, addedAt, the label
  * numbering, the shape's position and any future field (Phase 160's drawnOnWidgetId) survive.
  * Never implement an edit as remove + add.
  *
@@ -44,14 +44,14 @@
  */
 
 import { create } from "zustand";
-import type { RadiusCircle } from "@kinetica-bi/shared";
+import type { CorridorLine, RadiusCircle } from "@kinetica-bi/shared";
 import { randomId } from "../lib/randomId";
 
 export type Shape = {
   /** UUID v4 from randomId(), generated inside addShape. */
   id: string;
   /** Shape geometry kind. Drives label capitalization (bbox→Bbox, lasso→Lasso, circle→Circle). */
-  type: "bbox" | "lasso" | "circle" | "radius" | "h3" | "boundary";
+  type: "bbox" | "lasso" | "circle" | "radius" | "h3" | "boundary" | "corridor";
   /** WKT polygon in EPSG:4326 geographic coordinates. Phase 29 produces via ol/format/WKT
    *  with { dataProjection: 'EPSG:4326', featureProjection: 'EPSG:3857' } after geom.clone(). */
   wkt: string;
@@ -65,6 +65,10 @@ export type Shape = {
   /** Phase 158: radius shapes only. The server filters exactly on this (ST_DWITHIN); `wkt` stays
    *  the 64-gon display polygon used by the map, chips, hash and every older path. */
   circle?: RadiusCircle;
+  /** Phase 171: corridor shapes only — the drawn line ([lon, lat]) and the width on each side. The
+   *  server filters exactly on this (ST_DWITHIN to the LINESTRING); `wkt` is the buffer polygon used
+   *  by the map, chips, hash and every older path. */
+  corridor?: CorridorLine;
   /** Phase 160 (ZOOM-V24-04): the map widget this shape was drawn on. Used only to stop auto-zoom
    *  on the drawing map. Never sent to the server (`toSpatialFilter` projects explicitly) and not
    *  part of the combination hash (wkt only). Shape edits (Phase 161) must preserve it. */
@@ -85,13 +89,19 @@ export type Shape = {
 export type BoundaryShapeRef = { tableId: number; wktColumn: string; keyColumn: string; key: string };
 
 /** Fields an edit may change. Everything else on the Shape is kept as is. */
-export type ShapePatch = Partial<Pick<Shape, "wkt" | "measurement" | "label" | "circle">>;
+export type ShapePatch = Partial<Pick<Shape, "wkt" | "measurement" | "label" | "circle" | "corridor">>;
 
-const PATCH_KEYS = ["wkt", "measurement", "label", "circle"] as const;
+const PATCH_KEYS = ["wkt", "measurement", "label", "circle", "corridor"] as const;
 
 function sameCircle(a: RadiusCircle | undefined, b: RadiusCircle | undefined): boolean {
   if (!a || !b) return a === b;
   return a.lon === b.lon && a.lat === b.lat && a.radiusM === b.radiusM;
+}
+
+function sameCorridor(a: CorridorLine | undefined, b: CorridorLine | undefined): boolean {
+  if (!a || !b) return a === b;
+  if (a.widthM !== b.widthM || a.coords.length !== b.coords.length) return false;
+  return a.coords.every((p, i) => p[0] === b.coords[i][0] && p[1] === b.coords[i][1]);
 }
 
 type State = {
@@ -117,6 +127,7 @@ const CAPITALIZE: Record<Shape["type"], string> = {
   radius: "Radius",
   h3: "Hexagon",
   boundary: "Boundary",
+  corridor: "Corridor",
 };
 
 export const useSpatialFilterStore = create<State>((set) => ({
@@ -124,7 +135,7 @@ export const useSpatialFilterStore = create<State>((set) => ({
   spatialFilterVersion: 0,
   shapeCounter: 0,
 
-  addShape: ({ type, wkt, measurement, label, circle, drawnOnWidgetId, h3, boundary, boundaryLayerId }) =>
+  addShape: ({ type, wkt, measurement, label, circle, corridor, drawnOnWidgetId, h3, boundary, boundaryLayerId }) =>
     set((s) => {
       const nextCounter = s.shapeCounter + 1;
       const shape: Shape = {
@@ -136,6 +147,8 @@ export const useSpatialFilterStore = create<State>((set) => ({
         addedAt: Date.now(),
         // Only radius shapes get the key, so other shapes keep the exact pre-158 key set.
         ...(circle ? { circle } : {}),
+        // Phase 171: only corridor shapes get the key (a copy, so later edits never alias the caller's line).
+        ...(corridor ? { corridor: { coords: corridor.coords.map((p) => [p[0], p[1]] as [number, number]), widthM: corridor.widthM } } : {}),
         // Phase 160: only shapes drawn on a map get the key, so the rest keep the pre-160 key set.
         ...(drawnOnWidgetId !== undefined ? { drawnOnWidgetId } : {}),
         // Phase 166: only hexagon picks get the key.
@@ -177,7 +190,7 @@ export const useSpatialFilterStore = create<State>((set) => ({
     set((s) => {
       const current = s.shapes.find((sh) => sh.id === id);
       if (!current) return s; // unknown id — strict no-op
-      // Only the four editable keys are read (identity fields in a stray patch are ignored).
+      // Only the editable keys are read (identity fields in a stray patch are ignored).
       const picked: ShapePatch = {};
       for (const k of PATCH_KEYS) {
         if (k in patch && patch[k] !== undefined) (picked as Record<string, unknown>)[k] = patch[k];
@@ -185,6 +198,7 @@ export const useSpatialFilterStore = create<State>((set) => ({
       const changed = PATCH_KEYS.some((k) => {
         if (!(k in picked)) return false;
         if (k === "circle") return !sameCircle(picked.circle, current.circle);
+        if (k === "corridor") return !sameCorridor(picked.corridor, current.corridor);
         return picked[k] !== current[k];
       });
       if (!changed) return s; // nothing new — no phantom re-materialize

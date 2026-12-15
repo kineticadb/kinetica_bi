@@ -333,3 +333,34 @@ describe("ShapeEditInteraction — Phase 161", () => {
     expect(s.i.handleEvent(e("pointerdown", [50000, 50000]) as any)).toBe(true);
   });
 });
+
+describe("ShapeEditInteraction — corridor (171)", () => {
+  beforeEach(() => {
+    viewportEl = document.createElement("div");
+  });
+
+  it("CORR-INT-1: dragging a corridor vertex previews live and commits ONE patch with the new corridor", async () => {
+    const { buildCorridorShape } = await import("./corridorShape");
+    const line: [number, number][] = [[-74.006, 40.7128], [-73.9855, 40.758]];
+    const k = buildCorridorShape({ coords: line, widthM: 500, unit: "m" })!;
+    const shape = makeShape("corridor", [], { wkt: k.wkt, label: k.label, measurement: k.measurement, corridor: k.corridor });
+    const t: EditTarget = { shape, feature: new Feature(new Polygon(readWkt(k.wkt))) };
+    const s = setup(t);
+    const v1 = fromLonLat(line[1]) as XY;
+    expect(s.a.handleDownEvent(ev("pointerdown", [v1[0] + 5, v1[1]]))).toBe(true);
+    s.a.handleDragEvent(ev("pointerdrag", [v1[0] + 500, v1[1]]));
+    s.a.handleDragEvent(ev("pointerdrag", [v1[0] + 1005, v1[1] + 300]));
+    expect(s.onPreview).toHaveBeenCalledTimes(2);
+    expect(s.onCommit).not.toHaveBeenCalled();
+    s.a.handleUpEvent(ev("pointerup", [v1[0] + 1005, v1[1] + 300]));
+    expect(s.onCommit).toHaveBeenCalledTimes(1);
+    const [id, patch] = s.onCommit.mock.calls[0];
+    expect(id).toBe(shape.id);
+    expect(patch.label).toBe("Corridor 500 m");
+    expect(patch.corridor.widthM).toBe(500);
+    expect(patch.corridor.coords[0]).toEqual(line[0]);
+    expect(patch.corridor.coords[1][0]).not.toBeCloseTo(line[1][0], 4);
+    expect(typeof patch.wkt).toBe("string");
+    expect(s.onReject).not.toHaveBeenCalled();
+  });
+});

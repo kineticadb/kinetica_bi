@@ -14,5 +14,6 @@ export * from "./viewerAi";
 export * from "./aiLayerColumns";
 export * from "./aiClassBreaks";
 export * from "./radiusCircle";
+export * from "./corridorLine";
 export * from "./geocode";
 export * from "./geoSource";

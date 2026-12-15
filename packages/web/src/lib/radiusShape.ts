@@ -30,17 +30,20 @@ export type RadiusParseResult =
 const NEGATIVE_NUMBER = /^-\d*\.?\d+$/;
 const PLAIN_NUMBER = /^\d*\.?\d+$/;
 
-/** Validate the typed radius. Only plain decimals pass (no comma, exponent, sign or unit text). */
-export function parseRadiusInput(text: string, unit: RadiusUnit): RadiusParseResult {
+/**
+ * Validate the typed radius. Only plain decimals pass (no comma, exponent, sign or unit text).
+ * Phase 171: `noun` words the reasons for other distances ("width" for the corridor tool).
+ */
+export function parseRadiusInput(text: string, unit: RadiusUnit, noun = "radius"): RadiusParseResult {
   const t = text.trim();
-  if (t === "") return { ok: false, reason: "Enter a radius." };
-  if (NEGATIVE_NUMBER.test(t)) return { ok: false, reason: "The radius must be more than 0." };
+  if (t === "") return { ok: false, reason: `Enter a ${noun}.` };
+  if (NEGATIVE_NUMBER.test(t)) return { ok: false, reason: `The ${noun} must be more than 0.` };
   if (!PLAIN_NUMBER.test(t)) return { ok: false, reason: "Enter a number, e.g. 500." };
   const value = Number(t);
-  if (value === 0) return { ok: false, reason: "The radius must be more than 0." };
+  if (value === 0) return { ok: false, reason: `The ${noun} must be more than 0.` };
   const radiusM = unit === "km" ? value * 1000 : value;
-  if (radiusM < RADIUS_MIN_M) return { ok: false, reason: "The radius must be at least 1 m." };
-  if (radiusM > RADIUS_MAX_M) return { ok: false, reason: "The radius can be at most 1000 km." };
+  if (radiusM < RADIUS_MIN_M) return { ok: false, reason: `The ${noun} must be at least 1 m.` };
+  if (radiusM > RADIUS_MAX_M) return { ok: false, reason: `The ${noun} can be at most 1000 km.` };
   return { ok: true, radiusM, value };
 }
 

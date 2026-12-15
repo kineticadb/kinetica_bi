@@ -12,11 +12,13 @@
  *     measurement string passed to addShape.
  */
 
-/** Locked tuple ordering — matches MapDrawToolbar render order (Pan / Info / Bbox / Lasso / Circle / Radius / Edit).
+/** Locked tuple ordering — matches MapDrawToolbar render order (Pan / Info / Bbox / Lasso / Circle / Radius / Corridor / Edit).
  *  Phase 158: "radius" = click-to-place circle of a typed radius; it has no OL Draw interaction.
+ *  Phase 171: "corridor" = a LineString sketch (buildCorridorDraw) then a typed width; the renderer
+ *  owns its own effect, so buildDrawInteraction returns null for it.
  *  Phase 161: edit = select + reshape existing shapes; no Draw interaction.
  *  Phase 163: measure = distance/area measuring (MeasureController); never a filter Draw. */
-export const DRAW_MODES = ["pan", "info", "bbox", "lasso", "circle", "radius", "edit", "measure"] as const;
+export const DRAW_MODES = ["pan", "info", "bbox", "lasso", "circle", "radius", "corridor", "edit", "measure"] as const;
 
 /** Union of all seven interaction modes for a map widget. Shape["type"] is the bbox/lasso/circle/radius subset. */
 export type DrawMode = (typeof DRAW_MODES)[number];
@@ -85,6 +87,9 @@ export function buildDrawInteraction(mode: DrawMode, source: VectorSource): Draw
     case "radius":
       // Phase 158: radius circles are placed by a singleclick listener (158-04), not an OL Draw.
       return null;
+    case "corridor":
+      // Phase 171: the renderer's corridor effect mounts buildCorridorDraw() (line, then width).
+      return null;
     case "edit":
       // Phase 161: the renderer mounts ShapeEditInteraction for edit mode (161-03), not a Draw.
       return null;
@@ -95,6 +100,16 @@ export function buildDrawInteraction(mode: DrawMode, source: VectorSource): Draw
     case "info":
       return null;
   }
+}
+
+/**
+ * Phase 171 (CORR-V26-01): the corridor line sketch. Click adds a point; clicking the last point
+ * again (double-click) finishes; the renderer maps Enter -> finishDrawing, Backspace ->
+ * removeLastPoint and Esc -> abortDrawing. No source: the finished line is never added as a
+ * feature (the renderer keeps it as the pending corridor and previews its buffer on its own layer).
+ */
+export function buildCorridorDraw(): Draw {
+  return new Draw({ type: "LineString", minPoints: 2 });
 }
 
 /**

@@ -40,7 +40,7 @@
  * No Express, db, or kinetica.ts dependencies.
  */
 
-import { isValidRadiusCircle, type RadiusCircle } from "@kinetica-bi/shared";
+import { isValidCorridor, isValidRadiusCircle, type CorridorLine, type RadiusCircle } from "@kinetica-bi/shared";
 import { buildServerWhereClause, escapeKineticaStringLiteral, type ActiveFilter } from "./whereClause";
 import { BoundaryInputError, buildBoundaryRefPredicate, type BoundaryRef, type ResolvedBoundaryRef } from "./boundarySql";
 
@@ -73,6 +73,12 @@ export type SpatialFilter = {
    * fallback predicate when the circle is absent or invalid.
    */
   circle?: RadiusCircle;
+  /**
+   * Phase 171 corridor: a polyline ([lon, lat] EPSG:4326) and the distance on each side in metres.
+   * Validated with isValidCorridor before use; `wkt` stays the display buffer polygon and is the
+   * fallback predicate when the corridor is absent or invalid.
+   */
+  corridor?: CorridorLine;
   /**
    * Phase 167 boundaries layer: a polygon picked on a boundaries layer, sent BY REFERENCE (the
    * polygon WKT can be tens of KB). When present it wins over `wkt` / `circle`; the route must pass
@@ -149,6 +155,13 @@ export class SpatialFilterWkbDeferredError extends Error {
  * formatted with toFixed (lon/lat 7 dp, radius 3 dp), never String(), so no
  * exponent form or client text can reach the SQL.
  *
+ * Phase 171 corridors (171-SPIKE.md): a shape whose `corridor` passes
+ * isValidCorridor (and that has no valid circle) becomes
+ *   Latlon:  ST_DWITHIN(ST_MAKEPOINT(<lon_col>, <lat_col>), ST_GEOMFROMTEXT('LINESTRING(x y, ...)'), <widthM>, 1) = 1
+ *   WKT:     ST_DWITHIN(<geom_col>, ST_GEOMFROMTEXT('LINESTRING(x y, ...)'), <widthM>, 1) = 1
+ * exact against ST_DISTANCE(p, line, 1) <= w. Same toFixed-only interpolation
+ * (vertices 7 dp, width 3 dp). Precedence: boundary, circle, corridor, polygon.
+ *
  * @param shapes - Array of drawn shapes; empty array returns "".
  * @param target - Describes spatial mode + column names (admin-trusted).
  * @returns Fully parenthesized OR-chain string, or "" when shapes is empty.
@@ -196,6 +209,15 @@ export function buildSpatialOrBlock(
       return target.spatialMode === "latlon"
         ? `ST_DWITHIN(ST_MAKEPOINT(${target.lonCol}, ${target.latCol}), ${centre}, ${r}, 1) = 1`
         : `ST_DWITHIN(${target.spatialCol}, ${centre}, ${r}, 1) = 1`;
+    }
+    if (isValidCorridor(shape.corridor)) {
+      const { coords, widthM } = shape.corridor;
+      const pts = coords.map(([lon, lat]) => `${lon.toFixed(7)} ${lat.toFixed(7)}`).join(", ");
+      const line = `ST_GEOMFROMTEXT('LINESTRING(${pts})')`;
+      const w = widthM.toFixed(3);
+      return target.spatialMode === "latlon"
+        ? `ST_DWITHIN(ST_MAKEPOINT(${target.lonCol}, ${target.latCol}), ${line}, ${w}, 1) = 1`
+        : `ST_DWITHIN(${target.spatialCol}, ${line}, ${w}, 1) = 1`;
     }
     const wkt = escapeKineticaStringLiteral(shape.wkt);
     if (target.spatialMode === "latlon") {

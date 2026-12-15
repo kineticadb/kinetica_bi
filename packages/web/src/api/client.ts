@@ -8,6 +8,7 @@ import { comboShortHash } from "../lib/stableComboHash";
 import type { ExportJobStatus } from "../lib/exportFormat";
 import type {
   RadiusCircle,
+  CorridorLine,
   LonLatBounds,
   GeocoderSettings,
   GeocoderSettingsInput,
@@ -1090,6 +1091,9 @@ export type SpatialFilter = {
   /** Phase 158: radius shapes only; the server filters exactly with ST_DWITHIN (same optional
    *  field as the server SpatialFilter since 158-01). An invalid circle falls back to `wkt`. */
   circle?: RadiusCircle;
+  /** Phase 171: corridor shapes only; the server filters exactly with ST_DWITHIN to the LINESTRING
+   *  (server SpatialFilter.corridor). An invalid corridor falls back to `wkt` (the buffer polygon). */
+  corridor?: CorridorLine;
   /** Phase 167: boundary picks only — the server filters by reference to the polygon row
    *  (server SpatialFilter.boundary); `wkt` is sent empty. */
   boundary?: BoundaryShapeRef;
@@ -1097,12 +1101,14 @@ export type SpatialFilter = {
 
 /**
  * Phase 158: the single Shape → SpatialFilter projection (materialize + export). Carries `circle`
- * only when present, so other shapes stay exactly `{ id, wkt }` (no `circle: undefined` key).
+ * (Phase 171: `corridor`) only when present, so other shapes stay exactly `{ id, wkt }` (no
+ * `circle: undefined` key).
  */
 export function toSpatialFilter(s: {
   id: string;
   wkt: string;
   circle?: RadiusCircle;
+  corridor?: CorridorLine;
   boundary?: BoundaryShapeRef;
 }): SpatialFilter {
   // Phase 167: a boundary pick goes by reference; its outline wkt (up to ~57 KB) never crosses the wire.
@@ -1110,7 +1116,9 @@ export function toSpatialFilter(s: {
     const b = s.boundary;
     return { id: s.id, wkt: "", boundary: { tableId: b.tableId, wktColumn: b.wktColumn, keyColumn: b.keyColumn, key: b.key } };
   }
-  return s.circle ? { id: s.id, wkt: s.wkt, circle: s.circle } : { id: s.id, wkt: s.wkt };
+  if (s.circle) return { id: s.id, wkt: s.wkt, circle: s.circle };
+  if (s.corridor) return { id: s.id, wkt: s.wkt, corridor: { coords: s.corridor.coords, widthM: s.corridor.widthM } };
+  return { id: s.id, wkt: s.wkt };
 }
 
 // Re-export SpatialTarget from lib/spatialTargets so client-side callers have a single

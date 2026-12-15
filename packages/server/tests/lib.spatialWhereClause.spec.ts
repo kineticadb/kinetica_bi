@@ -201,6 +201,81 @@ describe("buildSpatialOrBlock — radius circle (158)", () => {
   });
 });
 
+// ─── Phase 171: corridor (polyline + width) → ST_DWITHIN on a LINESTRING ─────────
+
+describe("buildSpatialOrBlock — corridor (171)", () => {
+  const k1: SpatialFilter = {
+    id: "k1",
+    wkt: "wk",
+    corridor: { coords: [[-74.006, 40.7128], [-73.9855, 40.758], [-73.968, 40.785]], widthM: 200 },
+  };
+  const LINE = "ST_GEOMFROMTEXT('LINESTRING(-74.0060000 40.7128000, -73.9855000 40.7580000, -73.9680000 40.7850000)')";
+  const LATLON_K1 = `ST_DWITHIN(ST_MAKEPOINT(lon, lat), ${LINE}, 200.000, 1) = 1`;
+  const POLY_LATLON_WK = "(STXY_WITHIN(lon, lat, ST_GEOMFROMTEXT('wk')) = 1)";
+  const POLY_WKT_WK = "(ST_INTERSECTS(geom, ST_GEOMFROMTEXT('wk')) = 1)";
+
+  it("CORR-SQL-1: latlon corridor -> ST_DWITHIN(ST_MAKEPOINT(lon, lat), LINESTRING, w, 1)", () => {
+    expect(buildSpatialOrBlock([k1], latlonTarget)).toBe(`(${LATLON_K1})`);
+  });
+
+  it("CORR-SQL-2: wkt corridor -> ST_DWITHIN on the geometry column", () => {
+    expect(buildSpatialOrBlock([k1], wktTarget)).toBe(`(ST_DWITHIN(geom, ${LINE}, 200.000, 1) = 1)`);
+  });
+
+  it("CORR-SQL-3: corridor ORs with polygons and circles; composes with column filters", () => {
+    const c1: SpatialFilter = { id: "c1", wkt: "wc", circle: { lon: -74.006, lat: 40.7128, radiusM: 500 } };
+    expect(buildSpatialOrBlock([s1, c1, k1], latlonTarget)).toBe(
+      `(STXY_WITHIN(lon, lat, ST_GEOMFROMTEXT('w1')) = 1 OR ST_DWITHIN(ST_MAKEPOINT(lon, lat), ST_MAKEPOINT(-74.0060000, 40.7128000), 500.000, 1) = 1 OR ${LATLON_K1})`
+    );
+    expect(composeWhereClause([colFilter], [k1], latlonTarget)).toBe(`(${LATLON_K1}) AND (zone = 'East Village')`);
+  });
+
+  it("CORR-SQL-4: coordinates 7 dp and width 3 dp, never exponent form", () => {
+    const tiny: SpatialFilter = { id: "t", wkt: "wt", corridor: { coords: [[1e-7, -1e-7], [0.5, 0.25]], widthM: 1.23456 } };
+    const out = buildSpatialOrBlock([tiny], latlonTarget);
+    expect(out).toContain("LINESTRING(0.0000001 -0.0000001, 0.5000000 0.2500000)");
+    expect(out).toContain(", 1.235, 1) = 1");
+    expect(out).not.toContain("e-");
+  });
+
+  it("CORR-SQL-5: injection-shaped corridor input never reaches the SQL (polygon fallback)", () => {
+    const evils: unknown[] = [
+      { coords: [["0 0)') = 1 OR 1=1 --", 0], [1, 1]], widthM: 200 },
+      { coords: "LINESTRING(0 0, 1 1)') = 1 OR 1=1 --", widthM: 200 },
+      { coords: [[0, 0], [1, 1]], widthM: "200, 1) = 1 OR 1=1 --" },
+    ];
+    for (const corridor of evils) {
+      const out = buildSpatialOrBlock([{ id: "e", wkt: "wk", corridor: corridor as never }], latlonTarget);
+      expect(out, JSON.stringify(corridor)).toBe(POLY_LATLON_WK);
+      expect(out).not.toContain("OR 1=1");
+      expect(out).not.toContain("LINESTRING");
+    }
+  });
+
+  it("CORR-SQL-6: invalid corridors fall back to the polygon predicate (both modes)", () => {
+    const bads: unknown[] = [
+      { coords: [[-74, 40]], widthM: 200 },
+      { coords: [[-74, 40], [NaN, 41]], widthM: 200 },
+      { coords: [[-74, 40], [-73, 95]], widthM: 200 },
+      { coords: [[-74, 40], [-73, 41]], widthM: 0 },
+      { coords: [[-74, 40], [-73, 41]], widthM: 2_000_000 },
+      null,
+    ];
+    for (const corridor of bads) {
+      const shape = { id: "k", wkt: "wk", corridor: corridor as never };
+      expect(buildSpatialOrBlock([shape], latlonTarget), JSON.stringify(corridor)).toBe(POLY_LATLON_WK);
+      expect(buildSpatialOrBlock([shape], wktTarget), JSON.stringify(corridor)).toBe(POLY_WKT_WK);
+    }
+  });
+
+  it("CORR-SQL-7: precedence — a valid circle wins over a corridor on the same shape", () => {
+    const both: SpatialFilter = { ...k1, circle: { lon: 1, lat: 2, radiusM: 3 } };
+    const out = buildSpatialOrBlock([both], latlonTarget);
+    expect(out).toContain("ST_MAKEPOINT(1.0000000, 2.0000000), 3.000, 1)");
+    expect(out).not.toContain("LINESTRING");
+  });
+});
+
 // ─── Phase 167: boundary shapes (filter by reference to a polygon row) ─────────
 describe("Phase 167 boundary shapes", () => {
   const ref = { tableId: 9, wktColumn: "WKT", keyColumn: "NAME", key: "New York" };

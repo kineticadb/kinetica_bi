@@ -7,8 +7,14 @@
  * Phase 161 (EDIT-V24-05): commit mode (`commitOnEnter`) for editing a PLACED circle. Typing
  * and unit changes stay local; one report on Enter or when focus leaves the field, and only if
  * the text is valid and differs from the props (so one commit = one re-filter).
+ *
+ * Phase 171 (CORR-V26-02): the corridor tool reuses this field as "Width" (`label`). With
+ * `onSubmit` it also shows Apply (btn-primary btn-sm) and a Cancel ×; Enter submits when the text
+ * is valid. Valid edits still report through onChange first (the renderer previews the buffer).
  */
 import { useEffect, useRef, useState } from "react";
+import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
+import { faXmark } from "@fortawesome/free-solid-svg-icons";
 import { parseRadiusInput, type RadiusUnit } from "../../lib/radiusShape";
 import type { RadiusChoice } from "./RadiusPrompt";
 
@@ -26,6 +32,14 @@ type Props = {
   hint?: string;
   /** Extra class appended to map-radius-inline (positional modifier). */
   className?: string;
+  /** Phase 171: visible label + input name, and the noun in validation reasons (default "Radius"). */
+  label?: string;
+  /** Phase 171: Enter (valid text) or the Apply button. When set, Apply and Cancel are shown. */
+  onSubmit?: () => void;
+  /** Phase 171: the Cancel × button. */
+  onCancel?: () => void;
+  /** Phase 171: focus the number when the field appears (the corridor width right after the line). */
+  autoFocus?: boolean;
 };
 
 const DEFAULT_GROUP_LABEL = "Radius for next clicks";
@@ -43,7 +57,12 @@ export default function RadiusInlineField({
   groupLabel = DEFAULT_GROUP_LABEL,
   hint = DEFAULT_HINT,
   className,
+  label = "Radius",
+  onSubmit,
+  onCancel,
+  autoFocus = false,
 }: Props) {
+  const noun = label.toLowerCase();
   const [text, setText] = useState(() => String(value));
   const [shownUnit, setShownUnit] = useState<RadiusUnit>(unit);
   // The last radius this field reported. When the parent echoes it back as props we must not
@@ -58,11 +77,11 @@ export default function RadiusInlineField({
     setShownUnit(unit);
   }, [value, unit]);
 
-  const parsed = parseRadiusInput(text, shownUnit);
+  const parsed = parseRadiusInput(text, shownUnit, noun);
   const invalid = !parsed.ok;
 
   const report = (nextText: string, nextUnit: RadiusUnit) => {
-    const r = parseRadiusInput(nextText, nextUnit);
+    const r = parseRadiusInput(nextText, nextUnit, noun);
     if (!r.ok) return;
     lastReported.current = { value: r.value, unit: nextUnit };
     onChange({ radiusM: r.radiusM, value: r.value, unit: nextUnit });
@@ -70,7 +89,7 @@ export default function RadiusInlineField({
 
   // Commit mode: report the shown text/unit once, if valid and not the current radius.
   const commit = () => {
-    const r = parseRadiusInput(text, shownUnit);
+    const r = parseRadiusInput(text, shownUnit, noun);
     if (!r.ok) return;
     if (r.value === value && shownUnit === unit) return;
     report(text, shownUnit);
@@ -89,6 +108,10 @@ export default function RadiusInlineField({
         e.stopPropagation();
         if (e.key === "Escape") onEscape?.();
         else if (commitOnEnter && e.key === "Enter") commit();
+        else if (onSubmit && e.key === "Enter" && parsed.ok) {
+          e.preventDefault();
+          onSubmit();
+        }
       }}
       onBlur={
         commitOnEnter
@@ -102,13 +125,14 @@ export default function RadiusInlineField({
     >
       {/* 158-06: visible small muted label (the input keeps its own aria-label). */}
       <span className="ds-field-label" aria-hidden="true">
-        Radius
+        {label}
       </span>
       <input
         type="text"
         inputMode="decimal"
         className="ds-input"
-        aria-label="Radius"
+        aria-label={label}
+        autoFocus={autoFocus}
         aria-invalid={invalid || undefined}
         title={parsed.ok ? undefined : parsed.reason}
         value={text}
@@ -130,6 +154,16 @@ export default function RadiusInlineField({
         <option value="m">m</option>
         <option value="km">km</option>
       </select>
+      {onSubmit && (
+        <>
+          <button type="button" className="btn-primary btn-sm" disabled={invalid} onClick={() => onSubmit()}>
+            Apply
+          </button>
+          <button type="button" className="map-goto-clear" aria-label="Cancel" title="Cancel" onClick={() => onCancel?.()}>
+            <FontAwesomeIcon icon={faXmark} />
+          </button>
+        </>
+      )}
     </div>
   );
 }

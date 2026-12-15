@@ -129,6 +129,7 @@ import { useMapCurrentViewStore } from "../../store/mapCurrentViewStore";
 import InfoPopup from "./InfoPopup";
 import {
   buildDrawInteraction,
+  buildCorridorDraw,
   computeMeasurement,
   isDegenerateExtent,
   formatDistance,
@@ -136,7 +137,23 @@ import {
 } from "../../lib/shapeDraw";
 import { useSpatialFilterStore } from "../../store/spatialFilterStore";
 import { ShapeEditInteraction } from "../../lib/shapeEditInteraction";
-import { editHandles, resizeRadiusShape, unitFromLabel } from "../../lib/shapeEdit";
+import { editHandles, resizeCorridorShape, resizeRadiusShape, unitFromLabel } from "../../lib/shapeEdit";
+import {
+  buildCorridorShape,
+  corridorBufferRing,
+  corridorLengthM,
+  corridorLineXY,
+  corridorRingXY,
+  corridorUnitFromLabel,
+  corridorWidthValue,
+  dedupeCoords,
+  LIVE_CORRIDOR_PROP,
+  type LonLat,
+} from "../../lib/corridorShape";
+import { useCorridorPrefStore } from "../../store/corridorPrefStore";
+import type { CorridorLine } from "@kinetica-bi/shared";
+import OlPolygon from "ol/geom/Polygon";
+import OlLineString from "ol/geom/LineString";
 import MapDrawToolbar from "./MapDrawToolbar";
 import RadiusPrompt, { type RadiusChoice } from "./RadiusPrompt";
 import RadiusInlineField from "./RadiusInlineField";
@@ -1082,6 +1099,19 @@ export default function MapChartRenderer({ widget, tables = [] }: Props) {
   const [radiusArmCount, setRadiusArmCount] = useState(0);
   const radiusPref = useRadiusPrefStore((st) => st.byWidget[widget.id]) ?? RADIUS_DEFAULT;
 
+  // ── Phase 171 (CORR-V26-01/02): corridor line + width ───────────────────
+  // corridor mode sketches a line (buildCorridorDraw); the finished line becomes pendingCorridor
+  // (lon/lat) and the Width strip appears beside Draw corridor. corridorWidth is the width being
+  // typed (previewed live on corridorPreview*); Apply adds ONE shape, Cancel / Esc discards it.
+  // The width remembered per map lives only in useCorridorPrefStore.
+  const [pendingCorridor, setPendingCorridor] = useState<LonLat[] | null>(null);
+  const pendingCorridorRef = useRef<LonLat[] | null>(null);
+  pendingCorridorRef.current = pendingCorridor;
+  const [corridorWidth, setCorridorWidth] = useState<RadiusChoice | null>(null);
+  const [corridorCount, setCorridorCount] = useState(0);
+  const corridorPreviewLayerRef = useRef<VectorLayer<VectorSource> | null>(null);
+  const corridorPreviewSourceRef = useRef<VectorSource | null>(null);
+
   // ── Phase 162 (ADDR-V24-01/03): address search ──────────────────────────
   // Shown only when this map's "Show address search" setting is on AND the server says a
   // provider is set up (status loaded only for maps with the setting on). mapWidth comes from
@@ -1340,6 +1370,23 @@ export default function MapChartRenderer({ widget, tables = [] }: Props) {
           stroke: new Stroke({ color: colors.stroke, width: isSelected ? 3 : 2 }),
         });
         const styles = [edgeStyle, outlineStyle];
+        // Phase 171: a corridor also shows its centre line (dashed, same palette). During an edit
+        // drag the live line sits on the feature (LIVE_CORRIDOR_PROP); otherwise it is the store's.
+        let corridor: CorridorLine | undefined;
+        if (feature.get("shapeType") === "corridor") {
+          const id = feature.getId();
+          corridor =
+            (feature.get(LIVE_CORRIDOR_PROP) as CorridorLine | undefined) ??
+            useSpatialFilterStore.getState().shapes.find((sh) => sh.id === id)?.corridor;
+          if (corridor) {
+            styles.push(
+              new Style({
+                geometry: new OlLineString(corridorLineXY(corridor)),
+                stroke: new Stroke({ color: colors.stroke, width: isSelected ? 2 : 1.5, lineDash: [6, 4] }),
+              }),
+            );
+          }
+        }
         // Phase 161 (EDIT-V24-08): edit handles, only for the selected shape in edit mode. Same
         // palette as the shape: --accent-2 handles with the --bg edge; lasso "add point"
         // handles (edge midpoints) in the inverse so they read as a different kind of handle.
@@ -1350,7 +1397,10 @@ export default function MapChartRenderer({ widget, tables = [] }: Props) {
           // 167-04: hexagon / boundary picks are never reshaped, so they get no handles (a boundary
           // can be a MultiPolygon, whose coordinates editHandles does not expect).
           if (shape && geom && typeof geom.getCoordinates === "function" && shape.type !== "h3" && shape.type !== "boundary") {
-            const { points, midpoints } = editHandles({ shape, coords: geom.getCoordinates() });
+            const { points, midpoints } = editHandles({
+              shape: corridor ? { ...shape, corridor } : shape,
+              coords: geom.getCoordinates(),
+            });
             styles.push(
               new Style({
                 geometry: new MultiPoint(points),
@@ -1441,6 +1491,9 @@ export default function MapChartRenderer({ widget, tables = [] }: Props) {
       // 162: the pin layer belonged to the disposed map; the next pick creates a fresh one.
       pinLayerRef.current = null;
       pinSourceRef.current = null;
+      // Phase 171: same for the pending-corridor preview layer.
+      corridorPreviewLayerRef.current = null;
+      corridorPreviewSourceRef.current = null;
       // Clear per-layer refs on map disposal.
       imageLayersRef.current.clear();
       imageSourcesRef.current.clear();
@@ -1559,6 +1612,7 @@ export default function MapChartRenderer({ widget, tables = [] }: Props) {
     const observer = new MutationObserver(() => {
       vectorLayerRef.current?.changed();
       pinLayerRef.current?.changed();
+      corridorPreviewLayerRef.current?.changed();
     });
     observer.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme", "style"] });
     return () => observer.disconnect();
@@ -1589,6 +1643,7 @@ export default function MapChartRenderer({ widget, tables = [] }: Props) {
       drawMode === "lasso" ||
       drawMode === "circle" ||
       drawMode === "radius" ||
+      drawMode === "corridor" ||
       drawMode === "edit" ||
       drawMode === "measure"
     ) return;
@@ -1603,7 +1658,7 @@ export default function MapChartRenderer({ widget, tables = [] }: Props) {
     const cursor =
       drawMode === "pan" ? "grab" :
       drawMode === "bbox" || drawMode === "lasso" || drawMode === "circle" || drawMode === "radius" ||
-      drawMode === "measure" ? "crosshair" :
+      drawMode === "corridor" || drawMode === "measure" ? "crosshair" :
       // Edit (Phase 161) and info: "". In edit mode the ShapeEditInteraction sets hover cursors.
       "";
     viewport.style.cursor = cursor;
@@ -2812,6 +2867,155 @@ export default function MapChartRenderer({ widget, tables = [] }: Props) {
     };
   }, [drawMode]);
 
+  // ── Effect 8d (Phase 171 CORR-V26-01): corridor line sketch ──────────────
+  // An OL Draw of type LineString (no source: the finished line is never a feature). Click adds a
+  // point, clicking the last point again (double-click) or Enter finishes, Backspace removes the
+  // last point, Esc aborts and leaves the mode. A finished line with ≥ 2 distinct points becomes
+  // pendingCorridor (the Draw pauses while the Width strip is up); Esc then discards it.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    if (drawMode !== "corridor") return;
+
+    const draw = buildCorridorDraw();
+    drawRef.current = draw;
+
+    let tipOverlay: Overlay | null = null;
+    let geomChangeKey: EventsKey | null = null;
+    const cleanupLiveTooltip = () => {
+      if (geomChangeKey) { unByKey(geomChangeKey); geomChangeKey = null; }
+      if (tipOverlay) { map.removeOverlay(tipOverlay); tipOverlay = null; }
+    };
+
+    draw.on("drawstart", (event: any) => {
+      if (!mountedRef.current) return;
+      const sketchGeom = event.feature?.getGeometry?.();
+      if (!sketchGeom) return;
+      const el = document.createElement("div");
+      el.className = "shape-measurement-pill";
+      el.setAttribute("aria-hidden", "true");
+      tipOverlay = new Overlay({ element: el, positioning: "bottom-left", offset: [12, -8], stopEvent: false });
+      map.addOverlay(tipOverlay);
+      geomChangeKey = sketchGeom.on("change", () => {
+        if (!mountedRef.current || !tipOverlay) return;
+        try {
+          const pts = (sketchGeom as LineString).getCoordinates();
+          const ll = pts.map((c) => transform(c, "EPSG:3857", "EPSG:4326") as LonLat);
+          (tipOverlay.getElement() as HTMLElement).textContent = formatDistance(corridorLengthM(ll));
+          tipOverlay.setPosition(pts[pts.length - 1]);
+        } catch { /* transient sketch geometry */ }
+      }) as EventsKey;
+    });
+
+    draw.on("drawend", (event: any) => {
+      cleanupLiveTooltip();
+      if (!mountedRef.current) return;
+      lastDrawEndAtRef.current = Date.now();
+      const geom = event.feature?.getGeometry?.() as LineString | undefined;
+      const pts = geom ? geom.getCoordinates() : [];
+      // Raw lon/lat (a wrapped-world line previews where it was drawn); buildCorridorShape
+      // normalises the longitudes when the shape is applied.
+      const coords = dedupeCoords(pts.map((c) => transform(c, "EPSG:3857", "EPSG:4326") as LonLat));
+      if (coords.length < 2) {
+        useToastStore.getState().showToast("A corridor needs at least 2 points", "info");
+        return;
+      }
+      const pref = useCorridorPrefStore.getState().getPref(widget.id);
+      setCorridorWidth({ radiusM: pref.unit === "km" ? pref.value * 1000 : pref.value, value: pref.value, unit: pref.unit });
+      setCorridorCount((n) => n + 1);
+      setPendingCorridor(coords);
+      // OL finishes the line on the second click's pointerup and dispatches the dblclick right
+      // after, in the same call. An inactive Draw lets that dblclick through to DoubleClickZoom,
+      // so pause the Draw on the next tick, after it has swallowed the dblclick.
+      setTimeout(() => draw.setActive(false), 0);
+    });
+
+    map.addInteraction(draw);
+
+    const keyHandler = (e: KeyboardEvent) => {
+      const t = e.target;
+      if (
+        t instanceof HTMLInputElement ||
+        t instanceof HTMLSelectElement ||
+        t instanceof HTMLTextAreaElement ||
+        (t instanceof HTMLElement && t.isContentEditable)
+      ) return;
+      if (e.key === "Escape") {
+        try { draw.abortDrawing(); } catch { /* ignore */ }
+        cleanupLiveTooltip();
+        setPendingCorridor(null);
+        setDrawMode(previousModeRef.current);
+        return;
+      }
+      if (pendingCorridorRef.current) return; // the Width strip owns Enter
+      if (e.key === "Enter") {
+        try { draw.finishDrawing(); } catch { /* fewer than 2 points: OL ignores it */ }
+      } else if (e.key === "Backspace") {
+        e.preventDefault();
+        try { draw.removeLastPoint(); } catch { /* nothing to remove */ }
+      }
+    };
+    window.addEventListener("keydown", keyHandler);
+
+    return () => {
+      window.removeEventListener("keydown", keyHandler);
+      cleanupLiveTooltip();
+      try { map.removeInteraction(draw); } catch { /* ignore */ }
+      if (drawRef.current === draw) drawRef.current = null;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [drawMode]);
+
+  // Leaving corridor mode by any route (toolbar, Esc, unmount) drops an unapplied line.
+  useEffect(() => {
+    if (drawMode !== "corridor") setPendingCorridor(null);
+  }, [drawMode]);
+
+  // Phase 171 (CORR-V26-02): live preview of the pending corridor — buffer + dashed centre line on
+  // its own layer (created on first use, above the drawn shapes), same token palette as shapes.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    const coords = pendingCorridor;
+    const widthM = corridorWidth?.radiusM;
+    if (!coords || !widthM) {
+      corridorPreviewSourceRef.current?.clear();
+      return;
+    }
+    let source = corridorPreviewSourceRef.current;
+    if (!source || !corridorPreviewLayerRef.current) {
+      source = new VectorSource();
+      const layer = new VectorLayer({
+        source,
+        zIndex: 10001,
+        style: (feature) => {
+          const colors = readShapeColors();
+          if (feature.get("kind") === "line") {
+            return [new Style({ stroke: new Stroke({ color: colors.stroke, width: 2, lineDash: [6, 4] }) })];
+          }
+          return [
+            new Style({
+              fill: new Fill({ color: colors.fillSelected }),
+              stroke: new Stroke({ color: colors.edge, width: 5 }),
+            }),
+            new Style({ stroke: new Stroke({ color: colors.stroke, width: 3 }) }),
+          ];
+        },
+      });
+      map.addLayer(layer);
+      corridorPreviewLayerRef.current = layer;
+      corridorPreviewSourceRef.current = source;
+    }
+    source.clear();
+    if (corridorBufferRing(coords, widthM).length === 0) return;
+    const buffer = new Feature({ geometry: new OlPolygon(corridorRingXY(coords, widthM)) });
+    buffer.set("kind", "buffer");
+    const line = new Feature({ geometry: new OlLineString(corridorLineXY({ coords })) });
+    line.set("kind", "line");
+    source.addFeature(buffer);
+    source.addFeature(line);
+  }, [pendingCorridor, corridorWidth]);
+
   // ── Effect 8c (Phase 161 EDIT-V24-01..07): Edit shapes mode ──────────────
   // One ShapeEditInteraction while the mode is on. It edits the SELECTED shape only: the live
   // geometry stays on the OL feature during a drag and there is one updateShape at drag end
@@ -2872,7 +3076,8 @@ export default function MapChartRenderer({ widget, tables = [] }: Props) {
           overlay.setPosition([interior[0], interior[1]]);
         } catch { /* transient geometry; the commit re-syncs the pill */ }
         const shape = useSpatialFilterStore.getState().shapes.find((s) => s.id === id);
-        if (!shape || shape.type === "radius" || shape.type === "h3" || shape.type === "boundary") return;
+        // Phase 171: a corridor's pill is its line length; it updates on commit (like radius).
+        if (!shape || shape.type === "radius" || shape.type === "corridor" || shape.type === "h3" || shape.type === "boundary") return;
         try {
           const el = overlay.getElement() as HTMLElement | null;
           if (el) el.textContent = computeMeasurement(shape.type, geom);
@@ -2994,7 +3199,7 @@ export default function MapChartRenderer({ widget, tables = [] }: Props) {
   const canEditViews = !!dashboardCtx?.canConfigure && !!saveWidgetConfig && widget.id > 0;
   const viewsAvailable = canEditViews || savedViews.length > 0;
   const [viewsOpen, setViewsOpen] = useState(false);
-  const columnMode = ["bbox", "lasso", "circle", "radius", "edit", "measure"].includes(drawMode);
+  const columnMode = ["bbox", "lasso", "circle", "radius", "corridor", "edit", "measure"].includes(drawMode);
   useEffect(() => {
     if (columnMode) setViewsOpen(false);
   }, [columnMode]);
@@ -3131,6 +3336,38 @@ export default function MapChartRenderer({ widget, tables = [] }: Props) {
   // Esc inside the inline field (its keydown never reaches the window listener in Effect 8b).
   const handleRadiusInlineEscape = useCallback(() => setDrawMode(previousModeRef.current), []);
 
+  // ── Phase 171 (CORR-V26-02/03): corridor width strip ────────────────────
+  // A valid edit previews the new width and is remembered for this map's next corridor.
+  const handleCorridorWidthChange = useCallback(
+    (r: RadiusChoice) => {
+      setCorridorWidth(r);
+      useCorridorPrefStore.getState().setPref(widget.id, { value: r.value, unit: r.unit });
+    },
+    [widget.id],
+  );
+
+  // Apply: ONE addShape (one materialize), then back to the previous Pan / Info mode.
+  const handleCorridorApply = useCallback(() => {
+    const coords = pendingCorridorRef.current;
+    if (!coords || !corridorWidth) return;
+    const shape = buildCorridorShape({ coords, widthM: corridorWidth.radiusM, unit: corridorWidth.unit });
+    if (!shape) return;
+    useCorridorPrefStore.getState().setPref(widget.id, { value: corridorWidth.value, unit: corridorWidth.unit });
+    useSpatialFilterStore.getState().addShape({
+      ...shape,
+      // Phase 160 (ZOOM-V24-04): who drew it — auto-zoom never moves the drawing map.
+      drawnOnWidgetId: widget.id,
+    });
+    setPendingCorridor(null);
+    setDrawMode(previousModeRef.current);
+  }, [corridorWidth, widget.id]);
+
+  // Cancel / Esc in the strip: discard the line, leave the mode.
+  const handleCorridorCancel = useCallback(() => {
+    setPendingCorridor(null);
+    setDrawMode(previousModeRef.current);
+  }, []);
+
   // ── Phase 162 (ADDR-V24-01/03): address search handlers ─────────────────
   useEffect(() => {
     if (showAddressSearchSetting) void useGeocodeStatusStore.getState().load();
@@ -3188,7 +3425,7 @@ export default function MapChartRenderer({ widget, tables = [] }: Props) {
   // there is exactly an address-search pick of a point: same zoom rule, same pin, same
   // "Radius filter here" action; × clears it like the search box's ×.
   const [gotoOpen, setGotoOpen] = useState(false);
-  const gotoColumnMode = ["bbox", "lasso", "circle", "radius", "edit", "measure"].includes(drawMode);
+  const gotoColumnMode = ["bbox", "lasso", "circle", "radius", "corridor", "edit", "measure"].includes(drawMode);
   useEffect(() => {
     if (gotoColumnMode) setGotoOpen(false);
   }, [gotoColumnMode]);
@@ -3245,6 +3482,18 @@ export default function MapChartRenderer({ widget, tables = [] }: Props) {
     useSpatialFilterStore
       .getState()
       .updateShape(shape.id, resizeRadiusShape({ ...shape, circle: shape.circle }, r.radiusM, r.unit));
+  }, []);
+
+  // Phase 171 (CORR-V26-04): typed width for the selected corridor — same line and id, new width,
+  // wkt + corridor + label rebuilt in ONE updateShape (one re-filter). The width remembered for NEW
+  // corridors is deliberately not touched here (same rule as the radius edit field).
+  const handleEditCorridorWidth = useCallback((r: RadiusChoice) => {
+    const id = selectedShapeIdRef.current;
+    const shape = id ? useSpatialFilterStore.getState().shapes.find((s) => s.id === id) : undefined;
+    if (!shape || shape.type !== "corridor" || !shape.corridor) return;
+    useSpatialFilterStore
+      .getState()
+      .updateShape(shape.id, resizeCorridorShape({ ...shape, corridor: shape.corridor }, r.radiusM, r.unit));
   }, []);
 
   // Esc inside the edit radius field: same as Esc in edit mode (its keydown never reaches window).
@@ -3635,6 +3884,42 @@ export default function MapChartRenderer({ widget, tables = [] }: Props) {
           unit={armedRadius.unit}
           onChange={handleRadiusInlineChange}
           onEscape={handleRadiusInlineEscape}
+        />
+      )}
+
+      {/* Phase 171 (CORR-V26-02): width of the line just drawn, beside Draw corridor. Typing
+          previews the buffer; Enter / Apply adds the shape; Esc / × discards the line. */}
+      {drawMode === "corridor" && pendingCorridor && corridorWidth && (
+        <RadiusInlineField
+          key={corridorCount}
+          label="Width"
+          autoFocus
+          className="map-radius-inline-corridor"
+          groupLabel="Corridor width"
+          hint="Distance on each side of the line. Press Enter or Apply to filter."
+          value={corridorWidth.value}
+          unit={corridorWidth.unit}
+          onChange={handleCorridorWidthChange}
+          onSubmit={handleCorridorApply}
+          onCancel={handleCorridorCancel}
+          onEscape={handleCorridorCancel}
+        />
+      )}
+
+      {/* Phase 171 (CORR-V26-04): typed width of the selected corridor, beside Edit shapes.
+          Applies on Enter / blur only (one updateShape, one re-filter). */}
+      {drawMode === "edit" && selectedShape?.type === "corridor" && selectedShape.corridor && (
+        <RadiusInlineField
+          key={selectedShape.id}
+          commitOnEnter
+          label="Width"
+          className="map-radius-inline-edit"
+          groupLabel="Width of the selected corridor"
+          hint="Distance on each side of the corridor's line. Press Enter to apply."
+          value={corridorWidthValue(selectedShape.corridor.widthM, corridorUnitFromLabel(selectedShape.label))}
+          unit={corridorUnitFromLabel(selectedShape.label)}
+          onChange={handleEditCorridorWidth}
+          onEscape={handleEditRadiusEscape}
         />
       )}
 
