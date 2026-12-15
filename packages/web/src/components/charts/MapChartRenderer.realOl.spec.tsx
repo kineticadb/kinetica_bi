@@ -221,4 +221,25 @@ describe("MapChartRenderer with real OpenLayers — Edit shapes selection (171 f
     await pointerClickAt([-73.98, 40.695]);
     expect(selected(container)).toBe(shapes[0].id);
   });
+
+  it("REAL-DBL-1: the double-click that finishes a corridor does not zoom the map", async () => {
+    const { container } = await setup();
+    const canvas = container.querySelector(".widget-map-canvas")!;
+    await act(async () => { canvas.dispatchEvent(new CustomEvent("setdrawmode", { detail: "corridor" })); });
+    const line: [number, number][] = [[-74.0, 40.69], [-73.96, 40.70], [-73.93, 40.72]];
+    const pxs = line.map((p) => map().getPixelFromCoordinate(fromLonLat(p)));
+    const zoomBefore = map().getView().getZoom();
+    const centreBefore = map().getView().getCenter();
+    for (const px of pxs.slice(0, 2)) {
+      await act(async () => { rawClick(px); await new Promise((r) => setTimeout(r, 400)); });
+    }
+    await act(async () => {
+      rawClick(pxs[2]);
+      rawClick(pxs[2]);
+      await new Promise((r) => setTimeout(r, 600));
+    });
+    expect(screen.getByRole("group", { name: "Corridor width" })).toBeTruthy();
+    expect(map().getView().getZoom()).toBe(zoomBefore);
+    expect(map().getView().getCenter()).toEqual(centreBefore);
+  });
 });
