@@ -2673,10 +2673,23 @@ input[type="checkbox"],
   pointer-events: auto;
 }
 
-/* Phase 161 (EDIT-V24-05): the typed radius of a selected circle — the same strip, attached to
-   Edit shapes (column row 5). */
-.map-radius-inline.map-radius-inline-edit {
+/* Phase 171 (CORR-V26-02): the corridor width — the same strip, attached to Draw corridor (column
+   row 5). Apply / Cancel sit in it, compact like the Go to coordinates strip's buttons. */
+.map-radius-inline.map-radius-inline-corridor {
   top: calc(72px + 6 * 28px);
+}
+
+.map-radius-inline .btn-sm {
+  font-size: var(--text-xs);
+  height: 22px;
+  padding: 0 var(--space-2);
+  white-space: nowrap;
+}
+
+/* Phase 161 (EDIT-V24-05): the typed radius of a selected circle (Phase 171: or a corridor's width)
+   — the same strip, attached to Edit shapes (column row 6 since Draw corridor). */
+.map-radius-inline.map-radius-inline-edit {
+  top: calc(72px + 7 * 28px);
 }
 
 /* Compact controls so the strip stays 28px tall. */

@@ -7,6 +7,9 @@
  * 158-06). It shares the drawing buttons' disable rule and targets tooltip; arming it is just onModeChange("radius") — the
  * parent (MapChartRenderer, 158-04) opens the radius popup from that handler.
  *
+ * Phase 171 (CORR-V26-01): "Draw corridor" (road icon) follows Radius in the filter column; arming
+ * it is onModeChange("corridor") and the renderer runs the line + width flow.
+ *
  * Phase 163: "Measure" is the 8th button (ruler), always enabled; see MapMeasurePanel.
  *
  * Phase 161 (EDIT-V24-01): "Edit shapes" is the 7th button (pen-to-square icon), after Radius and
@@ -49,6 +52,7 @@ import {
   faDrawPolygon,
   faCircle,
   faLocationCrosshairs,
+  faRoad,
   faPenToSquare,
   faRuler,
   faTrash,
@@ -90,7 +94,7 @@ type Props = {
   onToggleSwipe?: () => void;
 };
 
-type FilterMode = "bbox" | "lasso" | "circle" | "radius";
+type FilterMode = "bbox" | "lasso" | "circle" | "radius" | "corridor";
 
 /** The spatial filter tools, in side-column order. */
 const FILTER_TOOLS: Array<{ mode: FilterMode; icon: IconDefinition; label: string; hint: string }> = [
@@ -98,10 +102,12 @@ const FILTER_TOOLS: Array<{ mode: FilterMode; icon: IconDefinition; label: strin
   { mode: "lasso",  icon: faDrawPolygon,        label: "Draw lasso",        hint: "Lasso" },
   { mode: "circle", icon: faCircle,             label: "Draw circle",       hint: "Circle" },
   { mode: "radius", icon: faLocationCrosshairs, label: "Radius from point", hint: "Radius" },
+  // Phase 171 (CORR-V26-01): draw a line, then type the width on each side.
+  { mode: "corridor", icon: faRoad,             label: "Draw corridor",     hint: "Corridor" },
 ];
 const FILTER_MODES = new Set<DrawMode>(FILTER_TOOLS.map((t) => t.mode));
 
-/** One of the four spatial filter tools is armed. */
+/** One of the spatial filter tools is armed. */
 export const isFilterMode = (m: DrawMode): m is FilterMode => FILTER_MODES.has(m);
 
 const SIMPLE_BUTTONS: Record<"pan" | "info" | "measure", { icon: IconDefinition; label: string; hint: string }> = {

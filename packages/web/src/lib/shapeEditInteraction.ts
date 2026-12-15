@@ -13,12 +13,16 @@
  *
  * handleDownEvent returns false when the press is not on the selected shape, so the event falls
  * through to DragPan and the map pans.
+ *
+ * Phase 171: a corridor drag also keeps the live line on the feature (`feature.set("corridor", …)`)
+ * so the renderer's style draws the centre line and vertex handles where the pointer is; a revert
+ * clears it (the store's corridor is then used again).
  */
 import PointerInteraction from "ol/interaction/Pointer";
 import type MapBrowserEvent from "ol/MapBrowserEvent";
 import type Feature from "ol/Feature";
 import type Polygon from "ol/geom/Polygon";
-import type { RadiusCircle } from "@kinetica-bi/shared";
+import type { CorridorLine, RadiusCircle } from "@kinetica-bi/shared";
 import type { Shape, ShapePatch } from "../store/spatialFilterStore";
 import {
   EDIT_HIT_TOLERANCE_PX,
@@ -33,6 +37,7 @@ import {
   type EditHandle,
   type XY,
 } from "./shapeEdit";
+import { LIVE_CORRIDOR_PROP } from "./corridorShape";
 
 export type EditTarget = { shape: Shape; feature: Feature<Polygon> };
 
@@ -58,8 +63,10 @@ type DragState = {
   startCoords: number[][][];
   lastCoords: number[][][] | null;
   lastCircle?: RadiusCircle;
+  lastCorridor?: CorridorLine;
   resolution: number;
 };
+
 
 const copyCoords = (coords: number[][][]): number[][][] => coords.map((ring) => ring.map((c) => [...c]));
 
@@ -147,6 +154,8 @@ export class ShapeEditInteraction extends PointerInteraction {
     geom.setCoordinates(r.coords);
     d.lastCoords = r.coords;
     d.lastCircle = r.circle;
+    d.lastCorridor = r.corridor;
+    if (r.corridor) d.feature.set(LIVE_CORRIDOR_PROP, r.corridor);
     this.opts.onPreview?.(d.id, geom);
   }
 
@@ -171,10 +180,12 @@ export class ShapeEditInteraction extends PointerInteraction {
       before: d.startCoords,
       after: d.lastCoords,
       circle: d.lastCircle,
+      corridor: d.lastCorridor,
       resolution: d.resolution,
     });
     if (!v.ok) {
       d.feature.getGeometry()!.setCoordinates(d.startCoords);
+      d.feature.unset(LIVE_CORRIDOR_PROP);
       this.opts.onReject(v.message);
     } else {
       const unit =
@@ -183,7 +194,10 @@ export class ShapeEditInteraction extends PointerInteraction {
             ? dragRadiusUnit(d.lastCircle.radiusM)
             : unitFromLabel(d.shape.label)
           : undefined;
-      this.opts.onCommit(d.id, buildEditPatch({ shape: d.shape, coords: d.lastCoords, circle: d.lastCircle, unit }));
+      this.opts.onCommit(
+        d.id,
+        buildEditPatch({ shape: d.shape, coords: d.lastCoords, circle: d.lastCircle, corridor: d.lastCorridor, unit }),
+      );
     }
     this.opts.onGestureEnd?.();
     return false;
@@ -200,6 +214,7 @@ export class ShapeEditInteraction extends PointerInteraction {
     const d = this.drag;
     if (!d) return;
     d.feature.getGeometry()?.setCoordinates(d.startCoords);
+    d.feature.unset(LIVE_CORRIDOR_PROP);
     this.drag = null;
     this.opts.onGestureEnd?.();
   }

@@ -19,6 +19,10 @@
  * Drag circles carry no centre/radius metadata: centre = mean of the 64 vertices, radius = mean
  * distance to it, rebuilt with fromCircle(…, 64) like the Draw tool. Radius circles are rebuilt
  * from {lon, lat, radiusM} with buildRadiusShape so the server keeps its exact ST_DWITHIN filter.
+ *
+ * Phase 171 corridors: the handles are the LINE's vertices (from shape.corridor, not the buffer
+ * polygon); a vertex drag or a move edits the line in map coordinates and the buffer is rebuilt
+ * from it (corridorRingXY), so the server keeps its exact ST_DWITHIN-to-LINESTRING filter.
  */
 import Polygon, { circular, fromCircle } from "ol/geom/Polygon";
 import Circle from "ol/geom/Circle";
@@ -26,9 +30,17 @@ import WKT from "ol/format/WKT";
 import { fromLonLat, toLonLat } from "ol/proj";
 import { getDistance } from "ol/sphere";
 import type { Extent } from "ol/extent";
-import { RADIUS_MAX_M, RADIUS_MIN_M, type RadiusCircle } from "@kinetica-bi/shared";
+import { RADIUS_MAX_M, RADIUS_MIN_M, type CorridorLine, type RadiusCircle } from "@kinetica-bi/shared";
 import { computeMeasurement, isDegenerateExtent } from "./shapeDraw";
 import { buildRadiusShape, normalizeLon, RADIUS_POLYGON_SIDES, type RadiusUnit } from "./radiusShape";
+import {
+  buildCorridorShape,
+  corridorCoordsFromXY,
+  corridorLineXY,
+  corridorRingXY,
+  corridorUnitFromLabel,
+  dedupeCoords,
+} from "./corridorShape";
 import type { Shape, ShapePatch } from "../store/spatialFilterStore";
 
 export type XY = [number, number];
@@ -37,9 +49,9 @@ export type EditHandle =
   | { kind: "move" } // inside any shape (circles have no centre handle since 161-06)
   | { kind: "box"; side: BoxSide } // bbox corner / edge
   | { kind: "resize" } // circle / radius ring or its edge handle
-  | { kind: "vertex"; index: number } // lasso vertex
+  | { kind: "vertex"; index: number } // lasso vertex (Phase 171: or a corridor line vertex)
   | { kind: "insert"; index: number }; // lasso edge midpoint between vertex index and index+1 (wrapping)
-export type EditableShape = Pick<Shape, "type" | "label"> & { circle?: RadiusCircle };
+export type EditableShape = Pick<Shape, "type" | "label"> & { circle?: RadiusCircle; corridor?: CorridorLine };
 
 /** Hit tolerance in screen pixels (multiply by the view resolution for map units). */
 export const EDIT_HIT_TOLERANCE_PX = 8;
@@ -48,6 +60,7 @@ export const EDIT_MSG = {
   tooSmall: "Shape too small — try again",
   crossing: "Shape edges can't cross — try again",
   minPoints: "A lasso needs at least 3 points",
+  corridorPoints: "A corridor needs at least 2 points",
 } as const;
 
 const RADIUS_TOO_SMALL = "The radius must be at least 1 m.";
@@ -256,6 +269,15 @@ export function hitTestEdit(a: { shape: EditableShape; coords: number[][][]; p: 
     if (best) return { kind: "box", side: best.side };
     return inside(coords, p) ? { kind: "move" } : null;
   }
+  if (shape.type === "corridor" && shape.corridor) {
+    let best: { index: number; d: number } | null = null;
+    corridorLineXY(shape.corridor).forEach((v, index) => {
+      const d = dist(p, v);
+      if (d <= tol && (!best || d < best.d)) best = { index, d };
+    });
+    if (best) return { kind: "vertex", index: (best as { index: number }).index };
+    return inside(coords, p) ? { kind: "move" } : null;
+  }
   if (shape.type === "circle" || shape.type === "radius") {
     // 161-06: no centre handle; the edge resizes, anywhere inside moves.
     if (distToRing(p, openRing(coords)) <= tol) return { kind: "resize" };
@@ -292,6 +314,9 @@ export function editHandles(a: { shape: EditableShape; coords: number[][][] }): 
       ],
       midpoints: [],
     };
+  }
+  if (shape.type === "corridor" && shape.corridor) {
+    return { points: corridorLineXY(shape.corridor), midpoints: [] };
   }
   if (shape.type === "circle" || shape.type === "radius") {
     const ring = openRing(coords);
@@ -330,10 +355,22 @@ export function applyEditDrag(a: {
   handle: EditHandle;
   start: XY;
   p: XY;
-}): { coords: number[][][]; circle?: RadiusCircle } {
+}): { coords: number[][][]; circle?: RadiusCircle; corridor?: CorridorLine } {
   const { shape, startCoords, handle, start, p } = a;
   const dx = p[0] - start[0];
   const dy = p[1] - start[1];
+
+  if (shape.type === "corridor" && shape.corridor) {
+    // The grabbed vertex (or every vertex, for a move) follows the pointer delta; untouched
+    // vertices keep their exact lon/lat (no projection round trip).
+    const xyLine = corridorLineXY(shape.corridor);
+    const coords = shape.corridor.coords.map((ll, i): [number, number] => {
+      if (handle.kind !== "move" && !(handle.kind === "vertex" && handle.index === i)) return [ll[0], ll[1]];
+      return corridorCoordsFromXY([[xyLine[i][0] + dx, xyLine[i][1] + dy]])[0];
+    });
+    const corridor: CorridorLine = { coords, widthM: shape.corridor.widthM };
+    return { coords: corridorRingXY(corridor.coords, corridor.widthM), corridor };
+  }
 
   if (shape.type === "radius" && shape.circle) {
     const c = shape.circle;
@@ -387,10 +424,17 @@ export function validateEdit(a: {
   before: number[][][];
   after: number[][][];
   circle?: RadiusCircle;
+  corridor?: CorridorLine;
   resolution: number;
 }): { ok: true } | { ok: false; message: string } {
   const { shape, handle, before, after, resolution } = a;
   if (handle.kind === "move") return { ok: true };
+  if (shape.type === "corridor") {
+    // The buffer is always at least 2 × width across, so only the line itself can degenerate.
+    const corridor = a.corridor ?? shape.corridor;
+    if (!corridor || dedupeCoords(corridor.coords).length < 2) return { ok: false, message: EDIT_MSG.corridorPoints };
+    return { ok: true };
+  }
   if (shape.type === "radius") {
     const circle = a.circle ?? shape.circle;
     if (circle) {
@@ -414,9 +458,22 @@ export function buildEditPatch(a: {
   shape: EditableShape;
   coords: number[][][];
   circle?: RadiusCircle;
+  corridor?: CorridorLine;
   unit?: RadiusUnit;
 }): ShapePatch {
   const { shape, coords } = a;
+  if (shape.type === "corridor") {
+    const corridor = a.corridor ?? shape.corridor;
+    if (!corridor) throw new Error("buildEditPatch: a corridor shape needs its corridor");
+    // The wkt comes from the line (not the preview polygon) so map and server always agree.
+    const k = buildCorridorShape({
+      coords: corridor.coords,
+      widthM: corridor.widthM,
+      unit: a.unit ?? corridorUnitFromLabel(shape.label),
+    });
+    if (!k) throw new Error("buildEditPatch: a corridor needs at least 2 distinct points");
+    return { wkt: k.wkt, measurement: k.measurement, label: k.label, corridor: k.corridor };
+  }
   if (shape.type === "radius") {
     const circle = a.circle ?? shape.circle;
     if (!circle) throw new Error("buildEditPatch: a radius shape needs its circle");
@@ -447,4 +504,13 @@ export function resizeRadiusShape(
   unit: RadiusUnit,
 ): ShapePatch {
   return buildEditPatch({ shape, coords: [], circle: { ...shape.circle, radiusM }, unit });
+}
+
+/** Phase 171: typed width for a selected corridor — same line, new width, label in the typed unit. */
+export function resizeCorridorShape(
+  shape: EditableShape & { corridor: CorridorLine },
+  widthM: number,
+  unit: RadiusUnit,
+): ShapePatch {
+  return buildEditPatch({ shape, coords: [], corridor: { coords: shape.corridor.coords, widthM }, unit });
 }

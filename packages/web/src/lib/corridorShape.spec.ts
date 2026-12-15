@@ -143,8 +143,9 @@ describe("corridorShape — Phase 171", () => {
   });
 
   it("CORR-LIB-10: map-projection helpers match EPSG:3857 (line vertices and buffer ring)", () => {
-    const line = corridorLineXY({ coords: [A, [10, 20]], widthM: 100 });
-    expect(line[0]).toEqual([0, 0]);
+    const line = corridorLineXY({ coords: [A, [10, 20]] });
+    expect(line[0][0]).toBeCloseTo(0, 6);
+    expect(line[0][1]).toBeCloseTo(0, 6);
     const [x, y] = lonLatToMercator(10, 20);
     expect(line[1][0]).toBeCloseTo(x, 6);
     expect(line[1][1]).toBeCloseTo(y, 6);
