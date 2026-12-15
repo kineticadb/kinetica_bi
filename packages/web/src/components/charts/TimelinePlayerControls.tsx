@@ -5,11 +5,21 @@
  * `ds-actions` (equal-height centred row), `btn-primary btn-sm` + `ghost-sm` (canonical action pair),
  * `ds-select`. Buttons are icon-only with aria-label + title; focus rings are the browser's :focus-visible
  * outline (neither class suppresses it). Rendered above the chart in both orientations.
+ *
+ * TPLAY-V26-07: Zoom to band / Full range (`ghost-sm` icon buttons) at the end of the row; while zoomed a muted
+ * `config-hint` readout names the visible range (session-only, never saved).
  */
 
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { faBackwardStep, faForwardStep, faPause, faPlay } from "@fortawesome/free-solid-svg-icons";
-import { PLAYER_MODES, PLAYER_SPEEDS_S, type PlayerMode } from "../../lib/timelinePlayer";
+import {
+  faBackwardStep,
+  faExpand,
+  faForwardStep,
+  faMagnifyingGlassPlus,
+  faPause,
+  faPlay,
+} from "@fortawesome/free-solid-svg-icons";
+import { PLAYER_MODES, PLAYER_SPEEDS_S, zoomRangeLabel, type PlayerMode } from "../../lib/timelinePlayer";
 import type { TimelinePlayer } from "../../hooks/useTimelinePlayer";
 
 export function TimelinePlayerControls({ player }: { player: TimelinePlayer }): JSX.Element {
@@ -74,6 +84,36 @@ export function TimelinePlayerControls({ player }: { player: TimelinePlayer }): 
           <option key={s} value={String(s)}>{s} s</option>
         ))}
       </select>
+      <button
+        type="button"
+        className="ghost-sm"
+        aria-label="Zoom to band"
+        title="Zoom the timeline to the selected band (view only: the filter is unchanged)"
+        disabled={!player.canZoomToBand}
+        onClick={player.zoomToBand}
+      >
+        <FontAwesomeIcon icon={faMagnifyingGlassPlus} />
+      </button>
+      <button
+        type="button"
+        className="ghost-sm"
+        aria-label="Full range"
+        title="Show the timeline's full range again"
+        disabled={!player.canFullRange}
+        onClick={player.fullRange}
+      >
+        <FontAwesomeIcon icon={faExpand} />
+      </button>
+      {player.zoom && (
+        <span
+          className="config-hint"
+          data-testid="timeline-zoom-range"
+          title={`Zoomed view: from ${player.zoom.start} up to (not including) ${player.zoom.endExclusive}. Full range clears it.`}
+          style={{ fontSize: 11, margin: 0, whiteSpace: "nowrap" }}
+        >
+          Zoomed: {zoomRangeLabel(player.zoom)}
+        </span>
+      )}
     </div>
   );
 }

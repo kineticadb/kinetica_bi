@@ -9,12 +9,20 @@
  * Stops: last bucket reached; Pause; stop() (the renderer calls it on a user drag); the applied band no longer
  * matching the player's frame (chip cleared / replaced); a config change (`configKey`); unmount (leaving the
  * dashboard). Mode + speed are session-only React state (never written to the widget config).
+ *
+ * TPLAY-V26-07: the zoom (Zoom to band / Full range) is session-only React state here too — never written to
+ * the widget config, never a filter. Zoom and Full range stop playback; a config change or unmount resets it;
+ * the chip being cleared keeps it. The renderer limits its queries to `zoom` (start .. endExclusive).
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useFilterStore } from "../store/filterStore";
 import {
   bandToBucketRange,
+  canZoomToBand as canZoomToBandFor,
+  playerBand,
+  zoomFromBand,
+  type TimelineZoom,
   frameLabels,
   isLastFrame,
   nextFrame,
@@ -25,6 +33,7 @@ import {
   type BucketRange,
   type PlayerMode,
 } from "../lib/timelinePlayer";
+import type { TimelineInterval } from "../lib/timelineBin";
 import { isDashboardFrameSettled, sleepFor, waitUntilSettled } from "../lib/timelinePlayerPacing";
 
 export type TimelinePlayerArgs = {
@@ -34,6 +43,8 @@ export type TimelinePlayerArgs = {
   dashboardId: number;
   /** Any change (e.g. JSON of the widget config) stops playback. */
   configKey: string;
+  /** TPLAY-V26-07: the interval currently shown (the band's end + one interval bounds the zoom). */
+  interval?: TimelineInterval | null;
 };
 
 export type TimelinePlayer = {
@@ -50,19 +61,26 @@ export type TimelinePlayer = {
   canPlay: boolean;
   canStepBack: boolean;
   canStepForward: boolean;
+  /** TPLAY-V26-07: the session-only visible range (null = full range). */
+  zoom: TimelineZoom | null;
+  zoomToBand: () => void;
+  fullRange: () => void;
+  canZoomToBand: boolean;
+  canFullRange: boolean;
 };
 
 const sameBand = (a: readonly [string, string] | null, b: readonly [string, string] | null) =>
   a === b || (!!a && !!b && a[0] === b[0] && a[1] === b[1]);
 
-export function useTimelinePlayer({ buckets, appliedBand, commit, dashboardId, configKey }: TimelinePlayerArgs): TimelinePlayer {
+export function useTimelinePlayer({ buckets, appliedBand, commit, dashboardId, configKey, interval = null }: TimelinePlayerArgs): TimelinePlayer {
   const [playing, setPlaying] = useState(false);
+  const [zoom, setZoom] = useState<TimelineZoom | null>(null);
   const [mode, setMode] = useState<PlayerMode>(DEFAULT_PLAYER_MODE);
   const [speedS, setSpeedS] = useState<number>(DEFAULT_PLAYER_SPEED_S);
 
   // Latest values for the async loop (read at each step, never captured stale).
-  const live = useRef({ buckets, appliedBand, commit, dashboardId, mode, speedS });
-  live.current = { buckets, appliedBand, commit, dashboardId, mode, speedS };
+  const live = useRef({ buckets, appliedBand, commit, dashboardId, mode, speedS, zoom, interval });
+  live.current = { buckets, appliedBand, commit, dashboardId, mode, speedS, zoom, interval };
 
   const runRef = useRef<AbortController | null>(null);
   // The band the player last put on (or adopted); anything else showing up means someone else changed it.
@@ -94,7 +112,7 @@ export function useTimelinePlayer({ buckets, appliedBand, commit, dashboardId, c
     void (async () => {
       const first = live.current;
       let frameBuckets = first.buckets;
-      let frame = startFrame(frameBuckets.length, bandToBucketRange(frameBuckets, first.appliedBand), first.mode);
+      let frame = startFrame(frameBuckets.length, playerBand(frameBuckets, first.appliedBand, first.mode, first.zoom), first.mode);
       while (frame && !signal.aborted) {
         const committedVersion = applyFrame(frame);
         const r = await waitUntilSettled(
@@ -120,11 +138,25 @@ export function useTimelinePlayer({ buckets, appliedBand, commit, dashboardId, c
 
   const step = useCallback((dir: 1 | -1) => {
     stop();
-    const { buckets: bs, appliedBand: band, mode: m } = live.current;
-    const f = stepFrame(bs.length, bandToBucketRange(bs, band), m, dir);
+    const { buckets: bs, appliedBand: band, mode: m, zoom: z } = live.current;
+    const f = stepFrame(bs.length, playerBand(bs, band, m, z), m, dir);
     if (f) applyFrame(f);
     ownBandRef.current = null;
   }, [stop, applyFrame]);
+
+  // TPLAY-V26-07: Zoom to band (nested zoom just replaces the range) / Full range. Both stop playback;
+  // neither touches the filter or the band.
+  const zoomToBand = useCallback(() => {
+    const { buckets: bs, appliedBand: band, zoom: z, interval: iv } = live.current;
+    if (!canZoomToBandFor(bs, band, z, iv)) return;
+    stop();
+    setZoom(zoomFromBand(band, iv));
+  }, [stop]);
+
+  const fullRange = useCallback(() => {
+    stop();
+    setZoom(null);
+  }, [stop]);
 
   // Chip cleared / band replaced by someone else → stop.
   const bandLo = appliedBand?.[0];
@@ -141,6 +173,7 @@ export function useTimelinePlayer({ buckets, appliedBand, commit, dashboardId, c
     if (firstConfigKey.current === configKey) return;
     firstConfigKey.current = configKey;
     stop();
+    setZoom(null); // TPLAY-V26-07: a config change resets the zoom
   }, [configKey, stop]);
 
   // Leaving the dashboard (unmount) → stop.
@@ -150,7 +183,7 @@ export function useTimelinePlayer({ buckets, appliedBand, commit, dashboardId, c
   }, []);
 
   const n = buckets.length;
-  const bandRange = bandToBucketRange(buckets, appliedBand);
+  const bandRange = playerBand(buckets, appliedBand, mode, zoom);
   return {
     playing,
     mode,
@@ -165,5 +198,10 @@ export function useTimelinePlayer({ buckets, appliedBand, commit, dashboardId, c
     canPlay: n >= 2,
     canStepBack: stepFrame(n, bandRange, mode, -1) !== null,
     canStepForward: stepFrame(n, bandRange, mode, 1) !== null,
+    zoom,
+    zoomToBand,
+    fullRange,
+    canZoomToBand: canZoomToBandFor(buckets, appliedBand, zoom, interval),
+    canFullRange: zoom !== null,
   };
 }

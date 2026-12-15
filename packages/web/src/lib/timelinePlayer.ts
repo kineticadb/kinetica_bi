@@ -10,9 +10,13 @@
  * Cumulative: start fixed at the first bucket; the end grows 1 bucket per step, starting from the band's
  *             end (or 1 bucket in); a band already ending on the last bucket restarts from the beginning.
  * Playback ends on the frame whose end is the last bucket.
+ *
+ * TPLAY-V26-07 (zoom): a session-only visible range. Sliding, when the band covers the whole visible range
+ * (e.g. right after Zoom to band), Play/Step use a 1-bucket window at the first visible bucket.
  */
 
 import type { ActiveFilter } from "../store/filterStore";
+import { addTimelineInterval, isSafeTimeLiteral, type TimelineInterval } from "./timelineBin";
 
 export type PlayerMode = "sliding" | "cumulative";
 export type BucketRange = { start: number; end: number };
@@ -114,4 +118,76 @@ export function excludeOwnTimelineBand(
   if (widget.type !== "timeline" || !isPlayerControlsOn(widget.config)) return filters;
   if (!filters.some((f) => f.sourceWidgetId === widget.id)) return filters;
   return filters.filter((f) => f.sourceWidgetId !== widget.id);
+}
+
+// ---------------------------------------------------------------------------
+// TPLAY-V26-07: Zoom to band / Full range.
+// ---------------------------------------------------------------------------
+
+/**
+ * The zoomed visible range. `start` / `end` are the band's two bucket labels; `end` is the START of the band's
+ * last bucket, so the queries use `endExclusive` = end + one (pre-zoom) interval as an exclusive upper bound —
+ * the zoomed view covers exactly the band's buckets, no more, no less.
+ */
+export type TimelineZoom = { start: string; end: string; endExclusive: string };
+
+/** The zoom for a band at the current interval. null without a band / interval, or for any unsafe label. */
+export function zoomFromBand(
+  band: readonly [string, string] | null,
+  interval: TimelineInterval | null | undefined,
+): TimelineZoom | null {
+  if (!band || !interval) return null;
+  const [start, end] = band;
+  if (!isSafeTimeLiteral(start) || !isSafeTimeLiteral(end) || end < start) return null;
+  const endExclusive = addTimelineInterval(end, interval);
+  if (!endExclusive || !isSafeTimeLiteral(endExclusive)) return null;
+  return { start, end, endExclusive };
+}
+
+/**
+ * Does the band cover the whole visible range? Unzoomed: it spans the first to the last bucket. Zoomed: it also
+ * counts when it spans the zoom's own band labels (finer buckets run past the zoom's end label, up to
+ * endExclusive, so the index test alone would miss the band that was just zoomed to).
+ */
+export function bandCoversVisible(
+  buckets: readonly string[],
+  band: readonly [string, string] | null,
+  zoom: TimelineZoom | null,
+): boolean {
+  if (!band || buckets.length < 2) return false;
+  const r = bandToBucketRange(buckets, band);
+  if (r && r.start === 0 && r.end === buckets.length - 1) return true;
+  return !!zoom && band[0] <= zoom.start && band[1] >= zoom.end;
+}
+
+/**
+ * The band the player starts / steps from. Sliding with a band covering the whole visible range → no band, so
+ * Play/Step use a 1-bucket window starting at the first visible bucket. Otherwise (and in Cumulative) the plain
+ * bucket range of the band.
+ */
+export function playerBand(
+  buckets: readonly string[],
+  band: readonly [string, string] | null,
+  mode: PlayerMode,
+  zoom: TimelineZoom | null,
+): BucketRange | null {
+  if (mode === "sliding" && bandCoversVisible(buckets, band, zoom)) return null;
+  return bandToBucketRange(buckets, band);
+}
+
+/** Zoom to band: a band narrower than the visible range, a known interval and safe labels. */
+export function canZoomToBand(
+  buckets: readonly string[],
+  band: readonly [string, string] | null,
+  zoom: TimelineZoom | null,
+  interval: TimelineInterval | null | undefined,
+): boolean {
+  if (!band || bandCoversVisible(buckets, band, zoom)) return false;
+  return zoomFromBand(band, interval) !== null;
+}
+
+/** "2024-01-01 – 2024-03-01" (all-zero time parts and fractional seconds trimmed) for the zoom readout. */
+export function zoomRangeLabel(zoom: TimelineZoom): string {
+  const short = (s: string) => s.replace(/(:\d{2})\.\d+$/, "$1").replace(/ 00:00(:00)?$/, "").replace(/( \d{2}:\d{2}):00$/, "$1");
+  return `${short(zoom.start)} – ${short(zoom.end)}`;
 }
