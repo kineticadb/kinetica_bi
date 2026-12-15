@@ -2942,6 +2942,78 @@ input[type="checkbox"],
   padding-bottom: 0;
 }
 
+/* Phase 170 (GOTO-V25-01/05): the "Go to coordinates" strip, attached to its toolbar button (top
+   set inline = its row) in the radius strip's look: 28px row, flush, accent left edge. Tokens only. */
+.map-goto-strip {
+  position: absolute;
+  left: calc(0.5em + 28px);
+  z-index: 1001;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  background: var(--map-surface);
+  border: 1px solid var(--border);
+  border-left: 2px solid var(--accent);
+  border-radius: 0 var(--radius-md) var(--radius-md) 0;
+  pointer-events: auto;
+}
+
+.map-goto-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  height: 26px;
+  padding: 0 var(--space-1);
+}
+
+.map-goto-strip .ds-input.map-goto-input {
+  width: 15em;
+  height: 22px;
+  box-sizing: border-box;
+  padding-top: 0;
+  padding-bottom: 0;
+  font-size: var(--text-xs);
+}
+
+.map-goto-strip .btn-sm,
+.map-goto-strip .ghost-sm {
+  font-size: var(--text-xs);
+  height: 22px;
+  padding: 0 var(--space-2);
+  white-space: nowrap;
+}
+
+.map-goto-clear {
+  width: 22px;
+  height: 22px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  color: var(--muted);
+  padding: 0;
+  cursor: pointer;
+}
+
+.map-goto-clear:hover {
+  color: var(--accent);
+  border-color: var(--border);
+}
+
+.map-goto-clear:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.map-goto-message {
+  padding: 0 var(--space-2) var(--space-1);
+  font-size: var(--text-xs);
+  color: var(--danger);
+  max-width: 24em;
+}
+
 /* The unit toggle shows text ("km" / "mi") instead of an icon. */
 .map-measure-unit {
   font-size: var(--text-xs);

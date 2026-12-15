@@ -644,6 +644,8 @@ vi.mock("./MapDrawToolbar", () => ({
         {props.viewsAvailable && (
           <button aria-label="Saved views" aria-expanded={!!props.viewsOpen} onClick={props.onToggleViews} />
         )}
+        {/* Phase 170: Go to coordinates toggles its strip (not a draw mode). */}
+        <button aria-label="Go to coordinates" aria-expanded={!!props.gotoOpen} onClick={props.onToggleGoto} />
         {/* Phase 169: Swipe is a toggle (not a draw mode). */}
         {props.swipeAvailable && <button aria-label="Swipe" aria-pressed={!!props.swipeOn} onClick={props.onToggleSwipe} />}
       </div>
@@ -9358,11 +9360,87 @@ describe("MapChartRenderer — Phase 169 swipe", () => {
       render(<MapChartRenderer widget={makeWidget({ savedViews: [{ id: "a", name: "A", center: [0, 0], zoom: 3 }] })} tables={defaultTables} />);
     });
     await press("Swipe");
-    expect(screen.getByRole("group", { name: "Swipe layers" }).style.top).toBe("calc(212px)"); // 72px + 5 × 28px (jsdom folds the calc)
+    expect(screen.getByRole("group", { name: "Swipe layers" }).style.top).toBe("calc(240px)"); // 72px + 6 × 28px: Saved views, Go to coordinates, then Swipe (jsdom folds the calc)
     await press("Saved views");
     expect(screen.queryByRole("group", { name: "Swipe layers" })).toBeNull();
     expect(screen.getByRole("slider", { name: "Swipe divider" })).toBeInTheDocument();
     await press("Saved views");
     expect(screen.getByRole("group", { name: "Swipe layers" })).toBeInTheDocument();
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/*  Phase 170 (GOTO-V25-01..03): go to coordinates                     */
+/* ------------------------------------------------------------------ */
+describe("MapChartRenderer — Phase 170 go to coordinates", () => {
+  beforeEach(() => {
+    _filterState.filters = {};
+    _layersState.layers = [];
+    lastMapInstance = null;
+    lastMockView = null;
+    vi.clearAllMocks();
+    vi.stubGlobal("ResizeObserver", MockResizeObserver);
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  const mount = async () => {
+    await act(async () => {
+      render(<MapChartRenderer widget={makeWidget()} tables={defaultTables} />);
+    });
+  };
+  const press = async (name: string) => {
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name })); });
+  };
+
+  it("GTR-1 the strip opens from the toolbar; Go zooms to street level and drops the pin", async () => {
+    await mount();
+    expect(screen.queryByRole("textbox", { name: "Coordinates" })).toBeNull();
+    await press("Go to coordinates");
+    const f = screen.getByRole("textbox", { name: "Coordinates" });
+    await act(async () => {
+      fireEvent.change(f, { target: { value: "40.7128, -74.0060" } });
+      fireEvent.keyDown(f, { key: "Enter" });
+    });
+    expect(lastMockView.animate).toHaveBeenCalledWith(expect.objectContaining({ zoom: 16 })); // PICK_POINT_MIN_ZOOM (same as address search)
+    // A pin is down: the strip offers the address-search "Radius filter here" action.
+    expect(screen.getByRole("button", { name: /^Radius filter here/ })).toBeInTheDocument();
+  });
+
+  it("GTR-2 already closer than street level: the zoom is kept", async () => {
+    await mount();
+    lastMockView.getZoom.mockReturnValue(17);
+    await press("Go to coordinates");
+    const f = screen.getByRole("textbox", { name: "Coordinates" });
+    await act(async () => {
+      fireEvent.change(f, { target: { value: "40.7128, -74.0060" } });
+      fireEvent.keyDown(f, { key: "Enter" });
+    });
+    expect(lastMockView.animate).toHaveBeenCalledWith(expect.objectContaining({ zoom: 17 }));
+  });
+
+  it("GTR-3 the strip and the Measure column never show together", async () => {
+    await mount();
+    await press("Go to coordinates");
+    await press("Measure");
+    expect(screen.queryByRole("textbox", { name: "Coordinates" })).toBeNull();
+  });
+
+  it("GTR-4 (stack) toolbar order and rows: views row 4, goto row 5, swipe row 6; views and the strip close each other; the swipe picker hides while either is open", async () => {
+    _layersState.layers = [makeLayer({ id: 1, position: 0 })];
+    await act(async () => {
+      render(<MapChartRenderer widget={makeWidget({ savedViews: [{ id: "a", name: "A", center: [0, 0], zoom: 3 }] })} tables={defaultTables} />);
+    });
+    const labels = [...screen.getByRole("toolbar", { name: "Drawing tools" }).querySelectorAll("button")].map((b) => b.getAttribute("aria-label"));
+    expect(labels.slice(-3)).toEqual(["Saved views", "Go to coordinates", "Swipe"]);
+    await press("Swipe");
+    expect(screen.getByRole("group", { name: "Swipe layers" }).style.top).toBe("calc(240px)"); // 72 + 6 × 28
+    await press("Go to coordinates");
+    expect(screen.getByRole("group", { name: "Go to coordinates" }).style.top).toBe("calc(212px)"); // 72 + 5 × 28
+    expect(screen.queryByRole("group", { name: "Swipe layers" })).toBeNull();
+    await press("Saved views");
+    expect(screen.queryByRole("group", { name: "Go to coordinates" })).toBeNull();
+    expect(screen.getByRole("group", { name: "Saved views" })).toBeInTheDocument();
+    await press("Go to coordinates");
+    expect(screen.queryByRole("group", { name: "Saved views" })).toBeNull();
   });
 });

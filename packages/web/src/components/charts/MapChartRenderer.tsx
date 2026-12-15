@@ -145,6 +145,7 @@ import { useRadiusPrefStore } from "../../store/radiusPrefStore";
 import AddressSearchBox from "./AddressSearchBox";
 import { formatCursorCoords } from "../../lib/cursorCoords";
 import MapMeasurePanel from "./MapMeasurePanel";
+import MapGotoStrip, { type GotoTarget } from "./MapGotoStrip";
 import MapSavedViewsPanel from "./MapSavedViewsPanel";
 import { getSavedViews, addView, renameView, deleteView, newViewId, type SavedView } from "../../lib/savedViews";
 import MapSwipe from "./MapSwipe";
@@ -3013,9 +3014,12 @@ export default function MapChartRenderer({ widget, tables = [] }: Props) {
   const toggleViews = useCallback(() => {
     setViewsOpen((open) => {
       if (!open && columnMode) setDrawMode(previousModeRef.current);
+      if (!open) setGotoOpen(false);
       return !open;
     });
   }, [columnMode]);
+  // Toolbar rows (0-based): Pan, Info, Spatial filter, Measure, [Saved views], Go to coordinates, Swipe.
+  const gotoRow = 4 + (viewsAvailable ? 1 : 0);
   const persistViews = useCallback(
     (next: SavedView[] | null) => {
       if (!next || !saveWidgetConfig) return;
@@ -3178,6 +3182,28 @@ export default function MapChartRenderer({ widget, tables = [] }: Props) {
     setPinned(null);
     setRadiusPlacedFor(null);
   }, []);
+
+  // ── Phase 170 (GOTO-V25-01..03): go to coordinates ────────────────────────
+  // A strip toggle (not a draw mode), never open together with the filter / Measure columns. Going
+  // there is exactly an address-search pick of a point: same zoom rule, same pin, same
+  // "Radius filter here" action; × clears it like the search box's ×.
+  const [gotoOpen, setGotoOpen] = useState(false);
+  const gotoColumnMode = ["bbox", "lasso", "circle", "radius", "edit", "measure"].includes(drawMode);
+  useEffect(() => {
+    if (gotoColumnMode) setGotoOpen(false);
+  }, [gotoColumnMode]);
+  const toggleGoto = useCallback(() => {
+    setGotoOpen((open) => {
+      if (!open && gotoColumnMode) setDrawMode(previousModeRef.current);
+      // Stack: the saved views column would cover the strip; only one of them is open.
+      if (!open) setViewsOpen(false);
+      return !open;
+    });
+  }, [gotoColumnMode]);
+  const handleGoto = useCallback(
+    (t: GotoTarget) => handleAddressPick({ label: t.label, lon: t.lon, lat: t.lat }),
+    [handleAddressPick],
+  );
 
   // Turning the setting off (or the provider going away) removes the pin.
   useEffect(() => {
@@ -3538,6 +3564,8 @@ export default function MapChartRenderer({ widget, tables = [] }: Props) {
         viewsAvailable={viewsAvailable}
         viewsOpen={viewsOpen}
         onToggleViews={toggleViews}
+        gotoOpen={gotoOpen}
+        onToggleGoto={toggleGoto}
         swipeAvailable={swipeAvailable}
         swipeOn={swipeOn}
         onToggleSwipe={toggleSwipe}
@@ -3556,6 +3584,18 @@ export default function MapChartRenderer({ widget, tables = [] }: Props) {
         />
       )}
 
+      {/* Phase 170: the Go to coordinates strip, attached to its button (toolbar row 5). */}
+      {gotoOpen && (
+        <MapGotoStrip
+          top={`calc(72px + ${gotoRow} * 28px)`}
+          pinned={!!pinned}
+          onGo={handleGoto}
+          onClear={handleAddressClear}
+          onEscape={() => setGotoOpen(false)}
+          radiusAction={radiusPlacedFor ? undefined : addressRadiusAction}
+        />
+      )}
+
       {/* Phase 169: swipe divider + Left / Right picker, attached to the Swipe button (the row after Saved
           views when that button shows). The picker hides while the saved views column (which would cover
           it) is open; the divider keeps working. */}
@@ -3566,8 +3606,8 @@ export default function MapChartRenderer({ widget, tables = [] }: Props) {
           options={swipeOptions}
           pick={swipePick}
           onPick={(side, id) => setSwipePick((p) => setSwipeSide(p, side, id))}
-          pickerTop={`calc(72px + ${viewsAvailable ? 5 : 4} * 28px)`}
-          showPicker={!viewsOpen}
+          pickerTop={`calc(72px + ${gotoRow + 1} * 28px)`}
+          showPicker={!viewsOpen && !gotoOpen}
         />
       )}
 

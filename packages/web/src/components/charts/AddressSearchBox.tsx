@@ -22,6 +22,7 @@ import type {
   GeocodeView,
 } from "@kinetica-bi/shared";
 import { geocodeSearch } from "../../api/client";
+import { parseCoordinates, formatCoordLabel } from "../../lib/parseCoordinates";
 import {
   GEOCODE_DEBOUNCE_MS,
   NO_RESULTS_MESSAGE,
@@ -75,6 +76,14 @@ function Attribution({ text }: { text: string }) {
       {text.slice(at + OSM_LINK_TEXT.length)}
     </>
   );
+}
+
+/** Phase 170: a typed coordinate pair as a result row ("Go to 40.71280, -74.00600"), or null. */
+function coordResult(q: string): GeocodeResult | null {
+  const r = q ? parseCoordinates(q) : null;
+  if (!r || !r.ok) return null;
+  const label = formatCoordLabel(r.lat, r.lon);
+  return { label, name: `Go to ${label}`, lon: r.lon, lat: r.lat };
 }
 
 export default function AddressSearchBox(p: AddressSearchBoxProps) {
@@ -175,6 +184,12 @@ export default function AddressSearchBox(p: AddressSearchBoxProps) {
   const submit = () => {
     const q = normalizeQuery(text);
     if (!q) return;
+    // Phase 170 (GOTO-V25-04): coordinates go straight there; nothing is sent to the geocoder.
+    const c = coordResult(q);
+    if (c) {
+      pick(c);
+      return;
+    }
     clearDebounce();
     onClear(); // the next search removes the old pin
     setMessage(null);
@@ -208,6 +223,16 @@ export default function AddressSearchBox(p: AddressSearchBoxProps) {
     setText(value);
     setActive(-1);
     clearDebounce();
+    // Phase 170 (GOTO-V25-04): typed coordinates offer one "Go to …" row and never reach the geocoder.
+    const c = coordResult(normalizeQuery(value));
+    if (c) {
+      latestRef.current.abort();
+      setRunning(false);
+      setResults([c]);
+      setMessage(null);
+      setOpen(true);
+      return;
+    }
     if (!typeahead) return;
     if (shouldSuggest(value, typeahead)) {
       const q = normalizeQuery(value);

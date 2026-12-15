@@ -442,3 +442,35 @@ describe("AddressSearchBox placement (162-09)", () => {
     expect(root().getAttribute("style")).toBeNull();
   });
 });
+
+describe("AddressSearchBox — Phase 170 coordinates (GOTO-V25-04)", () => {
+  it("ADDRBOX-C1: typed coordinates offer one 'Go to …' row and never reach the geocoder", async () => {
+    vi.useFakeTimers();
+    const { props, search } = setup();
+    type("40.7128, -74.0060");
+    await act(async () => { vi.advanceTimersByTime(1000); });
+    expect(search).not.toHaveBeenCalled();
+    expect(optionLabels()).toEqual(["Go to 40.71280, -74.00600"]);
+    key("ArrowDown");
+    key("Enter");
+    expect(props.onPick).toHaveBeenCalledWith(expect.objectContaining({ lat: 40.7128, lon: -74.006, label: "40.71280, -74.00600" }));
+    expect(search).not.toHaveBeenCalled();
+  });
+
+  it("ADDRBOX-C2: Enter-only provider: Enter on coordinates goes there without a search", async () => {
+    const { props, search } = setup({ typeahead: false });
+    type(`40°42'46"N 74°0'22"W`);
+    key("Enter");
+    await flush();
+    expect(search).not.toHaveBeenCalled();
+    expect(props.onPick).toHaveBeenCalledWith(expect.objectContaining({ label: "40.71278, -74.00611" }));
+  });
+
+  it("ADDRBOX-C3: an address with numbers still goes to the geocoder", async () => {
+    const { search } = setup({ typeahead: false, search: vi.fn().mockResolvedValue({ results: [], attribution: ATTR }) });
+    type("350 5th Ave");
+    key("Enter");
+    await flush();
+    expect(search).toHaveBeenCalledTimes(1);
+  });
+});

@@ -32,6 +32,9 @@
  * Phase 168 (SVIEW-V25-01): "Saved views" (bookmark) below Measure toggles the saved views column
  * (MapSavedViewsPanel). It is not a draw mode, so it never calls onModeChange.
  *
+ * Phase 170 (GOTO-V25-01): "Go to coordinates" (crosshairs, after Saved views) toggles the coordinates
+ * strip (MapGotoStrip). Not a draw mode, so it never calls onModeChange.
+ *
  * Phase 169 (SWIPE-V25-01): "Swipe" (last) turns the swipe divider on/off. It is a toggle, not a
  * draw mode — panning, Info and the filter tools keep working — so it never calls onModeChange.
  * Review (2026-12-11): Edit shapes and Clear all shapes also live in that column (it stays open while
@@ -52,6 +55,7 @@ import {
   faFilter,
   faBookmark,
   faTableColumns,
+  faCrosshairs,
 } from "@fortawesome/free-solid-svg-icons";
 // Note: faVectorSquare is not in @fortawesome/free-solid-svg-icons at this version.
 // Using faCropSimple (rectangular crop/selection) as semantic equivalent for bbox drawing.
@@ -74,6 +78,10 @@ type Props = {
   viewsOpen?: boolean;
   /** Phase 168: open / close the saved views column (a toggle, not a draw mode). */
   onToggleViews?: () => void;
+  /** Phase 170: the Go to coordinates strip is open. */
+  gotoOpen?: boolean;
+  /** Phase 170: open / close the Go to coordinates strip (shown when provided; not a draw mode). */
+  onToggleGoto?: () => void;
   /** Phase 169: show the Swipe button (the map has at least one visible layer). */
   swipeAvailable?: boolean;
   /** Phase 169: swipe is on. */
@@ -119,6 +127,8 @@ export default function MapDrawToolbar({
   viewsAvailable = false,
   viewsOpen = false,
   onToggleViews,
+  gotoOpen = false,
+  onToggleGoto,
   swipeAvailable = false,
   swipeOn = false,
   onToggleSwipe,
@@ -189,6 +199,18 @@ export default function MapDrawToolbar({
             onClick={() => onToggleViews?.()}
           >
             <FontAwesomeIcon icon={faBookmark} />
+          </button>
+        )}
+        {onToggleGoto && (
+          <button
+            type="button"
+            className={`map-draw-toolbar-btn${gotoOpen ? " is-active" : ""}`}
+            aria-label="Go to coordinates"
+            aria-expanded={gotoOpen}
+            title="Go to coordinates"
+            onClick={onToggleGoto}
+          >
+            <FontAwesomeIcon icon={faCrosshairs} />
           </button>
         )}
         {swipeAvailable && (
