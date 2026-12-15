@@ -14,6 +14,10 @@ import {
   nearestFilterRadiusM,
   nearestRadiusShape,
   nearestRowFields,
+  nearestPanelInsetPx,
+  centerBesideInset,
+  nearestFitPadding,
+  nearestCircleExtent,
 } from "./nearest";
 import { useFilterCombinationStore } from "../store/filterCombinationStore";
 import type { CombinationEntry } from "../store/filterCombinationStore";
@@ -165,5 +169,40 @@ describe("nearestRowFields", () => {
     expect(nearestRowFields(wkt, ["WKT", "name"], { WKT: "POLYGON(..)", name: "Kansas" }, fmt)).toEqual([
       { label: "L:name", value: "<Kansas>" },
     ]);
+  });
+});
+
+// UAT 2026-12-15: on a normal-size map the column covers over half the map, so a record you go to
+// (and the "Filter to these" circle) landed under it. These place the view beside the column.
+describe("nearest view beside the column", () => {
+  const rect = (left: number, width: number) => ({ getBoundingClientRect: () => ({ left, right: left + width, width }) as DOMRect });
+
+  it("NVB-1: nearestPanelInsetPx = the column's right edge from the map's left; 0 when missing or covering over 2/3", () => {
+    expect(nearestPanelInsetPx(rect(140, 240), rect(100, 800))).toBe(280);
+    expect(nearestPanelInsetPx(null, rect(100, 800))).toBe(0);
+    expect(nearestPanelInsetPx(rect(140, 240), null)).toBe(0);
+    expect(nearestPanelInsetPx({} as never, rect(100, 800))).toBe(0);
+    expect(nearestPanelInsetPx(rect(140, 240), rect(100, 300))).toBe(0); // 280 > 200
+    expect(nearestPanelInsetPx(rect(50, 20), rect(100, 800))).toBe(0); // left of the map
+  });
+
+  it("NVB-2: centerBesideInset moves the centre left by half the inset, so the point sits mid-way across the uncovered part", () => {
+    expect(centerBesideInset([1000, 2000], 2, 300)).toEqual([700, 2000]);
+    expect(centerBesideInset([1000, 2000], 2, 0)).toEqual([1000, 2000]);
+  });
+
+  it("NVB-3: nearestFitPadding pads every side, plus the inset on the left", () => {
+    expect(nearestFitPadding(280)).toEqual([24, 24, 24, 304]);
+    expect(nearestFitPadding(0)).toEqual([24, 24, 24, 24]);
+  });
+
+  it("NVB-4: nearestCircleExtent is the circle's EPSG:3857 bounds (2r wide in metres, scaled by 1/cos(lat))", () => {
+    const [x0, y0, x1, y1] = nearestCircleExtent({ lon: 0, lat: 0, radiusM: 1000 });
+    expect(x1 - x0).toBeGreaterThan(1990);
+    expect(x1 - x0).toBeLessThan(2010);
+    expect(y1 - y0).toBeGreaterThan(1990);
+    const [a0, , a1] = nearestCircleExtent({ lon: -73.88, lat: 60, radiusM: 1000 });
+    expect((a1 - a0) / 2000).toBeGreaterThan(1.95); // 1/cos(60) = 2
+    expect((a1 - a0) / 2000).toBeLessThan(2.05);
   });
 });

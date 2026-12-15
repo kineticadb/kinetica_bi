@@ -9846,6 +9846,41 @@ describe("Phase 172 nearest N (NEAR-V26)", () => {
     expect(column()!.textContent).toContain("Radius filter added");
   });
 
+  // UAT 2026-12-15: the column covered the record a row click went to, and the filter circle.
+  const stubColumnBeside = () => {
+    // The map's viewport at x=100, 800 wide; the column's right edge at x=400 -> 300 px covered.
+    lastViewportElement.getBoundingClientRect = () => ({ left: 100, right: 900, width: 800 });
+    (column() as any).getBoundingClientRect = () => ({ left: 160, right: 400, width: 240 });
+  };
+
+  it("NNR-11: with the column open, a row click centres the record in the uncovered part of the map", async () => {
+    await renderMap();
+    await press("Nearest");
+    await clickMap(-73.98, 40.75);
+    stubColumnBeside();
+    lastMockView.animate.mockClear();
+    await act(async () => { fireEvent.click(within(column()!).getByRole("button", { name: "Go to record 2" })); });
+    const arg = lastMockView.animate.mock.calls[0][0];
+    // getResolution() 100 at zoom 10 -> 100 / 2^6 at zoom 16; the record sits 150 px right of centre.
+    expect(arg.zoom).toBe(16);
+    expect(arg.center[0]).toBeCloseTo(-73.97 / D - 150 * (100 / 64), 6);
+    expect(arg.center[1]).toBeCloseTo(40.76 / D, 9);
+  });
+
+  it("NNR-12: Filter to these fits the view to the circle, padded past the column", async () => {
+    await renderMap();
+    await press("Nearest");
+    await clickMap(-73.98, 40.75);
+    stubColumnBeside();
+    lastMockView.fit.mockClear();
+    await press("Filter to these");
+    expect(lastMockView.fit).toHaveBeenCalledTimes(1);
+    const [extent, opts] = lastMockView.fit.mock.calls[0];
+    expect(extent).toHaveLength(4);
+    expect(opts).toMatchObject({ padding: [24, 24, 24, 324] });
+    expect(opts.duration).toBeGreaterThan(0);
+  });
+
   it("NNR-5: the layer's table is not a spatial target -> no Filter to these, with the reason", async () => {
     await renderMap({ spatialTargets: [{ tableId: 10, spatialMode: "latlon", lonCol: "lon", latCol: "lat" }] });
     await press("Nearest");
