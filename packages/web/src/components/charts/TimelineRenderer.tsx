@@ -40,6 +40,7 @@ import {
   YAxis,
 } from "recharts";
 import { runSql } from "../../api/client";
+import { decodeSqlResponse } from "../../lib/timelineDecode";
 import type { TableDto, WidgetDto } from "../../api/client";
 import { useFilterStore, type ActiveFilter } from "../../store/filterStore";
 import { useFilterViewStore } from "../../store/filterViewStore";
@@ -101,23 +102,6 @@ function ensureColor(metric: TimelineMetric, idx: number): string {
   const theme = getCbColorTheme(DEFAULT_COLOR_THEME);
   if (!theme) return "FF66C2A5";
   return themeColorsFor(theme, idx + 1)[idx] ?? "FF66C2A5";
-}
-
-// Decode Kinetica /api/sql encoded response: { column_headers, column_1, column_2, ... }
-function decodeSqlResponse(payload: unknown): Record<string, unknown>[] {
-  if (!payload || typeof payload !== "object") return [];
-  const p = payload as Record<string, unknown>;
-  const headers = p.column_headers as string[] | undefined;
-  if (!Array.isArray(headers)) return [];
-  const cols: unknown[][] = headers.map((_, i) => (p[`column_${i + 1}`] as unknown[]) ?? []);
-  const len = cols[0]?.length ?? 0;
-  const rows: Record<string, unknown>[] = [];
-  for (let i = 0; i < len; i++) {
-    const row: Record<string, unknown> = {};
-    headers.forEach((h, j) => { row[h] = cols[j][i]; });
-    rows.push(row);
-  }
-  return rows;
 }
 
 export default function TimelineRenderer({ widget, tables }: Props): JSX.Element {
