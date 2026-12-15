@@ -160,6 +160,23 @@ describe("TimelineConfigPanel", () => {
     expect((screen.getByLabelText("Max intervals") as HTMLInputElement).value).toBe("500");
   });
 
+  // Phase 174 (TPLAY-V26-01): "Player controls" option — default OFF, saved in the widget config.
+  it("TPC-1: 'Player controls' is unchecked by default and toggling it patches playerControls:true", () => {
+    const { onChange } = renderPanel({ tableId: 1, tableRef: "demo.nyctaxi", timeCol: "pickup_time", metrics: [{ column: "fare_amount", aggregation: "SUM", color: "FF66C2A5" }] });
+    const box = screen.getByLabelText("Player controls") as HTMLInputElement;
+    expect(box.checked).toBe(false);
+    fireEvent.click(box);
+    expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ playerControls: true }));
+  });
+
+  it("TPC-2: a saved playerControls:true shows the box checked; unticking patches false", () => {
+    const { onChange } = renderPanel({ tableId: 1, tableRef: "demo.nyctaxi", timeCol: "pickup_time", metrics: [{ column: "fare_amount", aggregation: "SUM", color: "FF66C2A5" }], playerControls: true });
+    const box = screen.getByLabelText("Player controls") as HTMLInputElement;
+    expect(box.checked).toBe(true);
+    fireEvent.click(box);
+    expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ playerControls: false }));
+  });
+
   it("Test 11: toggling 'Vertical orientation' patches vertical:true", () => {
     const { onChange } = renderPanel({ tableId: 1, tableRef: "demo.nyctaxi", timeCol: "pickup_time", metrics: [{ column: "fare_amount", aggregation: "SUM", color: "FF66C2A5" }] });
     fireEvent.click(screen.getByLabelText("Vertical orientation"));

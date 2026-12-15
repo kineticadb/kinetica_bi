@@ -2367,3 +2367,91 @@ describe("Phase 167 BNDORC: boundaries layer points source", () => {
     expect(Object.keys(useFilterCombinationStore.getState().vizToHash).some((k) => k.startsWith("bp:"))).toBe(false);
   });
 });
+
+// ---------------------------------------------------------------------------
+// Phase 174 (TPLAY-V26-02/04): timeline player support.
+//   TPORC-1: each tick records the filterVersion it processed (the player's "materialize started" gate).
+//   TPORC-2/3: a timeline with Player controls ON keeps its full range (not narrowed by its own band) —
+//              every other widget still follows the band. OFF keeps the existing self-narrowing.
+// ---------------------------------------------------------------------------
+describe("useCombinationOrchestrator — timeline player (Phase 174)", () => {
+  const BAND: ActiveFilter = {
+    column: "t", value: ["2024-01-01", "2024-01-02"], dataType: "datetime", operator: "between",
+    sourceWidgetId: 7, addedAt: 3000,
+  };
+  function timeline(playerControls?: boolean): WidgetDto {
+    return {
+      id: 7, dashboard_id: DASH_ID, title: "TL", type: "timeline", position: 0,
+      config: { tableId: TABLE_A, ...(playerControls === undefined ? {} : { playerControls }) },
+      created_at: "2026-06-01T00:00:00Z", updated_at: "2026-06-01T00:00:00Z",
+    };
+  }
+
+  beforeEach(() => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    useFilterCombinationStore.getState().reset();
+    useFilterStore.setState({ filters: {}, dvFilters: {}, filterVersion: 0 });
+    useAuthStore.setState({ maxCombinationViewsPerTable: 10 } as Parameters<typeof useAuthStore.setState>[0]);
+    (materializeFilter as Mock).mockReset();
+    (materializeFilter as Mock).mockResolvedValue({ viewName: "_kbi_combo_v", expiresAt: 9_999_999_999 });
+    (dropCombinationView as Mock).mockReset();
+    (dropCombinationView as Mock).mockResolvedValue({});
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("TPORC-1: a tick records the filterVersion it processed (orchestratedFilterVersion)", async () => {
+    renderHook(() => useCombinationOrchestrator(DASH_ID, [makeWidget({ id: 1, tableId: TABLE_A })], []));
+    bumpFilterVersion();
+    bumpFilterVersion();
+    expect(useFilterCombinationStore.getState().orchestratedFilterVersion).toBe(0);
+    advanceDebounce();
+    await act(async () => { await Promise.resolve(); });
+    expect(useFilterCombinationStore.getState().orchestratedFilterVersion).toBe(2);
+  });
+
+  it("TPORC-2: Player controls ON → the timeline is not narrowed by its own band; a bar on the table still is", async () => {
+    act(() => {
+      useFilterStore.setState({ filters: { [TABLE_A]: [BAND] } } as Parameters<typeof useFilterStore.setState>[0]);
+    });
+    renderHook(() => useCombinationOrchestrator(DASH_ID, [timeline(true), makeWidget({ id: 1, tableId: TABLE_A })], []));
+    bumpFilterVersion();
+    advanceDebounce();
+    await waitFor(() => {
+      expect(useFilterCombinationStore.getState().vizToHash["w:1"]).toBe(stableComboHash("table", TABLE_A, [BAND]));
+    });
+    expect(useFilterCombinationStore.getState().vizToHash["w:7"]).toBeUndefined();
+  });
+
+  it("TPORC-3: Player controls OFF (default) → the timeline still follows its own band (unchanged)", async () => {
+    act(() => {
+      useFilterStore.setState({ filters: { [TABLE_A]: [BAND] } } as Parameters<typeof useFilterStore.setState>[0]);
+    });
+    renderHook(() => useCombinationOrchestrator(DASH_ID, [timeline()], []));
+    bumpFilterVersion();
+    advanceDebounce();
+    await waitFor(() => {
+      expect(useFilterCombinationStore.getState().vizToHash["w:7"]).toBe(stableComboHash("table", TABLE_A, [BAND]));
+    });
+  });
+
+  it("TPORC-4: turning Player controls on re-runs the orchestrator without a filter change", async () => {
+    act(() => {
+      useFilterStore.setState({ filters: { [TABLE_A]: [BAND] } } as Parameters<typeof useFilterStore.setState>[0]);
+    });
+    const { rerender } = renderHook(({ ws }: { ws: WidgetDto[] }) => useCombinationOrchestrator(DASH_ID, ws, []), {
+      initialProps: { ws: [timeline(false)] },
+    });
+    bumpFilterVersion();
+    advanceDebounce();
+    await waitFor(() => {
+      expect(useFilterCombinationStore.getState().vizToHash["w:7"]).toBe(stableComboHash("table", TABLE_A, [BAND]));
+    });
+    rerender({ ws: [timeline(true)] });
+    advanceDebounce();
+    await waitFor(() => {
+      expect(useFilterCombinationStore.getState().vizToHash["w:7"]).toBeUndefined();
+    });
+  });
+});

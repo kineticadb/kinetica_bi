@@ -32,7 +32,7 @@ vi.mock("recharts", async (importOriginal) => {
 });
 
 import React from "react";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, fireEvent, act } from "@testing-library/react";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import TimelineRenderer from "./TimelineRenderer";
@@ -929,5 +929,116 @@ describe("TimelineRenderer — customWhere injection (Phase 98, VIZSQL-V119-02/0
       await waitFor(() => expect(screen.getByTestId("timeline-renderer")).toBeInTheDocument());
       expect(screen.queryByTestId("timeline-limited-note")).toBeNull();
     });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Phase 174 (TPLAY-V26-01/02/06): timeline player row.
+// ---------------------------------------------------------------------------
+describe("TimelineRenderer — player controls (Phase 174)", () => {
+  const BUCKETS = ["2024-01-01 00:00:00", "2024-01-01 01:00:00", "2024-01-01 02:00:00", "2024-01-01 03:00:00"];
+  function mockFourBuckets() {
+    mockRangeAndMetricResponse(0, 4 * 3600, [BUCKETS.map((bucket, i) => ({ bucket, value: i + 1 }))]);
+  }
+
+  it("TPR-1: Player controls OFF by default → no player row (existing timelines unchanged)", async () => {
+    mockFourBuckets();
+    render(<TimelineRenderer widget={makeWidget()} tables={TABLES} />);
+    await waitFor(() => expect(screen.getByTestId("timeline-renderer")).toBeInTheDocument());
+    expect(screen.queryByTestId("timeline-player")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Play" })).toBeNull();
+  });
+
+  it("TPR-2: playerControls:true → Play / Step back / Step forward + Mode (Sliding) + Speed (1 s), all labelled and titled", async () => {
+    mockFourBuckets();
+    render(<TimelineRenderer widget={makeWidget({ playerControls: true })} tables={TABLES} />);
+    const row = await screen.findByTestId("timeline-player");
+    for (const name of ["Play", "Step back", "Step forward"]) {
+      const btn = screen.getByRole("button", { name });
+      expect(row).toContainElement(btn);
+      expect(btn.getAttribute("title")).toBeTruthy();
+      expect(btn.querySelector("svg")).not.toBeNull(); // FontAwesome icon
+    }
+    const mode = screen.getByLabelText("Playback mode") as HTMLSelectElement;
+    expect(mode.value).toBe("sliding");
+    expect(Array.from(mode.options).map((o) => o.textContent)).toEqual(["Sliding", "Cumulative"]);
+    const speed = screen.getByLabelText("Frame hold time") as HTMLSelectElement;
+    expect(speed.value).toBe("1");
+    expect(Array.from(speed.options).map((o) => o.value)).toEqual(["0.5", "1", "2", "4"]);
+  });
+
+  it("TPR-3: the player row reuses the app's button/select classes (no invented class names)", async () => {
+    mockFourBuckets();
+    render(<TimelineRenderer widget={makeWidget({ playerControls: true })} tables={TABLES} />);
+    const row = await screen.findByTestId("timeline-player");
+    expect(row.className).toBe("ds-actions");
+    expect(screen.getByRole("button", { name: "Play" }).className).toBe("btn-primary btn-sm");
+    expect(screen.getByRole("button", { name: "Step back" }).className).toBe("ghost-sm");
+    expect(screen.getByRole("button", { name: "Step forward" }).className).toBe("ghost-sm");
+    expect(screen.getByLabelText("Playback mode").className).toBe("ds-select");
+    expect(screen.getByLabelText("Frame hold time").className).toBe("ds-select");
+  });
+
+  it("TPR-4: Play commits the first frame through the drag's commit path (setBulkFilters BETWEEN bucket labels + markMaterializing)", async () => {
+    mockFourBuckets();
+    render(<TimelineRenderer widget={makeWidget({ playerControls: true })} tables={TABLES} />);
+    await screen.findByTestId("timeline-player");
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Play" }));
+      await Promise.resolve();
+    });
+    expect(mockSetBulkFilters).toHaveBeenCalledWith(1, [
+      expect.objectContaining({
+        column: "pickup_time",
+        operator: "between",
+        dataType: "datetime",
+        value: [BUCKETS[0], BUCKETS[1]],
+        sourceWidgetId: 100,
+      }),
+    ]);
+    expect(mockMarkMaterializing).toHaveBeenCalledWith(1, 42);
+    expect(screen.getByRole("button", { name: "Pause" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Pause" }));
+    expect(screen.getByRole("button", { name: "Play" })).toBeInTheDocument();
+  });
+
+  it("TPR-5: vertical orientation still shows the player row", async () => {
+    mockFourBuckets();
+    render(<TimelineRenderer widget={makeWidget({ playerControls: true, vertical: true })} tables={TABLES} />);
+    await waitFor(() => expect(screen.getByTestId("timeline-renderer").getAttribute("data-vertical")).toBe("true"));
+    expect(screen.getByTestId("timeline-player")).toBeInTheDocument();
+  });
+
+  it("TPR-6: with no band, Step back is disabled and Step forward is enabled", async () => {
+    mockFourBuckets();
+    render(<TimelineRenderer widget={makeWidget({ playerControls: true })} tables={TABLES} />);
+    await screen.findByTestId("timeline-player");
+    expect((screen.getByRole("button", { name: "Step back" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "Step forward" }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("TPR-7: changing Mode / Speed is session-only (not written to the widget config)", async () => {
+    mockFourBuckets();
+    const widget = makeWidget({ playerControls: true });
+    const before = JSON.stringify(widget.config);
+    const first = render(<TimelineRenderer widget={widget} tables={TABLES} />);
+    await screen.findByTestId("timeline-player");
+    fireEvent.change(screen.getByLabelText("Playback mode"), { target: { value: "cumulative" } });
+    fireEvent.change(screen.getByLabelText("Frame hold time"), { target: { value: "4" } });
+    expect((screen.getByLabelText("Playback mode") as HTMLSelectElement).value).toBe("cumulative");
+    expect(JSON.stringify(widget.config)).toBe(before);
+    first.unmount();
+    mockFourBuckets();
+    render(<TimelineRenderer widget={widget} tables={TABLES} />);
+    await screen.findByTestId("timeline-player");
+    expect((screen.getByLabelText("Playback mode") as HTMLSelectElement).value).toBe("sliding");
+    expect((screen.getByLabelText("Frame hold time") as HTMLSelectElement).value).toBe("1");
+  });
+
+  it("TPR-8: a user drag stops playback before committing (source wiring), and the player shares commitFilter", () => {
+    const src = readFileSync(resolve(__dirname, "TimelineRenderer.tsx"), "utf-8");
+    const mouseUp = src.slice(src.indexOf("onMouseUp="), src.indexOf("onMouseLeave="));
+    expect(mouseUp).toMatch(/player\.stop\(\);[\s\S]*commitFilter\(from, to\)/);
+    expect(src).toMatch(/useTimelinePlayer\(\{[\s\S]*commit: commitFilter/);
   });
 });
