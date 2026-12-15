@@ -9447,7 +9447,8 @@ describe("MapChartRenderer — Phase 170 go to coordinates", () => {
       render(<MapChartRenderer widget={makeWidget({ savedViews: [{ id: "a", name: "A", center: [0, 0], zoom: 3 }] })} tables={defaultTables} />);
     });
     const labels = [...screen.getByRole("toolbar", { name: "Drawing tools" }).querySelectorAll("button")].map((b) => b.getAttribute("aria-label"));
-    expect(labels.slice(-3)).toEqual(["Saved views", "Go to coordinates", "Swipe"]);
+    // Phase 173: Export map is last, after Swipe; nothing above it moves.
+    expect(labels.slice(-4)).toEqual(["Saved views", "Go to coordinates", "Swipe", "Export map"]);
     await press("Swipe");
     expect(screen.getByRole("group", { name: "Swipe layers" }).style.top).toBe("calc(268px)"); // 72 + 7 × 28
     await press("Go to coordinates");

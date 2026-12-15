@@ -46,6 +46,9 @@
  *
  * Phase 169 (SWIPE-V25-01): "Swipe" (last) turns the swipe divider on/off. It is a toggle, not a
  * draw mode — panning, Info and the filter tools keep working — so it never calls onModeChange.
+ *
+ * Phase 173 (MEXP-V26-01): "Export map" (download icon) is the LAST button, after Swipe. It opens the
+ * export dialog for everyone who can see the map (no tables or permission needed), never a draw mode.
  * Review (2026-12-11): Edit shapes and Clear all shapes also live in that column (it stays open while
  * editing); the icon is just the funnel. Toolbar: Pan, Info, Spatial filter, Measure.
  */
@@ -67,6 +70,7 @@ import {
   faTableColumns,
   faCrosshairs,
   faArrowsToDot,
+  faDownload,
 } from "@fortawesome/free-solid-svg-icons";
 // Note: faVectorSquare is not in @fortawesome/free-solid-svg-icons at this version.
 // Using faCropSimple (rectangular crop/selection) as semantic equivalent for bbox drawing.
@@ -101,6 +105,8 @@ type Props = {
   onToggleSwipe?: () => void;
   /** Phase 172: how many of the map's visible layers Nearest can search (0 disables the button). */
   nearestLayerCount?: number;
+  /** Phase 173: open the Export map dialog (shown when provided; not a draw mode). */
+  onExportMap?: () => void;
 };
 
 type FilterMode = "bbox" | "lasso" | "circle" | "radius" | "corridor";
@@ -148,6 +154,7 @@ export default function MapDrawToolbar({
   swipeOn = false,
   onToggleSwipe,
   nearestLayerCount = 0,
+  onExportMap,
 }: Props) {
   // Filter tools + Edit are disabled when this map has no eligible spatial targets —
   // drawing a shape would silently produce no chip and no materialize (orphan-shape UX).
@@ -259,6 +266,18 @@ export default function MapDrawToolbar({
             onClick={() => onToggleSwipe?.()}
           >
             <FontAwesomeIcon icon={faTableColumns} />
+          </button>
+        )}
+        {onExportMap && (
+          <button
+            type="button"
+            className="map-draw-toolbar-btn"
+            aria-label="Export map"
+            aria-haspopup="dialog"
+            title="Export map as PNG or PDF"
+            onClick={onExportMap}
+          >
+            <FontAwesomeIcon icon={faDownload} />
           </button>
         )}
       </div>

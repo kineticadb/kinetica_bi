@@ -185,6 +185,9 @@ import {
 import { useColumnDisplayConfigStore, resolveLabel, resolveFormatter } from "../../store/columnDisplayConfigStore";
 import { getSavedViews, addView, renameView, deleteView, newViewId, type SavedView } from "../../lib/savedViews";
 import MapSwipe from "./MapSwipe";
+import MapExportDialog from "./MapExportDialog";
+import { legendExportEntries, type MapExportOptions } from "../../lib/mapExport";
+import { runMapExport, readExportTheme, downloadBlob } from "../../lib/mapExportCapture";
 import { getRenderPixel } from "ol/render";
 import {
   swipeLayerOptions,
@@ -327,13 +330,18 @@ export function isOldPhase11Config(config: Record<string, unknown>): boolean {
  */
 export function basemapSourceFor(basemap: string | undefined): OSM | XYZ {
   const def = basemapDefFor(basemap);
+  // Phase 173 (MEXP-V26-04): crossOrigin "anonymous" so the page may read the basemap canvas for
+  // the map export (both tile CDNs send CORS headers). Without it the canvas is tainted. (OSM
+  // already defaults to it; stated explicitly so the two stay alike.) Basemap tiles carry no
+  // cookies, unlike the WMS images, which must NOT get crossOrigin (see imageLoadFunctionFor).
   if (def.provider === "osm") {
     // OL owns the OSM tile URL + attribution.
-    return new OSM();
+    return new OSM({ crossOrigin: "anonymous" });
   }
   return new XYZ({
     url: basemapTileUrl(def, cartoApiKey(), cartoApiKeyParam()),
     attributions: def.attributions,
+    crossOrigin: "anonymous",
   });
 }
 
@@ -3254,7 +3262,8 @@ export default function MapChartRenderer({ widget, tables = [] }: Props) {
       return !open;
     });
   }, [columnMode]);
-  // Toolbar rows (0-based): Pan, Info, Nearest (172), Spatial filter, Measure, [Saved views], Go to coordinates, Swipe.
+  // Toolbar rows (0-based): Pan, Info, Nearest (172), Spatial filter, Measure, [Saved views], Go to coordinates, Swipe,
+  // Export map (173, last: nothing below it moves).
   const gotoRow = 5 + (viewsAvailable ? 1 : 0);
   const persistViews = useCallback(
     (next: SavedView[] | null) => {
@@ -3338,6 +3347,27 @@ export default function MapChartRenderer({ widget, tables = [] }: Props) {
   useEffect(() => {
     if (swipeOn) mapRef.current?.render();
   }, [swipeFrac, swipeOn]);
+
+  // ── Phase 173 (MEXP-V26-01..05): map export ───────────────────────────────
+  // Everyone who can see the map may export it. The capture reads the live map (lib/mapExportCapture);
+  // the legend is the in-map legend's entries for the layers being drawn; colours are the theme tokens
+  // read at export time, so the file matches the current theme.
+  const [exportOpen, setExportOpen] = useState(false);
+  const legendLayersRef = useRef(resolvedLegendLayers);
+  legendLayersRef.current = resolvedLegendLayers;
+  const openExport = useCallback(() => setExportOpen(true), []);
+  const closeExport = useCallback(() => setExportOpen(false), []);
+  const handleExport = useCallback(async (opts: MapExportOptions) => {
+    const map = mapRef.current;
+    if (!map) throw new Error("The map is not ready yet.");
+    const res = await runMapExport(map, opts, {
+      legendEntries: legendExportEntries(legendLayersRef.current),
+      theme: readExportTheme(containerRef.current),
+      now: new Date(),
+    });
+    downloadBlob(res.blob, res.filename);
+    return { filename: res.filename, notes: res.notes };
+  }, []);
 
   const handleRadiusConfirm = useCallback(
     (r: RadiusChoice) => {
@@ -4092,7 +4122,13 @@ export default function MapChartRenderer({ widget, tables = [] }: Props) {
         swipeOn={swipeOn}
         onToggleSwipe={toggleSwipe}
         nearestLayerCount={nearestOptions.length}
+        onExportMap={openExport}
       />
+
+      {/* Phase 173: Export map dialog (portals itself to document.body). */}
+      {exportOpen && (
+        <MapExportDialog defaultTitle={widget.title ?? ""} onExport={handleExport} onClose={closeExport} />
+      )}
 
       {/* Phase 172: the Nearest column beside the Nearest button (toolbar row 2). */}
       {nearestOn && (
