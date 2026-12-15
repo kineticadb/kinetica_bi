@@ -10,7 +10,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { DrawMode } from "../../lib/shapeDraw";
 
-const TOOLS = ["Draw bounding box", "Draw lasso", "Draw circle", "Radius from point"];
+const TOOLS = ["Draw bounding box", "Draw lasso", "Draw circle", "Radius from point", "Draw corridor"];
 
 function setup(drawMode: DrawMode = "info", names: string[] = ["demo.nyctaxi"], shapesCount = 0) {
   const onModeChange = vi.fn();
@@ -120,7 +120,9 @@ describe("FILTER-MENU", () => {
     expect(strip).toMatch(/height:\s*28px/);
     expect(strip).toMatch(/left:\s*calc\(0\.5em \+ 2 \* 28px \+ var\(--space-2\)\)/);
     expect(strip).toMatch(/border-left:\s*2px solid var\(--accent\)/);
-    expect(rule(".map-radius-inline.map-radius-inline-edit")).toMatch(/top:\s*calc\(72px \+ 6 \* 28px\)/);
+    // Phase 171: Draw corridor is column row 5 (its width strip), so Edit shapes moved to row 6.
+    expect(rule(".map-radius-inline.map-radius-inline-corridor")).toMatch(/top:\s*calc\(72px \+ 6 \* 28px\)/);
+    expect(rule(".map-radius-inline.map-radius-inline-edit")).toMatch(/top:\s*calc\(72px \+ 7 \* 28px\)/);
   });
 
   it("FM-12 (review): the focus ring is drawn INSIDE the button (neighbours and the radius strip can't cover it); white on the active fill", () => {
@@ -128,5 +130,31 @@ describe("FILTER-MENU", () => {
     const rule = (sel: string) => css.match(new RegExp(`\\n${sel.replace(/[.-]/g, (c) => `\\${c}`)}\\s*\\{([^}]*)\\}`))?.[1] ?? "";
     expect(rule(".map-draw-toolbar-btn:focus-visible")).toMatch(/outline-offset:\s*-3px/);
     expect(rule(".map-draw-toolbar-btn.is-active:focus-visible")).toMatch(/outline-color:\s*var\(--on-accent\)/);
+  });
+
+  it("CORR-TB-1 (171): Draw corridor sits after Radius from point with the road icon and arms corridor mode", () => {
+    const { onModeChange } = setup("bbox");
+    expect(panelLabels()).toEqual([...TOOLS, "Edit shapes"]);
+    const btn = screen.getByRole("button", { name: "Draw corridor" });
+    expect(btn.getAttribute("title")).toBe("Corridor filter on demo.nyctaxi");
+    expect(btn.querySelector("svg")?.getAttribute("data-icon")).toBe("road");
+    fireEvent.click(btn);
+    expect(onModeChange).toHaveBeenLastCalledWith("corridor");
+  });
+
+  it("CORR-TB-2 (171): corridor mode keeps the column open with Draw corridor active; re-click is a no-op", () => {
+    const { onModeChange } = setup("corridor");
+    expect(screen.getByRole("button", { name: "Spatial filter" }).classList.contains("is-active")).toBe(true);
+    const btn = screen.getByRole("button", { name: "Draw corridor" });
+    expect(btn.classList.contains("is-active")).toBe(true);
+    fireEvent.click(btn);
+    expect(onModeChange).not.toHaveBeenCalled();
+  });
+
+  it("CORR-TB-3 (171): no spatial tables -> Draw corridor disabled with the no-tables title", () => {
+    setup("bbox", []);
+    const btn = screen.getByRole("button", { name: "Draw corridor" }) as HTMLButtonElement;
+    expect(btn.disabled).toBe(true);
+    expect(btn.getAttribute("title")).toBe("Corridor filter: no tables configured; add targets in widget config.");
   });
 });

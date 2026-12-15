@@ -637,6 +637,8 @@ vi.mock("./MapDrawToolbar", () => ({
         <button aria-label="Draw bounding box" onClick={() => props.onModeChange("bbox")} />
         {/* Phase 158: the real toolbar's Radius button only signals onModeChange("radius"). */}
         <button aria-label="Radius from point" onClick={() => props.onModeChange("radius")} />
+        {/* Phase 171: Draw corridor only signals onModeChange("corridor"). */}
+        <button aria-label="Draw corridor" onClick={() => props.onModeChange("corridor")} />
         {/* Phase 163: Pan + Measure (onModeChange only, like the real toolbar). */}
         <button aria-label="Pan" onClick={() => props.onModeChange("pan")} />
         <button aria-label="Measure" onClick={() => props.onModeChange("measure")} />
@@ -823,6 +825,9 @@ vi.mock("ol/interaction/Draw", () => ({
     });
     this.abortDrawing = vi.fn();
     this.setActive = vi.fn();
+    // Phase 171: the corridor line sketch (Backspace / Enter).
+    this.removeLastPoint = vi.fn();
+    this.finishDrawing = vi.fn();
     drawEventHandlers.set(this, handlers);
     lastDrawInstance = this;
     return this;
@@ -9442,5 +9447,249 @@ describe("MapChartRenderer — Phase 170 go to coordinates", () => {
     expect(screen.getByRole("group", { name: "Saved views" })).toBeInTheDocument();
     await press("Go to coordinates");
     expect(screen.queryByRole("group", { name: "Saved views" })).toBeNull();
+  });
+});
+
+/* ================================================================== */
+/*  Phase 171 corridor filter (CORR-V26-01..04)                        */
+/* ================================================================== */
+
+describe("Phase 171 corridor filter (CORR-V26)", () => {
+  beforeEach(() => {
+    _filterState.filters = {};
+    _filterState.filterVersion = 0;
+    _layersState.layers = [];
+    _filterViewState.views = {};
+    lastMapInstance = null;
+    lastBasemapLayerInstance = null;
+    lastResizeObserverCallback = null;
+    lastResizeObserverInstance = null;
+    lastDrawInstance = null;
+    lastVectorLayerInstance = null;
+    lastVectorSourceInstance = null;
+    allVectorLayerInstances.length = 0;
+    allVectorSourceInstances.length = 0;
+    tileLoadListeners = {};
+    allImageLayerInstances.length = 0;
+    allImageWmsInstances.length = 0;
+    lastViewportElement = null;
+    drawEventHandlers.clear();
+    vi.clearAllMocks();
+    vi.stubGlobal("ResizeObserver", MockResizeObserver);
+    useSpatialFilterStore.getState().clearAll();
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  const renderMap = async (widget = makeWidget()) =>
+    act(async () => render(<MapChartRenderer widget={widget} tables={defaultTables} />));
+
+  const modeOf = (container: Element) =>
+    container.querySelector("[data-testid='draw-mode-debug']")?.getAttribute("data-draw-mode");
+
+  const setMode = async (container: Element, mode: string) => {
+    const canvas = container.querySelector(".widget-map-canvas");
+    await act(async () => {
+      canvas!.dispatchEvent(new CustomEvent("setdrawmode", { detail: mode, bubbles: false }));
+    });
+  };
+
+  const arm = async () => {
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Draw corridor" })); });
+  };
+
+  // The ol/proj mock maps EPSG:3857 -> 4326 by dividing by 111320, so 5566 m -> 0.05°.
+  const finishLine = async (coords: number[][] = [[0, 0], [5566, 0]]) => {
+    const handlers = drawEventHandlers.get(lastDrawInstance) ?? {};
+    const feature = { getGeometry: () => ({ getType: () => "LineString", getCoordinates: () => coords }) };
+    for (const h of handlers.drawend ?? []) {
+      await act(async () => { h({ feature }); });
+    }
+  };
+
+  const widthField = () => screen.queryByRole("group", { name: "Corridor width" });
+
+  const key = async (k: string) => {
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true }));
+    });
+  };
+
+  it("CORR-MAP-1: Draw corridor arms corridor mode with a LineString Draw and a crosshair; no width field yet", async () => {
+    const { container } = await renderMap();
+    await arm();
+    expect(modeOf(container)).toBe("corridor");
+    expect(lastDrawInstance).not.toBeNull();
+    expect(lastDrawInstance._opts.type).toBe("LineString");
+    expect(lastMapInstance.addInteraction).toHaveBeenCalledWith(lastDrawInstance);
+    expect(lastViewportElement.style.cursor).toBe("crosshair");
+    expect(widthField()).toBeNull();
+  });
+
+  it("CORR-MAP-2: finishing the line shows the Width field (500 m); Apply adds ONE corridor shape and leaves the mode", async () => {
+    const { container } = await renderMap();
+    await arm();
+    await finishLine();
+    const g = widthField();
+    expect(g).not.toBeNull();
+    expect((within(g!).getByLabelText("Width") as HTMLInputElement).value).toBe("500");
+    expect((within(g!).getByLabelText("Unit") as HTMLSelectElement).value).toBe("m");
+    expect(useSpatialFilterStore.getState().shapes).toHaveLength(0);
+
+    await act(async () => { fireEvent.click(within(g!).getByRole("button", { name: "Apply" })); });
+    const shapes = useSpatialFilterStore.getState().shapes;
+    expect(shapes).toHaveLength(1);
+    const k = shapes[0];
+    expect(k.type).toBe("corridor");
+    expect(k.corridor).toEqual({ coords: [[0, 0], [0.05, 0]], widthM: 500 });
+    expect(k.label).toBe("Corridor 500 m");
+    expect(k.measurement).toBe("5.6 km");
+    expect(k.wkt).toMatch(/^POLYGON\(\(/);
+    expect(k.drawnOnWidgetId).toBe(10);
+    expect(widthField()).toBeNull();
+    expect(modeOf(container)).toBe("info");
+  });
+
+  it("CORR-MAP-3: typing a width previews it; Enter applies it and the map remembers it for the next corridor", async () => {
+    const { container } = await renderMap();
+    await arm();
+    await finishLine();
+    const input = within(widthField()!).getByLabelText("Width") as HTMLInputElement;
+    await act(async () => { fireEvent.change(within(widthField()!).getByLabelText("Unit"), { target: { value: "km" } }); });
+    await act(async () => { fireEvent.change(input, { target: { value: "2" } }); });
+    expect(useSpatialFilterStore.getState().shapes).toHaveLength(0);
+    await act(async () => { fireEvent.keyDown(input, { key: "Enter" }); });
+    const k = useSpatialFilterStore.getState().shapes[0];
+    expect(k.corridor?.widthM).toBe(2000);
+    expect(k.label).toBe("Corridor 2 km");
+    expect(modeOf(container)).toBe("info");
+
+    await arm();
+    await finishLine();
+    expect((within(widthField()!).getByLabelText("Width") as HTMLInputElement).value).toBe("2");
+    expect((within(widthField()!).getByLabelText("Unit") as HTMLSelectElement).value).toBe("km");
+  });
+
+  it("CORR-MAP-4: Escape (window or field) or Cancel discards the line — no shape, back to the previous mode", async () => {
+    const { container } = await renderMap();
+    await arm();
+    await finishLine();
+    await key("Escape");
+    expect(widthField()).toBeNull();
+    expect(modeOf(container)).toBe("info");
+
+    await arm();
+    await finishLine();
+    await act(async () => { fireEvent.keyDown(within(widthField()!).getByLabelText("Width"), { key: "Escape" }); });
+    expect(widthField()).toBeNull();
+
+    await arm();
+    await finishLine();
+    await act(async () => { fireEvent.click(within(widthField()!).getByRole("button", { name: "Cancel" })); });
+    expect(widthField()).toBeNull();
+    expect(modeOf(container)).toBe("info");
+    expect(useSpatialFilterStore.getState().shapes).toHaveLength(0);
+  });
+
+  it("CORR-MAP-5: while sketching, Backspace removes the last point, Enter finishes, Escape aborts", async () => {
+    const { container } = await renderMap();
+    await arm();
+    const draw = lastDrawInstance;
+    await key("Backspace");
+    expect(draw.removeLastPoint).toHaveBeenCalledTimes(1);
+    await key("Enter");
+    expect(draw.finishDrawing).toHaveBeenCalledTimes(1);
+    await key("Escape");
+    expect(draw.abortDrawing).toHaveBeenCalled();
+    expect(modeOf(container)).toBe("info");
+  });
+
+  it("CORR-MAP-6: a line with fewer than 2 distinct points is refused with a toast; no width field", async () => {
+    const { container } = await renderMap();
+    await arm();
+    await finishLine([[0, 0], [0, 0]]);
+    expect(widthField()).toBeNull();
+    expect(_toastMock).toHaveBeenCalledWith("A corridor needs at least 2 points", "info");
+    expect(modeOf(container)).toBe("corridor");
+    expect(useSpatialFilterStore.getState().shapes).toHaveLength(0);
+  });
+
+  it("CORR-MAP-7: the pending corridor is previewed on its own layer and removed when applied", async () => {
+    await renderMap();
+    await arm();
+    const layersBefore = allVectorLayerInstances.length;
+    await finishLine();
+    expect(allVectorLayerInstances.length).toBe(layersBefore + 1);
+    const preview = allVectorLayerInstances[allVectorLayerInstances.length - 1];
+    expect(lastMapInstance.addLayer).toHaveBeenCalledWith(preview);
+    const src = allVectorSourceInstances[allVectorSourceInstances.length - 1];
+    expect(src.getFeatures().length).toBeGreaterThan(0);
+    await act(async () => { fireEvent.click(within(widthField()!).getByRole("button", { name: "Apply" })); });
+    expect(src.getFeatures()).toHaveLength(0);
+  });
+
+  it("CORR-MAP-8: edit mode — a selected corridor shows its Width field; Enter applies ONE in-place update", async () => {
+    const { container } = await renderMap();
+    await act(async () => {
+      useSpatialFilterStore.getState().addShape({
+        type: "corridor",
+        wkt: "POLYGON((0 0,1 0,1 1,0 0))",
+        measurement: "5.6 km",
+        label: "Corridor 500 m",
+        corridor: { coords: [[0, 0], [0.05, 0]], widthM: 500 },
+      });
+    });
+    const id = useSpatialFilterStore.getState().shapes[0].id;
+    await setMode(container, "edit");
+    lastMapInstance._hitFeature = { getId: () => id, get: () => undefined };
+    for (const h of [...(lastMapInstance._singleclickHandlers ?? [])]) {
+      await act(async () => { await h({ pixel: [400, 300], coordinate: [0, 0] }); });
+    }
+    const g = screen.queryByRole("group", { name: "Width of the selected corridor" });
+    expect(g).not.toBeNull();
+    const input = within(g!).getByLabelText("Width") as HTMLInputElement;
+    expect(input.value).toBe("500");
+    const v0 = useSpatialFilterStore.getState().spatialFilterVersion;
+    await act(async () => { fireEvent.change(input, { target: { value: "750" } }); });
+    expect(useSpatialFilterStore.getState().spatialFilterVersion).toBe(v0);
+    await act(async () => { fireEvent.keyDown(input, { key: "Enter" }); });
+    const after = useSpatialFilterStore.getState();
+    expect(after.spatialFilterVersion).toBe(v0 + 1);
+    expect(after.shapes).toHaveLength(1);
+    expect(after.shapes[0].id).toBe(id);
+    expect(after.shapes[0].corridor).toEqual({ coords: [[0, 0], [0.05, 0]], widthM: 750 });
+    expect(after.shapes[0].label).toBe("Corridor 750 m");
+  });
+
+  it("CORR-MAP-9: a committed corridor's edit hands its live corridor to the edit interaction target", async () => {
+    const { container } = await renderMap();
+    await act(async () => {
+      useSpatialFilterStore.getState().addShape({
+        type: "corridor",
+        wkt: "POLYGON((0 0,1 0,1 1,0 0))",
+        measurement: "5.6 km",
+        label: "Corridor 500 m",
+        corridor: { coords: [[0, 0], [0.05, 0]], widthM: 500 },
+      });
+    });
+    const id = useSpatialFilterStore.getState().shapes[0].id;
+    await setMode(container, "edit");
+    lastMapInstance._hitFeature = { getId: () => id, get: () => undefined };
+    for (const h of [...(lastMapInstance._singleclickHandlers ?? [])]) {
+      await act(async () => { await h({ pixel: [400, 300], coordinate: [0, 0] }); });
+    }
+    const inst = _editInstances[_editInstances.length - 1];
+    const t = inst._opts.getTarget();
+    expect(t?.shape.type).toBe("corridor");
+    expect(t?.shape.corridor?.widthM).toBe(500);
+    // A commit from the interaction is one store update.
+    const v0 = useSpatialFilterStore.getState().spatialFilterVersion;
+    await act(async () => {
+      inst._opts.onCommit(id, { corridor: { coords: [[0, 0], [0.06, 0]], widthM: 500 }, wkt: "POLYGON((0 0,2 0,2 2,0 0))" });
+    });
+    expect(useSpatialFilterStore.getState().spatialFilterVersion).toBe(v0 + 1);
+    expect(useSpatialFilterStore.getState().shapes[0].corridor?.coords[1]).toEqual([0.06, 0]);
   });
 });

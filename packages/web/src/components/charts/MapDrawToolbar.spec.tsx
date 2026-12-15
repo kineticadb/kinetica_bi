@@ -182,7 +182,7 @@ describe("MapDrawToolbar (DRAW-V15-01)", () => {
   // Phase 158 (RADIUS-V23-01/09): "Radius from point" — now the 4th tool of the side column.
   it("RAD-TB-1: the side column has Radius from point after Draw circle, then Edit shapes and Clear all", () => {
     renderToolbar({ drawMode: "lasso", shapesCount: 2, eligibleTargetTableNames: ["demo.nyctaxi"] });
-    expect(panelLabels()).toEqual(["Draw bounding box", "Draw lasso", "Draw circle", "Radius from point", "Edit shapes", "Clear all shapes"]);
+    expect(panelLabels()).toEqual(["Draw bounding box", "Draw lasso", "Draw circle", "Radius from point", "Draw corridor", "Edit shapes", "Clear all shapes"]);
   });
 
   it("RAD-TB-2: no eligible targets -> Radius disabled with its own no-tables tooltip", () => {
@@ -223,6 +223,7 @@ describe("MapDrawToolbar (DRAW-V15-01)", () => {
       ["Draw lasso", "Lasso filter on demo.nyctaxi"],
       ["Draw circle", "Circle filter on demo.nyctaxi"],
       ["Radius from point", "Radius filter on demo.nyctaxi"],
+      ["Draw corridor", "Corridor filter on demo.nyctaxi"],
       ["Edit shapes", EDIT_TITLE],
     ]);
     // Radius icon is location-crosshairs (crosshair + ring), not the old bullseye.
@@ -249,13 +250,13 @@ describe("MapDrawToolbar (DRAW-V15-01)", () => {
     );
   });
 
-  it("EDIT-TB-2: Edit shapes is the 5th button of the filter column, after Radius and before Clear all, with the pen-to-square icon", () => {
+  it("EDIT-TB-2: Edit shapes is the 6th button of the filter column, after Draw corridor and before Clear all, with the pen-to-square icon", () => {
     renderToolbar({ drawMode: "bbox", shapesCount: 2, eligibleTargetTableNames: ["demo.nyctaxi"] });
     const labels = panelLabels();
-    expect(labels.indexOf("Edit shapes")).toBe(4);
-    expect(labels[3]).toBe("Radius from point");
-    expect(labels[5]).toBe("Clear all shapes");
-    expect(labels).toHaveLength(6);
+    expect(labels.indexOf("Edit shapes")).toBe(5);
+    expect(labels[4]).toBe("Draw corridor");
+    expect(labels[6]).toBe("Clear all shapes");
+    expect(labels).toHaveLength(7);
     const svg = screen.getByLabelText("Edit shapes").querySelector("svg");
     expect(svg?.getAttribute("data-icon")).toBe("pen-to-square");
   });
