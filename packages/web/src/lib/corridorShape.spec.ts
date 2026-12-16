@@ -154,3 +154,50 @@ describe("corridorShape — Phase 171", () => {
     expect(rings[0].length).toBe(corridorBufferRing([A, B], 500).length);
   });
 });
+
+// Live UAT 2026-12-16: the inner side of each bend drew a small reversed triangle (the two offset edges were
+// joined straight across instead of meeting where they cross). The outline must be a simple ring.
+describe("corridorShape — inner joins (live UAT)", () => {
+  /** Proper crossing of segments p1p2 and p3p4 (shared endpoints / touching don't count). */
+  function cross(p1: LonLat, p2: LonLat, p3: LonLat, p4: LonLat): boolean {
+    const d = (a: LonLat, b: LonLat, c: LonLat) => (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+    const d1 = d(p3, p4, p1), d2 = d(p3, p4, p2), d3 = d(p1, p2, p3), d4 = d(p1, p2, p4);
+    return ((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) && ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0));
+  }
+  function selfCrossings(ring: LonLat[]): number {
+    let n = 0;
+    const m = ring.length - 1; // closed: last point == first
+    for (let i = 0; i < m; i++) {
+      for (let j = i + 2; j < m; j++) {
+        if (i === 0 && j === m - 1) continue; // adjacent through the closing point
+        if (cross(ring[i], ring[i + 1], ring[j], ring[j + 1])) n++;
+      }
+    }
+    return n;
+  }
+  const A: LonLat = [-74.0, 40.72];
+  const B = off(A, 2000, 0);
+
+  it("CORR-JOIN-1: a left turn — simple ring, inner corner inside", () => {
+    const C = off(B, 0, 2000);
+    const ring = corridorBufferRing([A, B, C], 300);
+    expect(selfCrossings(ring)).toBe(0);
+    expect(inside(ring, off(B, -250, 250))).toBe(true); // inner side of the bend, within the width of both legs
+    expect(inside(ring, off(B, -450, 450))).toBe(false);
+  });
+
+  it("CORR-JOIN-2: a right turn — simple ring, inner corner inside", () => {
+    const C = off(B, 0, -2000);
+    const ring = corridorBufferRing([A, B, C], 300);
+    expect(selfCrossings(ring)).toBe(0);
+    expect(inside(ring, off(B, -250, -250))).toBe(true);
+  });
+
+  it("CORR-JOIN-3: a zigzag with sharp bends both ways (the UAT shape) — simple ring", () => {
+    const pts: LonLat[] = [A, off(A, 1500, 1500), off(A, 300, 2400), off(A, 1800, 3600), off(A, 900, 4800)];
+    const ring = corridorBufferRing(pts, 150);
+    expect(selfCrossings(ring)).toBe(0);
+    // every vertex and segment midpoint still inside
+    for (let i = 0; i < pts.length; i++) expect(inside(ring, pts[i])).toBe(true);
+  });
+});

@@ -8,8 +8,9 @@
  *
  * The buffer outline is display-only, so it is built in a local metric plane (equirectangular
  * around the line's mean latitude, metres) with round caps and round joins
- * (CORRIDOR_ARC_SEGMENTS per quarter circle) and converted back to lon/lat. At sharp turns the
- * inner side of the outline may overlap itself; that only affects drawing (non-zero fill) and the
+ * (CORRIDOR_ARC_SEGMENTS per quarter circle) and converted back to lon/lat. On the inner side of a
+ * bend the two offset edges meet where they cross. Only when a leg is too short for that (shorter
+ * than the inner offset reaches) may the inner side still overlap; that only affects drawing and the
  * hash, never the filter. No OpenLayers and no new dependency: the renderer spec mocks OL widely.
  */
 import { lonLatToMercator, type CorridorLine } from "@kinetica-bi/shared";
@@ -93,6 +94,19 @@ function arc(c: XY, w: number, a0: number, sweep: number): XY[] {
   return out;
 }
 
+/** Where segment a1→a2 meets segment b1→b2 (both inclusive); null when parallel or they don't meet. */
+function innerMeet(a1: XY, a2: XY, b1: XY, b2: XY): XY | null {
+  const rx = a2[0] - a1[0], ry = a2[1] - a1[1];
+  const sx = b2[0] - b1[0], sy = b2[1] - b1[1];
+  const den = rx * sy - ry * sx;
+  if (Math.abs(den) < SAME_EPS) return null;
+  const qx = b1[0] - a1[0], qy = b1[1] - a1[1];
+  const t = (qx * sy - qy * sx) / den;
+  const u = (qx * ry - qy * rx) / den;
+  if (t < 0 || t > 1 || u < 0 || u > 1) return null;
+  return [a1[0] + t * rx, a1[1] + t * ry];
+}
+
 /** Left-side offset of an open polyline with round joins on the outer side. */
 function leftSide(pts: XY[], w: number): XY[] {
   const n = pts.length;
@@ -109,8 +123,12 @@ function leftSide(pts: XY[], w: number): XY[] {
       // Right turn: the left side is the outer side -> round join around the vertex.
       out.push(...arc(pts[k], w, normal(k - 1), turn));
     } else if (turn > 0) {
-      // Left turn: inner side; joining the two offsets directly may overlap (display only).
-      out.push(at(pts[k], normal(k - 1)), at(pts[k], normal(k)));
+      // Left turn: inner side. The two offset edges meet where they cross (live UAT: joining them straight
+      // across drew a reversed triangle). If they don't cross within both segments (a leg shorter than the
+      // inner offset reaches), fall back to the straight join — display only, the filter uses the line.
+      const meet = innerMeet(at(pts[k - 1], normal(k - 1)), at(pts[k], normal(k - 1)), at(pts[k], normal(k)), at(pts[k + 1], normal(k)));
+      if (meet) out.push(meet);
+      else out.push(at(pts[k], normal(k - 1)), at(pts[k], normal(k)));
     } else {
       out.push(at(pts[k], normal(k)));
     }
