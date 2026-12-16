@@ -1,7 +1,7 @@
 // Polish (live UAT 2026-12-15): timeline player follow-ups — pure helpers.
 
 import { describe, it, expect } from "vitest";
-import { snapBandToBuckets, densifyBuckets, DENSIFY_MAX_BUCKETS, ownBandExcludedSourceId } from "./timelinePlayer";
+import { snapBandToBuckets, densifyBuckets, DENSIFY_MAX_BUCKETS, ownBandExcludedSourceId, isLonePoint } from "./timelinePlayer";
 import type { TimelineIntervalKey } from "./timelineBin";
 
 describe("snapBandToBuckets (applied band on a category axis)", () => {
@@ -149,4 +149,19 @@ describe("ownBandExcludedSourceId (scope badge / reverse map follow the player's
     expect(ownBandExcludedSourceId({ id: 7, type: "bar", config: { playerControls: true } })).toBeUndefined();
     expect(ownBandExcludedSourceId({ id: 7, type: "timeline", config: undefined })).toBeUndefined();
   });
+});
+
+describe("isLonePoint (dot for a value with no drawable neighbour)", () => {
+  const rows = [
+    { bucket: "a", v: 1 }, { bucket: "b", v: null }, { bucket: "c", v: 3 }, { bucket: "d", v: null },
+    { bucket: "e", v: 5 }, { bucket: "f", v: 6 },
+  ];
+  it("LONE-1: a value between two nulls is lone", () => expect(isLonePoint(rows, 2, "v")).toBe(true));
+  it("LONE-2: a first/last value whose only neighbour is null is lone", () => expect(isLonePoint(rows, 0, "v")).toBe(true));
+  it("LONE-3: a value with a non-null neighbour is not lone", () => {
+    expect(isLonePoint(rows, 4, "v")).toBe(false);
+    expect(isLonePoint(rows, 5, "v")).toBe(false);
+  });
+  it("LONE-4: a null value is never lone", () => expect(isLonePoint(rows, 1, "v")).toBe(false));
+  it("LONE-5: a single-row series is lone", () => expect(isLonePoint([{ v: 1 }], 0, "v")).toBe(true));
 });

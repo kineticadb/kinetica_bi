@@ -33,6 +33,9 @@ vi.mock("recharts", async (importOriginal) => {
           data-testid="mock-linechart"
           data-rows={props.data?.length ?? 0}
           data-buckets={JSON.stringify((props.data ?? []).map((r) => (r as Record<string, unknown>).bucket))}
+          data-dots={JSON.stringify(ReactMod.Children.toArray(props.children)
+            .filter((c): c is React.ReactElement<Record<string, unknown>> => ReactMod.isValidElement(c) && "dot" in (c.props as Record<string, unknown>))
+            .map((c) => typeof c.props.dot))}
         >
           {bands.map((b, i) => (
             <i key={i} data-testid="mock-applied-band" data-x1={attr(b.props.x1)} data-x2={attr(b.props.x2)} data-y1={attr(b.props.y1)} data-y2={attr(b.props.y2)} data-overflow={attr(b.props.ifOverflow)} />
@@ -1304,6 +1307,20 @@ describe("TimelineRenderer — dense buckets with the player on (polish)", () =>
       await Promise.resolve();
     });
     expect(mockSetBulkFilters).toHaveBeenCalledWith(1, [expect.objectContaining({ value: [DENSE[0], DENSE[1]] })]);
+  });
+
+  it("DENSE-R6: player ON → lines draw lone-point dots (a bucket between two empty ones would otherwise be invisible)", async () => {
+    mockSparse();
+    render(<TimelineRenderer widget={makeWidget({ playerControls: true })} tables={TABLES} />);
+    await waitFor(() => expect(chartBuckets()).toEqual(DENSE));
+    expect(JSON.parse(screen.getByTestId("mock-linechart").getAttribute("data-dots") ?? "[]")).toEqual(["function"]);
+  });
+
+  it("DENSE-R7: player OFF → no dots (unchanged)", async () => {
+    mockSparse();
+    render(<TimelineRenderer widget={makeWidget()} tables={TABLES} />);
+    await waitFor(() => expect(chartBuckets()).toEqual(SPARSE));
+    expect(JSON.parse(screen.getByTestId("mock-linechart").getAttribute("data-dots") ?? "[]")).toEqual(["boolean"]);
   });
 
   it("DENSE-R4: player OFF → the chart data is unchanged (only buckets with rows)", async () => {
