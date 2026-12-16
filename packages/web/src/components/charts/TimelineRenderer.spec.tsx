@@ -35,7 +35,7 @@ vi.mock("recharts", async (importOriginal) => {
           data-buckets={JSON.stringify((props.data ?? []).map((r) => (r as Record<string, unknown>).bucket))}
         >
           {bands.map((b, i) => (
-            <i key={i} data-testid="mock-applied-band" data-x1={attr(b.props.x1)} data-x2={attr(b.props.x2)} data-y1={attr(b.props.y1)} data-y2={attr(b.props.y2)} />
+            <i key={i} data-testid="mock-applied-band" data-x1={attr(b.props.x1)} data-x2={attr(b.props.x2)} data-y1={attr(b.props.y1)} data-y2={attr(b.props.y2)} data-overflow={attr(b.props.ifOverflow)} />
           ))}
           <Actual {...props} />
         </div>
@@ -1232,6 +1232,16 @@ describe("TimelineRenderer — applied band snaps to the visible buckets (polish
     expect(band.getAttribute("data-y1")).toBe(HOURS[1]);
     expect(band.getAttribute("data-y2")).toBe(HOURS[2]);
     expect(band.getAttribute("data-x1")).toBe("");
+  });
+
+  it("SNAP-R4: a band ending on the edge bucket is clipped, not discarded (live UAT: recharts' default 'discard' dropped it after Zoom to band)", async () => {
+    setBand("2024-01-01 00:00:00", "2024-01-01 03:00:00");
+    mockHours();
+    render(<TimelineRenderer widget={makeWidget({ playerControls: true })} tables={TABLES} />);
+    const band = await screen.findByTestId("mock-applied-band");
+    expect(band.getAttribute("data-x1")).toBe(HOURS[0]);
+    expect(band.getAttribute("data-x2")).toBe(HOURS[3]);
+    expect(band.getAttribute("data-overflow")).toBe("hidden");
   });
 
   it("SNAP-R3: a band holding no visible bucket draws nothing", async () => {
