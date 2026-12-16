@@ -80,7 +80,7 @@ import { resolveMetricExpr } from "../../lib/customMetricSql";
 // Phase 101 (YAXIS-V119-01/02/03/04): Y-axis scale mode — absent → {} → byte-identical.
 import { yAxisScaleProps } from "../../lib/yAxisScale";
 // Phase 174 (TPLAY-V26-01..06): timeline player.
-import { isPlayerControlsOn, snapBandToBuckets, densifyBuckets } from "../../lib/timelinePlayer";
+import { isPlayerControlsOn, snapBandToBuckets, densifyBuckets, isLonePoint } from "../../lib/timelinePlayer";
 import { useTimelinePlayer } from "../../hooks/useTimelinePlayer";
 import { TimelinePlayerControls } from "./TimelinePlayerControls";
 
@@ -593,6 +593,15 @@ export default function TimelineRenderer({ widget, tables }: Props): JSX.Element
   const scaleProps = yAxisScaleProps(yAxisScale, numericValues);
   // The applied band snapped to the visible buckets (a category axis draws only exact bucket values).
   const shownBand = snapBandToBuckets(buckets, appliedBand);
+  // Polish (live UAT): on densified data a bucket between two empty ones has no segment to draw — dot it so it
+  // stays visible. Player OFF: no dots (unchanged).
+  const loneDot = (key: string) =>
+    playerOn
+      ? (p: { cx?: number | null; cy?: number | null; index: number; stroke?: string }) =>
+          p.cx != null && p.cy != null && isLonePoint(data, p.index, key)
+            ? <circle key={`${key}-${p.index}`} cx={p.cx} cy={p.cy} r={2.5} fill={p.stroke} />
+            : <g key={`${key}-${p.index}`} />
+      : false;
 
   return (
     <div
@@ -754,7 +763,7 @@ export default function TimelineRenderer({ widget, tables }: Props): JSX.Element
                   dataKey={sv}
                   stroke={toCssColor(seriesColors[i] ?? seriesColors[0] ?? "FF66C2A5")}
                   strokeWidth={2}
-                  dot={false}
+                  dot={loneDot(sv)}
                   name={sv}
                   connectNulls={false}
                   isAnimationActive={false}
@@ -767,7 +776,7 @@ export default function TimelineRenderer({ widget, tables }: Props): JSX.Element
                   dataKey={`metric_${i}`}
                   stroke={toCssColor(m.color)}
                   strokeWidth={2}
-                  dot={false}
+                  dot={loneDot(`metric_${i}`)}
                   name={m.label && m.label !== "" ? m.label : aggregateExpr(m.aggregation, m.column)}
                   connectNulls={false}
                   isAnimationActive={false}

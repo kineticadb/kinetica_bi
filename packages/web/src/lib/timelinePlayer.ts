@@ -314,3 +314,15 @@ export function densifyBuckets<R extends Record<string, unknown>>(
   if (byMs.size > 0 || out.length === rows.length) return rows;
   return out;
 }
+
+/**
+ * Player ON (densified data): a bucket whose neighbours are both empty has no line segment to draw, so it would
+ * be invisible. True when row `index` has a value for `key` and neither neighbour does — the renderer draws a dot.
+ */
+export function isLonePoint(rows: readonly Record<string, unknown>[], index: number, key: string): boolean {
+  const has = (i: number) => {
+    const v = rows[i]?.[key];
+    return typeof v === "number" && Number.isFinite(v);
+  };
+  return has(index) && !has(index - 1) && !has(index + 1);
+}
