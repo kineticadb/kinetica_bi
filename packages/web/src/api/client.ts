@@ -1484,6 +1484,45 @@ export const layerExtent = async (
   return response.json() as Promise<LayerExtentResponse>;
 };
 
+// Phase 172 (NEAR-V26-02): the N records of one map layer nearest to a point, closest first.
+// POST /api/map/nearest, run as the user against the same FROM view the layer's tiles and info
+// click read (viewName omitted -> the registered base table). distanceM is metres on the sphere
+// (to the geometry for WKT layers); lon/lat is the record's point (WKT: its closest point), null
+// when the server could not read one. 504 = timed out (the server cancels the job). An aborted
+// request rejects with the native AbortError.
+export type MapNearestRequest = {
+  layerId: number;
+  tableId: number;
+  viewName?: string;
+  spatialMode: InfoSpatialMode;
+  spatialColumns: SpatialColumns;
+  lon: number;
+  lat: number;
+  limit: number;
+};
+
+export type MapNearestRow = {
+  distanceM: number;
+  lon: number | null;
+  lat: number | null;
+  fields: Record<string, unknown>;
+};
+
+export type MapNearestResponse = { rows: MapNearestRow[]; columns: string[] };
+
+export const mapNearest = async (args: MapNearestRequest, signal?: AbortSignal): Promise<MapNearestResponse> => {
+  const response = await apiFetch(`${API_BASE}/api/map/nearest`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(args),
+    signal,
+  });
+  if (!response.ok) {
+    await throwForStatus(response, "Failed to load the nearest records");
+  }
+  return response.json() as Promise<MapNearestResponse>;
+};
+
 // Phase 167 (boundaries layer): per-user choropleth view of a polygon table + clicked-polygon lookup.
 export type BoundaryMaterializeRequest = {
   /** The polygon table (wkt layer's table). */

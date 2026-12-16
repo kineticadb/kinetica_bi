@@ -17,8 +17,9 @@
  *  Phase 171: "corridor" = a LineString sketch (buildCorridorDraw) then a typed width; the renderer
  *  owns its own effect, so buildDrawInteraction returns null for it.
  *  Phase 161: edit = select + reshape existing shapes; no Draw interaction.
- *  Phase 163: measure = distance/area measuring (MeasureController); never a filter Draw. */
-export const DRAW_MODES = ["pan", "info", "bbox", "lasso", "circle", "radius", "corridor", "edit", "measure"] as const;
+ *  Phase 163: measure = distance/area measuring (MeasureController); never a filter Draw.
+ *  Phase 172: nearest = a click picks a point and the Nearest column lists the closest records (no Draw). */
+export const DRAW_MODES = ["pan", "info", "bbox", "lasso", "circle", "radius", "corridor", "edit", "measure", "nearest"] as const;
 
 /** Union of all seven interaction modes for a map widget. Shape["type"] is the bbox/lasso/circle/radius subset. */
 export type DrawMode = (typeof DRAW_MODES)[number];
@@ -98,6 +99,8 @@ export function buildDrawInteraction(mode: DrawMode, source: VectorSource): Draw
       return null;
     case "pan":
     case "info":
+    case "nearest":
+      // Phase 172: a click only picks a point (the renderer's own singleclick listener).
       return null;
   }
 }

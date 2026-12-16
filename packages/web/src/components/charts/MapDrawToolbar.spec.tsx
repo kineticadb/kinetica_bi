@@ -108,10 +108,10 @@ describe("MapDrawToolbar (DRAW-V15-01)", () => {
     expect(screen.getByRole("toolbar", { name: /Drawing tools/i })).toBeInTheDocument();
   });
 
-  it("T12: toolbar order is Pan, Info, Spatial filter, Measure (Edit + trash live in the filter column)", () => {
+  it("T12: toolbar order is Pan, Info, Nearest, Spatial filter, Measure (Edit + trash live in the filter column)", () => {
     const { container } = renderToolbar({ shapesCount: 1 });
     const labels = Array.from(container.querySelectorAll("button")).map((b) => b.getAttribute("aria-label"));
-    expect(labels).toEqual(["Pan", "Info", "Spatial filter", "Measure"]);
+    expect(labels).toEqual(["Pan", "Info", "Nearest", "Spatial filter", "Measure"]);
   });
 
   it("T13: with NO eligible targets → tool titles = action-oriented warning", () => {
@@ -217,6 +217,7 @@ describe("MapDrawToolbar (DRAW-V15-01)", () => {
     expect(titles).toEqual([
       ["Pan", "Pan"],
       ["Info", "Info: click a point to see its details"],
+      ["Nearest", "Nearest: no point or WKT layers on this map"],
       ["Spatial filter", "Spatial filter on demo.nyctaxi"],
       ["Measure", "Measure distance or area (does not filter)"],
       ["Draw bounding box", "Bounding box filter on demo.nyctaxi"],
@@ -293,12 +294,12 @@ describe("MapDrawToolbar (DRAW-V15-01)", () => {
     expect((screen.getByLabelText("Edit shapes") as HTMLButtonElement).disabled).toBe(false);
   });
 
-  it("MEAS-TB-1: Measure is the 4th (last) toolbar button (ruler icon), after Spatial filter", () => {
+  it("MEAS-TB-1: Measure is the 5th (last) toolbar button (ruler icon), after Spatial filter (Phase 172: Nearest after Info)", () => {
     renderToolbar({ shapesCount: 1, eligibleTargetTableNames: ["demo.nyctaxi"] });
     const labels = screen.getAllByRole("button").map((b) => b.getAttribute("aria-label"));
-    expect(labels.indexOf("Measure")).toBe(3);
-    expect(labels[2]).toBe("Spatial filter");
-    expect(labels).toHaveLength(4);
+    expect(labels.indexOf("Measure")).toBe(4);
+    expect(labels[3]).toBe("Spatial filter");
+    expect(labels).toHaveLength(5);
     const svg = screen.getByLabelText("Measure").querySelector("svg");
     expect(svg?.getAttribute("data-icon")).toBe("ruler");
   });

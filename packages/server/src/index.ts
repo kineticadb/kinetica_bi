@@ -58,6 +58,7 @@ import {
 } from "./lib/spatialQuery";
 import { pxToGroundDistance, pxToGroundDegrees } from "./lib/radiusConversion";
 import { buildLayerExtentSql, runLayerExtent, layerExtentTimeoutMs, type LayerExtentTarget } from "./lib/layerExtent";
+import { buildNearestSql, runNearest, nearestTimeoutMs, isValidNearestLimit, type NearestTarget } from "./lib/nearestQuery";
 import { getCachedCapabilities } from "./wmsCapabilities";
 import {
   KineticaAuthError,
@@ -2812,6 +2813,115 @@ export const createApp = async (): Promise<express.Express> => {
     });
     if (out.kind === "ok") return res.json({ bounds: out.bounds, count: out.count });
     if (out.kind === "timeout") return res.status(504).json({ error: "The extent query took too long." });
+    return; // aborted: the client is gone
+  }));
+
+  // ----- v2.6 Phase 172: nearest N records of one layer to a point (NEAR-V26-02) -----
+  // POST /api/map/nearest { layerId?, tableId, schema?, table?, viewName?, spatialMode, spatialColumns, lon, lat, limit }
+  //   -> { rows: [{ distanceM, lon, lat, fields }], columns }.
+  // Same FROM target and access model as layer-extent / the info click: registered table required, schema/table
+  // from the registry (client values, when sent, must match), the view the layer reads when given (filter view,
+  // dynamic view or AI-session view; vetted identifiers), SQL run as the user. Distance in metres on the sphere
+  // (lib/nearestQuery.ts). Tagged (kbi-ai:nn-<uuid>) and cancelled on timeout or client disconnect; timeout -> 504.
+  // wkb -> 501 like the info query (TD-V14-WKB-SPIKE). Kinetica errors flow through errorMiddleware.
+  app.post("/api/map/nearest", requireConfig, asyncHandler(async (req, res) => {
+    const body = (req.body ?? {}) as Partial<{
+      layerId: number;
+      tableId: number;
+      schema: string;
+      table: string;
+      viewName: string;
+      spatialMode: "latlon" | "wkt" | "wkb";
+      spatialColumns: { lonCol?: string; latCol?: string; wktCol?: string; wkbCol?: string };
+      lon: number;
+      lat: number;
+      limit: number;
+    }>;
+
+    if (typeof body.tableId !== "number") {
+      return res.status(400).json({ error: "tableId is a required number." });
+    }
+    if (body.layerId !== undefined && (typeof body.layerId !== "number" || !Number.isFinite(body.layerId))) {
+      return res.status(400).json({ error: "layerId, when provided, must be a number." });
+    }
+    if (body.viewName !== undefined &&
+        (typeof body.viewName !== "string" || body.viewName.length === 0)) {
+      return res.status(400).json({ error: "viewName, when provided, must be a non-empty string." });
+    }
+    if (body.spatialMode !== "latlon" && body.spatialMode !== "wkt" && body.spatialMode !== "wkb") {
+      return res.status(400).json({ error: "spatialMode must be 'latlon', 'wkt', or 'wkb'." });
+    }
+    if (typeof body.spatialColumns !== "object" || body.spatialColumns === null) {
+      return res.status(400).json({ error: "spatialColumns is required." });
+    }
+    const sc = body.spatialColumns;
+    if (body.spatialMode === "latlon" && (typeof sc.lonCol !== "string" || typeof sc.latCol !== "string")) {
+      return res.status(400).json({ error: "spatialColumns.lonCol and spatialColumns.latCol are required for spatialMode='latlon'." });
+    }
+    if (body.spatialMode === "wkt" && typeof sc.wktCol !== "string") {
+      return res.status(400).json({ error: "spatialColumns.wktCol is required for spatialMode='wkt'." });
+    }
+    if (body.spatialMode === "wkb" && typeof sc.wkbCol !== "string") {
+      return res.status(400).json({ error: "spatialColumns.wkbCol is required for spatialMode='wkb'." });
+    }
+    if (typeof body.lon !== "number" || !Number.isFinite(body.lon) || body.lon < -180 || body.lon > 180) {
+      return res.status(400).json({ error: "lon must be a number from -180 to 180." });
+    }
+    if (typeof body.lat !== "number" || !Number.isFinite(body.lat) || body.lat < -90 || body.lat > 90) {
+      return res.status(400).json({ error: "lat must be a number from -90 to 90." });
+    }
+    if (!isValidNearestLimit(body.limit)) {
+      return res.status(400).json({ error: "limit must be an integer from 1 to 100." });
+    }
+    if (body.spatialMode === "wkb") {
+      return res.status(501).json({ error: "WKB mode deferred", td: "TD-V14-WKB-SPIKE" });
+    }
+
+    const tableRow = getTable(body.tableId);
+    if (!tableRow) {
+      return res.status(404).json({ error: "Table not found." });
+    }
+    if ((body.schema !== undefined && body.schema !== tableRow.schema) ||
+        (body.table !== undefined && body.table !== tableRow.name)) {
+      return res.status(400).json({ error: "schema and table must match the registered table for tableId." });
+    }
+
+    // Every interpolated identifier is vetted BEFORE any SQL is built.
+    if (body.viewName !== undefined) assertIdentifier(body.viewName, "viewName");
+    if (tableRow.schema) assertIdentifier(tableRow.schema, "schema");
+    assertIdentifier(tableRow.name, "name");
+    const spatialCols =
+      body.spatialMode === "latlon" ? [sc.lonCol as string, sc.latCol as string] : [sc.wktCol as string];
+    const isTableShaped =
+      body.viewName === undefined ||
+      new RegExp(`^_kbi_filt_u[A-Za-z0-9_]*_d\\d+_t${tableRow.id}_s`).test(body.viewName);
+    if (isTableShaped) {
+      assertColumnsExist(tableRow.columns, spatialCols, tableLabel(tableRow));
+    } else {
+      // dv-backed views project columns not in the table snapshot (same residual as the info route).
+      spatialCols.forEach((c) => assertIdentifier(c, "spatial column"));
+    }
+
+    const from = body.viewName ?? (tableRow.schema ? `${tableRow.schema}.${tableRow.name}` : tableRow.name);
+    const target: NearestTarget =
+      body.spatialMode === "latlon"
+        ? { from, mode: "latlon", lon: spatialCols[0], lat: spatialCols[1] }
+        : { from, mode: "geom", geom: spatialCols[0] };
+    const stmt = buildNearestSql(target, { lon: body.lon, lat: body.lat, limit: body.limit });
+
+    const tag = `nn-${randomUUID()}`;
+    const ac = new AbortController();
+    res.on("close", () => {
+      if (!res.writableEnded) ac.abort();
+    });
+    const out = await runNearest(req as AuthedRequest, stmt, {
+      signal: ac.signal,
+      tag,
+      limit: body.limit,
+      timeoutMs: nearestTimeoutMs(),
+    });
+    if (out.kind === "ok") return res.json({ rows: out.rows, columns: out.columns });
+    if (out.kind === "timeout") return res.status(504).json({ error: "The nearest query took too long." });
     return; // aborted: the client is gone
   }));
 

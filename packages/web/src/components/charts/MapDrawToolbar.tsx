@@ -38,6 +38,12 @@
  * Phase 170 (GOTO-V25-01): "Go to coordinates" (crosshairs, after Saved views) toggles the coordinates
  * strip (MapGotoStrip). Not a draw mode, so it never calls onModeChange.
  *
+ * Phase 172 (NEAR-V26-01): "Nearest" (arrows-to-dot) right after Info. A mode: while active a map click
+ * picks a point and its side column (MapNearestPanel) lists the nearest records. Clicking it again
+ * asks for "nearest" again and the renderer leaves the mode, so the button closes its column like the
+ * Saved views / Go to coordinates buttons. Disabled (with the reason) when the map has no point or
+ * WKT layer to search. Every button below it moved down one row (CSS rows + renderer gotoRow).
+ *
  * Phase 169 (SWIPE-V25-01): "Swipe" (last) turns the swipe divider on/off. It is a toggle, not a
  * draw mode — panning, Info and the filter tools keep working — so it never calls onModeChange.
  * Review (2026-12-11): Edit shapes and Clear all shapes also live in that column (it stays open while
@@ -60,6 +66,7 @@ import {
   faBookmark,
   faTableColumns,
   faCrosshairs,
+  faArrowsToDot,
 } from "@fortawesome/free-solid-svg-icons";
 // Note: faVectorSquare is not in @fortawesome/free-solid-svg-icons at this version.
 // Using faCropSimple (rectangular crop/selection) as semantic equivalent for bbox drawing.
@@ -92,6 +99,8 @@ type Props = {
   swipeOn?: boolean;
   /** Phase 169: turn swipe on / off (a toggle, not a draw mode). */
   onToggleSwipe?: () => void;
+  /** Phase 172: how many of the map's visible layers Nearest can search (0 disables the button). */
+  nearestLayerCount?: number;
 };
 
 type FilterMode = "bbox" | "lasso" | "circle" | "radius" | "corridor";
@@ -138,6 +147,7 @@ export default function MapDrawToolbar({
   swipeAvailable = false,
   swipeOn = false,
   onToggleSwipe,
+  nearestLayerCount = 0,
 }: Props) {
   // Filter tools + Edit are disabled when this map has no eligible spatial targets —
   // drawing a shape would silently produce no chip and no materialize (orphan-shape UX).
@@ -174,11 +184,31 @@ export default function MapDrawToolbar({
   };
 
   const editActive = drawMode === "edit";
+  const nearestActive = drawMode === "nearest";
+  const nearestDisabled = nearestLayerCount === 0 && !nearestActive;
   return (
     <>
       <div className="map-draw-toolbar" role="toolbar" aria-label="Drawing tools">
         {simple("pan")}
         {simple("info")}
+        <button
+          type="button"
+          className={`map-draw-toolbar-btn${nearestActive ? " is-active" : ""}`}
+          aria-label="Nearest"
+          aria-pressed={nearestActive}
+          aria-expanded={nearestActive}
+          aria-disabled={nearestDisabled || undefined}
+          disabled={nearestDisabled}
+          title={
+            nearestDisabled
+              ? "Nearest: no point or WKT layers on this map"
+              : "Nearest: click the map to list the closest records"
+          }
+          // Also while active: the renderer toggles the mode off (closes the column).
+          onClick={() => onModeChange("nearest")}
+        >
+          <FontAwesomeIcon icon={faArrowsToDot} />
+        </button>
         <button
           type="button"
           className={`map-draw-toolbar-btn${filterOn ? " is-active" : ""}`}

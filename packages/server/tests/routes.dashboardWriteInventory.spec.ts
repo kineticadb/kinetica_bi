@@ -70,6 +70,7 @@ export const DASHBOARD_WRITE_ACCESS: Record<string, string> = {
   "POST /api/column-stats": READ_ONLY_QUERY,
   "POST /api/info/query": READ_ONLY_QUERY,
   "POST /api/map/layer-extent": READ_ONLY_QUERY,
+  "POST /api/map/nearest": READ_ONLY_QUERY,
   "POST /api/h3/materialize": "exempt: per-session H3 aggregate view in Kinetica, no dashboard row written",
   "POST /api/h3/cell": READ_ONLY_QUERY,
   "POST /api/boundary/materialize": "exempt: per-session boundary view in Kinetica, no dashboard row written",

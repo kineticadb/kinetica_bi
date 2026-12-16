@@ -14,7 +14,7 @@ import { render, screen, act } from "@testing-library/react";
 import type { WidgetDto, TableDto } from "../../api/client";
 import { installFakeCanvas2d } from "../../test/fakeCanvas2d";
 
-const { maps } = vi.hoisted(() => ({ maps: [] as any[] }));
+const { maps, nearestCalls } = vi.hoisted(() => ({ maps: [] as any[], nearestCalls: [] as any[] }));
 
 vi.mock("ol/Map", async (importOriginal) => {
   const Real = ((await importOriginal()) as { default: any }).default;
@@ -34,6 +34,11 @@ vi.mock("../../api/client", async (importOriginal) => {
     ...real,
     infoQuery: never,
     layerExtent: never,
+    // Phase 172: record the nearest request, answer one row.
+    mapNearest: (req: unknown) => {
+      nearestCalls.push(req);
+      return Promise.resolve({ rows: [{ distanceM: 12.3, lon: -73.9, lat: 40.72, fields: { id: 1 } }], columns: ["id"] });
+    },
     materializeH3: never,
     lookupH3Cell: never,
     materializeBoundary: never,
@@ -50,6 +55,8 @@ import Draw, { DrawEvent } from "ol/interaction/Draw";
 import Feature from "ol/Feature";
 import LineString from "ol/geom/LineString";
 import { fireEvent, within } from "@testing-library/react";
+import { useDashboardLayersStore } from "../../store/dashboardLayersStore";
+import type { DashboardLayerDto } from "../../api/client";
 
 const widget: WidgetDto = {
   id: 10,
@@ -241,5 +248,45 @@ describe("MapChartRenderer with real OpenLayers — Edit shapes selection (171 f
     expect(screen.getByRole("group", { name: "Corridor width" })).toBeTruthy();
     expect(map().getView().getZoom()).toBe(zoomBefore);
     expect(map().getView().getCenter()).toEqual(centreBefore);
+  });
+
+  it("REAL-NN-1 (172): in Nearest mode a real pointer click on the map asks for the nearest records at that lon/lat", async () => {
+    const layer = {
+      id: 5,
+      dashboard_id: 1,
+      table_id: 10,
+      layer_type: "KineticaWms",
+      position: 0,
+      config: { spatialMode: "latlon", lonColumn: "lon", latColumn: "lat", renderMode: "raster", visible: true },
+      info_enabled: 1,
+      info_columns: null,
+      info_template: null,
+      dynamic_view_id: null,
+      cb_config: null,
+      track_config: null,
+      created_at: "",
+      updated_at: "",
+    } as unknown as DashboardLayerDto;
+    const prev = useDashboardLayersStore.getState().layers;
+    useDashboardLayersStore.setState({ layers: [layer] });
+    nearestCalls.length = 0;
+    try {
+      const { container } = await setup();
+      const canvas = container.querySelector(".widget-map-canvas")!;
+      await act(async () => { canvas.dispatchEvent(new CustomEvent("setdrawmode", { detail: "nearest" })); });
+      expect(screen.getByRole("group", { name: "Nearest records" })).toBeTruthy();
+      const zoomBefore = map().getView().getZoom();
+      await pointerClickAt([-73.9, 40.72]);
+      expect(nearestCalls).toHaveLength(1);
+      expect(nearestCalls[0]).toMatchObject({ layerId: 5, tableId: 10, spatialMode: "latlon", limit: 10 });
+      expect(nearestCalls[0].lon).toBeCloseTo(-73.9, 4);
+      expect(nearestCalls[0].lat).toBeCloseTo(40.72, 4);
+      // The click picks a point; it does not zoom the map.
+      expect(map().getView().getZoom()).toBe(zoomBefore);
+      await act(async () => { await Promise.resolve(); });
+      expect(within(screen.getByRole("group", { name: "Nearest records" })).getByRole("button", { name: "Go to record 1" }).textContent).toContain("12 m");
+    } finally {
+      useDashboardLayersStore.setState({ layers: prev });
+    }
   });
 });

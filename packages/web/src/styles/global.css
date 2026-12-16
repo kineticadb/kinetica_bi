@@ -2651,13 +2651,13 @@ input[type="checkbox"],
 }
 
 /* Phase 158 (RADIUS-V23-05): armed-radius inline field. Spatial filter menu (2026-12-11): a strip
-   attached to "Radius from point" in the filter column (column row 4, which starts on toolbar row 3:
-   72px + 5 × 28px). Review: same 28px height as the button, flush against it with square inner
+   attached to "Radius from point" in the filter column (column row 4, which starts on toolbar row 4
+   since Phase 172's Nearest button: 72px + 6 × 28px). Review: same 28px height as the button, flush against it with square inner
    corners and an accent left edge, so it reads as the button's own extension (Leaflet.draw-style
    actions strip). Tokens only. */
 .map-radius-inline {
   position: absolute;
-  top: calc(72px + 5 * 28px);
+  top: calc(72px + 6 * 28px);
   left: calc(0.5em + 2 * 28px + var(--space-2));
   height: 28px;
   box-sizing: border-box;
@@ -2676,7 +2676,7 @@ input[type="checkbox"],
 /* Phase 171 (CORR-V26-02): the corridor width — the same strip, attached to Draw corridor (column
    row 5). Apply / Cancel sit in it, compact like the Go to coordinates strip's buttons. */
 .map-radius-inline.map-radius-inline-corridor {
-  top: calc(72px + 6 * 28px);
+  top: calc(72px + 7 * 28px);
 }
 
 .map-radius-inline .btn-sm {
@@ -2689,7 +2689,7 @@ input[type="checkbox"],
 /* Phase 161 (EDIT-V24-05): the typed radius of a selected circle (Phase 171: or a corridor's width)
    — the same strip, attached to Edit shapes (column row 6 since Draw corridor). */
 .map-radius-inline.map-radius-inline-edit {
-  top: calc(72px + 7 * 28px);
+  top: calc(72px + 8 * 28px);
 }
 
 /* Compact controls so the strip stays 28px tall. */
@@ -2708,10 +2708,10 @@ input[type="checkbox"],
 }
 
 /* Spatial filter menu (2026-12-11): box / lasso / circle / radius / edit (+ clear all) in a second
-   toolbar column beside the Spatial filter button (toolbar row 3), top-aligned with it and growing
-   downward. */
+   toolbar column beside the Spatial filter button (toolbar row 4 since Phase 172's Nearest; 0-based
+   row 3), top-aligned with it and growing downward. */
 .map-draw-toolbar.map-filter-panel {
-  top: calc(72px + 2 * 28px);
+  top: calc(72px + 3 * 28px);
   left: calc(0.5em + 28px + var(--space-2));
 }
 
@@ -2719,20 +2719,21 @@ input[type="checkbox"],
    beside the Measure button. Its bottom edge sits on the button's bottom edge and it grows
    upward, so it fits short maps. */
 .map-draw-toolbar.map-measure-panel {
-  top: calc(72px + 4 * 28px);
+  top: calc(72px + 5 * 28px);
   left: calc(0.5em + 28px + var(--space-2));
   transform: translateY(-100%);
 }
 
-/* Phase 168 (SVIEW-V25-01): the saved views column beside the "Saved views" button (toolbar row 5),
-   top-aligned with it and growing downward; scrolls on short maps. Tokens only. */
+/* Phase 168 (SVIEW-V25-01): the saved views column beside the "Saved views" button (toolbar row 6
+   since Phase 172's Nearest; 0-based row 5), top-aligned with it and growing downward; scrolls on
+   short maps. Tokens only. */
 .map-views-panel {
   position: absolute;
-  top: calc(72px + 4 * 28px);
+  top: calc(72px + 5 * 28px);
   left: calc(0.5em + 28px + var(--space-2));
   z-index: 1001;
   width: 220px;
-  max-height: calc(100% - 72px - 4 * 28px - var(--space-2));
+  max-height: calc(100% - 72px - 5 * 28px - var(--space-2));
   overflow-y: auto;
   box-sizing: border-box;
   display: flex;
@@ -2861,6 +2862,89 @@ input[type="checkbox"],
 .map-views-add:hover {
   background: var(--map-surface-hover);
 }
+
+/* Phase 172 (NEAR-V26-01..04, 06): the Nearest column — the saved views column's look (.map-views-panel)
+   beside the Nearest button (0-based toolbar row 2), top-aligned with it, growing down, scrolling on
+   short maps. Rows are two-line .map-views-go buttons: rank + distance, then up to two fields.
+   Tokens only. */
+.map-views-panel.map-nearest-panel {
+  top: calc(72px + 2 * 28px);
+  width: 240px;
+  max-height: calc(100% - 72px - 2 * 28px - var(--space-2));
+}
+
+.map-nearest-controls {
+  display: flex;
+  gap: var(--space-2);
+  align-items: flex-end;
+}
+
+.map-nearest-layer {
+  flex: 1;
+  min-width: 0;
+}
+
+.map-nearest-controls .ds-select {
+  height: 24px;
+  width: 100%;
+  box-sizing: border-box;
+  padding-top: 0;
+  padding-bottom: 0;
+  font-size: var(--text-xs);
+}
+
+.map-views-go.map-nearest-go {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  white-space: normal;
+}
+
+.map-views-go.map-nearest-go.is-active {
+  border-color: var(--accent);
+  background: var(--map-surface-hover);
+}
+
+.map-views-go.map-nearest-go:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.map-nearest-head {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  width: 100%;
+}
+
+.map-nearest-rank {
+  min-width: 1.5em;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.map-nearest-dist {
+  color: var(--text);
+  font-weight: var(--font-weight-semibold);
+  font-variant-numeric: tabular-nums;
+}
+
+.map-nearest-field {
+  max-width: 100%;
+  padding-left: calc(1.5em + var(--space-2));
+  box-sizing: border-box;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+}
+
+.map-nearest-error {
+  padding: var(--space-1);
+  color: var(--danger);
+}
+/* end Phase 172 */
 
 /* Phase 169 (SWIPE-V25-02/03/06): swipe divider + handle. The overlay covers the map but takes no
    pointer events; only the divider's 12px hit strip and the handle do. Sits under the toolbars. */
@@ -3181,6 +3265,8 @@ input[type="checkbox"],
 .address-search-actions {
   display: flex;
   justify-content: center;
+  /* Phase 172: "Radius filter here" and "Nearest here" side by side. */
+  gap: var(--space-1);
 }
 
 .address-search-actions .ghost-sm {
