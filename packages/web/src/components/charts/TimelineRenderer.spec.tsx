@@ -1310,3 +1310,24 @@ describe("TimelineRenderer — dense buckets with the player on (polish)", () =>
     expect(chartBuckets()).toEqual(SPARSE);
   });
 });
+
+// ---------------------------------------------------------------------------
+// Polish (live UAT 2026-12-15): dragging across the chart must not select the axis labels as text.
+// ---------------------------------------------------------------------------
+describe("TimelineRenderer — no text selection while dragging (polish)", () => {
+  function mockOne() {
+    mockRangeAndMetricResponse(0, 86400, [[
+      { bucket: "2024-01-01 00:00:00", value: 10 },
+      { bucket: "2024-01-01 06:00:00", value: 20 },
+    ]]);
+  }
+  for (const playerControls of [false, true]) {
+    it(`NOSEL-${playerControls ? "ON" : "OFF"}: the timeline container sets user-select: none (player ${playerControls ? "on" : "off"})`, async () => {
+      mockOne();
+      render(<TimelineRenderer widget={makeWidget({ playerControls })} tables={TABLES} />);
+      const el = await screen.findByTestId("timeline-renderer");
+      expect(el.style.userSelect).toBe("none");
+      expect(el.getAttribute("style")).toMatch(/user-select: none/);
+    });
+  }
+});
