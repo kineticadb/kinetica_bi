@@ -601,8 +601,8 @@ export default function TimelineRenderer({ widget, tables }: Props): JSX.Element
       data-interval={interval?.key ?? ""}
       data-vertical={vertical ? "true" : "false"}
       style={playerOn
-        ? { width: "100%", height: "100%", cursor: "crosshair", display: "flex", flexDirection: "column" }
-        : { width: "100%", height: "100%", cursor: "crosshair" }}
+        ? { width: "100%", height: "100%", cursor: "crosshair", userSelect: "none", WebkitUserSelect: "none", display: "flex", flexDirection: "column" }
+        : { width: "100%", height: "100%", cursor: "crosshair", userSelect: "none", WebkitUserSelect: "none" }}
     >
       {playerOn && <TimelinePlayerControls player={player} />}
       {/* Top-N affordance — surfaces silent series capping (no raw hex; theme token color). */}
