@@ -32,7 +32,7 @@ vi.mock("recharts", async (importOriginal) => {
 });
 
 import React from "react";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, fireEvent, act } from "@testing-library/react";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import TimelineRenderer from "./TimelineRenderer";
@@ -929,5 +929,260 @@ describe("TimelineRenderer — customWhere injection (Phase 98, VIZSQL-V119-02/0
       await waitFor(() => expect(screen.getByTestId("timeline-renderer")).toBeInTheDocument());
       expect(screen.queryByTestId("timeline-limited-note")).toBeNull();
     });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Phase 174 (TPLAY-V26-01/02/06): timeline player row.
+// ---------------------------------------------------------------------------
+describe("TimelineRenderer — player controls (Phase 174)", () => {
+  const BUCKETS = ["2024-01-01 00:00:00", "2024-01-01 01:00:00", "2024-01-01 02:00:00", "2024-01-01 03:00:00"];
+  function mockFourBuckets() {
+    mockRangeAndMetricResponse(0, 4 * 3600, [BUCKETS.map((bucket, i) => ({ bucket, value: i + 1 }))]);
+  }
+
+  it("TPR-1: Player controls OFF by default → no player row (existing timelines unchanged)", async () => {
+    mockFourBuckets();
+    render(<TimelineRenderer widget={makeWidget()} tables={TABLES} />);
+    await waitFor(() => expect(screen.getByTestId("timeline-renderer")).toBeInTheDocument());
+    expect(screen.queryByTestId("timeline-player")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Play" })).toBeNull();
+  });
+
+  it("TPR-2: playerControls:true → Play / Step back / Step forward + Mode (Sliding) + Speed (1 s), all labelled and titled", async () => {
+    mockFourBuckets();
+    render(<TimelineRenderer widget={makeWidget({ playerControls: true })} tables={TABLES} />);
+    const row = await screen.findByTestId("timeline-player");
+    for (const name of ["Play", "Step back", "Step forward"]) {
+      const btn = screen.getByRole("button", { name });
+      expect(row).toContainElement(btn);
+      expect(btn.getAttribute("title")).toBeTruthy();
+      expect(btn.querySelector("svg")).not.toBeNull(); // FontAwesome icon
+    }
+    const mode = screen.getByLabelText("Playback mode") as HTMLSelectElement;
+    expect(mode.value).toBe("sliding");
+    expect(Array.from(mode.options).map((o) => o.textContent)).toEqual(["Sliding", "Cumulative"]);
+    const speed = screen.getByLabelText("Frame hold time") as HTMLSelectElement;
+    expect(speed.value).toBe("1");
+    expect(Array.from(speed.options).map((o) => o.value)).toEqual(["0.5", "1", "2", "4"]);
+  });
+
+  it("TPR-3: the player row reuses the app's button/select classes (no invented class names)", async () => {
+    mockFourBuckets();
+    render(<TimelineRenderer widget={makeWidget({ playerControls: true })} tables={TABLES} />);
+    const row = await screen.findByTestId("timeline-player");
+    expect(row.className).toBe("ds-actions");
+    expect(screen.getByRole("button", { name: "Play" }).className).toBe("btn-primary btn-sm");
+    expect(screen.getByRole("button", { name: "Step back" }).className).toBe("ghost-sm");
+    expect(screen.getByRole("button", { name: "Step forward" }).className).toBe("ghost-sm");
+    expect(screen.getByLabelText("Playback mode").className).toBe("ds-select");
+    expect(screen.getByLabelText("Frame hold time").className).toBe("ds-select");
+  });
+
+  it("TPR-4: Play commits the first frame through the drag's commit path (setBulkFilters BETWEEN bucket labels + markMaterializing)", async () => {
+    mockFourBuckets();
+    render(<TimelineRenderer widget={makeWidget({ playerControls: true })} tables={TABLES} />);
+    await screen.findByTestId("timeline-player");
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Play" }));
+      await Promise.resolve();
+    });
+    expect(mockSetBulkFilters).toHaveBeenCalledWith(1, [
+      expect.objectContaining({
+        column: "pickup_time",
+        operator: "between",
+        dataType: "datetime",
+        value: [BUCKETS[0], BUCKETS[1]],
+        sourceWidgetId: 100,
+      }),
+    ]);
+    expect(mockMarkMaterializing).toHaveBeenCalledWith(1, 42);
+    expect(screen.getByRole("button", { name: "Pause" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Pause" }));
+    expect(screen.getByRole("button", { name: "Play" })).toBeInTheDocument();
+  });
+
+  it("TPR-5: vertical orientation still shows the player row", async () => {
+    mockFourBuckets();
+    render(<TimelineRenderer widget={makeWidget({ playerControls: true, vertical: true })} tables={TABLES} />);
+    await waitFor(() => expect(screen.getByTestId("timeline-renderer").getAttribute("data-vertical")).toBe("true"));
+    expect(screen.getByTestId("timeline-player")).toBeInTheDocument();
+  });
+
+  it("TPR-6: with no band, Step back is disabled and Step forward is enabled", async () => {
+    mockFourBuckets();
+    render(<TimelineRenderer widget={makeWidget({ playerControls: true })} tables={TABLES} />);
+    await screen.findByTestId("timeline-player");
+    expect((screen.getByRole("button", { name: "Step back" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "Step forward" }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("TPR-7: changing Mode / Speed is session-only (not written to the widget config)", async () => {
+    mockFourBuckets();
+    const widget = makeWidget({ playerControls: true });
+    const before = JSON.stringify(widget.config);
+    const first = render(<TimelineRenderer widget={widget} tables={TABLES} />);
+    await screen.findByTestId("timeline-player");
+    fireEvent.change(screen.getByLabelText("Playback mode"), { target: { value: "cumulative" } });
+    fireEvent.change(screen.getByLabelText("Frame hold time"), { target: { value: "4" } });
+    expect((screen.getByLabelText("Playback mode") as HTMLSelectElement).value).toBe("cumulative");
+    expect(JSON.stringify(widget.config)).toBe(before);
+    first.unmount();
+    mockFourBuckets();
+    render(<TimelineRenderer widget={widget} tables={TABLES} />);
+    await screen.findByTestId("timeline-player");
+    expect((screen.getByLabelText("Playback mode") as HTMLSelectElement).value).toBe("sliding");
+    expect((screen.getByLabelText("Frame hold time") as HTMLSelectElement).value).toBe("1");
+  });
+
+  it("TPR-8: a user drag stops playback before committing (source wiring), and the player shares commitFilter", () => {
+    const src = readFileSync(resolve(__dirname, "TimelineRenderer.tsx"), "utf-8");
+    const mouseUp = src.slice(src.indexOf("onMouseUp="), src.indexOf("onMouseLeave="));
+    expect(mouseUp).toMatch(/player\.stop\(\);[\s\S]*commitFilter\(from, to\)/);
+    expect(src).toMatch(/useTimelinePlayer\(\{[\s\S]*commit: commitFilter/);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// TPLAY-V26-07: Zoom to band / Full range.
+// ---------------------------------------------------------------------------
+describe("TimelineRenderer — zoom to band (TPLAY-V26-07)", () => {
+  const HOURS = ["2024-01-01 00:00:00", "2024-01-01 01:00:00", "2024-01-01 02:00:00", "2024-01-01 03:00:00"];
+  const ZPRED = "pickup_time >= '2024-01-01 01:00:00' AND pickup_time <= '2024-01-01 02:00:00'";
+  type Range = { lo: number; hi: number } | null;
+
+  /** SQL-aware runSql mock: the range probe answers `fullRange` or (with the zoom predicate) `zoomRange`. */
+  function mockBySql(opts: { fullRange: Range; zoomRange: Range }) {
+    const rangeResp = (r: Range) => r
+      ? { column_headers: ["lo", "hi"], column_1: [r.lo], column_2: [r.hi] }
+      : { column_headers: ["lo", "hi"], column_1: [null], column_2: [null] };
+    (runSql as unknown as ReturnType<typeof vi.fn>).mockImplementation((sql: string) => {
+      if (sql.includes(" AS lo")) return Promise.resolve(rangeResp(sql.includes(">= '") ? opts.zoomRange : opts.fullRange));
+      if (sql.includes("ORDER BY value DESC")) {
+        return Promise.resolve({ column_headers: ["series", "value"], column_1: ["A"], column_2: [5] });
+      }
+      if (sql.includes(" AS series,")) {
+        return Promise.resolve({
+          column_headers: ["bucket", "series", "value"],
+          column_1: HOURS, column_2: HOURS.map(() => "A"), column_3: HOURS.map((_, i) => i + 1),
+        });
+      }
+      return Promise.resolve({ column_headers: ["bucket", "value"], column_1: HOURS, column_2: HOURS.map((_, i) => i + 1) });
+    });
+  }
+  const sqls = () => (runSql as unknown as ReturnType<typeof vi.fn>).mock.calls.map((c) => c[0] as string);
+  function setBand(lo: string, hi: string) {
+    mockFilters = {
+      1: [{ column: "pickup_time", operator: "between", value: [lo, hi], dataType: "datetime", sourceWidgetId: 100, addedAt: 1 }],
+    };
+  }
+  const btn = (name: string) => screen.getByRole("button", { name }) as HTMLButtonElement;
+
+  it("TZ-R1: Zoom to band + Full range sit in the player row as labelled, titled ghost-sm icon buttons", async () => {
+    setBand(HOURS[1], HOURS[2]);
+    mockBySql({ fullRange: { lo: 0, hi: 4 * 3600 }, zoomRange: { lo: 3600, hi: 3 * 3600 } });
+    render(<TimelineRenderer widget={makeWidget({ playerControls: true })} tables={TABLES} />);
+    const row = await screen.findByTestId("timeline-player");
+    for (const name of ["Zoom to band", "Full range"]) {
+      expect(row).toContainElement(btn(name));
+      expect(btn(name).className).toBe("ghost-sm");
+      expect(btn(name).getAttribute("title")).toBeTruthy();
+      expect(btn(name).querySelector("svg")).not.toBeNull();
+    }
+    expect(btn("Zoom to band").disabled).toBe(false);
+    expect(btn("Full range").disabled).toBe(true);
+    expect(screen.queryByTestId("timeline-zoom-range")).toBeNull();
+  });
+
+  it("TZ-R2: no band → Zoom to band disabled", async () => {
+    mockBySql({ fullRange: { lo: 0, hi: 4 * 3600 }, zoomRange: null });
+    render(<TimelineRenderer widget={makeWidget({ playerControls: true })} tables={TABLES} />);
+    await screen.findByTestId("timeline-player");
+    expect(btn("Zoom to band").disabled).toBe(true);
+  });
+
+  it("TZ-R3: Zoom to band limits the probe + metric queries to the band (start .. end, inclusive), re-picks a finer interval, commits no filter", async () => {
+    setBand(HOURS[1], HOURS[2]);
+    mockBySql({ fullRange: { lo: 0, hi: 4 * 3600 }, zoomRange: { lo: 3600, hi: 3 * 3600 } });
+    const widget = makeWidget({ playerControls: true });
+    const before = JSON.stringify(widget.config);
+    render(<TimelineRenderer widget={widget} tables={TABLES} />);
+    await screen.findByTestId("timeline-player");
+    await waitFor(() => expect(screen.getByTestId("timeline-renderer").getAttribute("data-interval")).toBe("hour"));
+    const n = sqls().length;
+    await act(async () => { fireEvent.click(btn("Zoom to band")); });
+    await waitFor(() => expect(screen.getByTestId("timeline-renderer").getAttribute("data-interval")).toBe("minute"));
+    const after = sqls().slice(n);
+    const probe = after.find((s) => s.includes(" AS lo"))!;
+    const metric = after.find((s) => s.includes(" AS value"))!;
+    expect(probe).toContain(`WHERE pickup_time IS NOT NULL AND (${ZPRED})`);
+    expect(metric).toContain(`AND (${ZPRED})`);
+    expect(metric).toContain("DATE_TRUNC('minute', pickup_time)");
+    expect(mockSetBulkFilters).not.toHaveBeenCalled();
+    expect(JSON.stringify(widget.config)).toBe(before);
+    expect(btn("Full range").disabled).toBe(false);
+    expect(screen.getByTestId("timeline-zoom-range").textContent).toContain("2024-01-01 01:00 – 2024-01-01 02:00");
+  });
+
+  it("TZ-R4: Full range clears the zoom — queries go back to the unlimited range", async () => {
+    setBand(HOURS[1], HOURS[2]);
+    mockBySql({ fullRange: { lo: 0, hi: 4 * 3600 }, zoomRange: { lo: 3600, hi: 3 * 3600 } });
+    render(<TimelineRenderer widget={makeWidget({ playerControls: true })} tables={TABLES} />);
+    await screen.findByTestId("timeline-player");
+    await act(async () => { fireEvent.click(btn("Zoom to band")); });
+    await waitFor(() => expect(btn("Full range").disabled).toBe(false));
+    const n = sqls().length;
+    await act(async () => { fireEvent.click(btn("Full range")); });
+    await waitFor(() => expect(screen.getByTestId("timeline-renderer").getAttribute("data-interval")).toBe("hour"));
+    const after = sqls().slice(n);
+    expect(after.length).toBeGreaterThan(0);
+    for (const s of after) expect(s).not.toContain(">= '");
+    expect(btn("Full range").disabled).toBe(true);
+    expect(screen.queryByTestId("timeline-zoom-range")).toBeNull();
+  });
+
+  it("TZ-R5: zoom combines with customWhere, the combination-view FROM-swap and the grouped top-N query", async () => {
+    const hash = "table:1:x";
+    mockVizToHash["w:100"] = hash;
+    mockRegistry[hash] = { viewName: "_kbi_combo_test", materializing: false, expiresAt: Date.now() + 60_000 };
+    setBand(HOURS[1], HOURS[2]);
+    mockBySql({ fullRange: { lo: 0, hi: 4 * 3600 }, zoomRange: { lo: 3600, hi: 3 * 3600 } });
+    render(<TimelineRenderer widget={makeWidget({ playerControls: true, customWhere: "x = 1", groupByColumn: "vendor" })} tables={TABLES} />);
+    await screen.findByTestId("timeline-player");
+    const n = sqls().length;
+    await act(async () => { fireEvent.click(btn("Zoom to band")); });
+    await waitFor(() => expect(sqls().slice(n).some((s) => s.includes(" AS series,"))).toBe(true));
+    const after = sqls().slice(n);
+    const top = after.find((s) => s.includes("ORDER BY value DESC"))!;
+    const main = after.find((s) => s.includes(" AS series,"))!;
+    for (const s of [top, main]) {
+      expect(s).toContain("FROM _kbi_combo_test");
+      expect(s).toContain(`AND (${ZPRED})`);
+      expect(s).toContain("AND (x = 1)");
+    }
+    expect(after.find((s) => s.includes(" AS lo"))).toContain("FROM _kbi_combo_test");
+  });
+
+  it("TZ-R6: a config change resets the zoom", async () => {
+    setBand(HOURS[1], HOURS[2]);
+    mockBySql({ fullRange: { lo: 0, hi: 4 * 3600 }, zoomRange: { lo: 3600, hi: 3 * 3600 } });
+    const { rerender } = render(<TimelineRenderer widget={makeWidget({ playerControls: true })} tables={TABLES} />);
+    await screen.findByTestId("timeline-player");
+    await act(async () => { fireEvent.click(btn("Zoom to band")); });
+    await waitFor(() => expect(btn("Full range").disabled).toBe(false));
+    rerender(<TimelineRenderer widget={makeWidget({ playerControls: true, showLegend: false })} tables={TABLES} />);
+    await waitFor(() => expect(btn("Full range").disabled).toBe(true));
+    expect(screen.queryByTestId("timeline-zoom-range")).toBeNull();
+  });
+
+  it("TZ-R7: a zoomed view whose range has no data still offers Full range", async () => {
+    setBand(HOURS[1], HOURS[2]);
+    mockBySql({ fullRange: { lo: 0, hi: 4 * 3600 }, zoomRange: null });
+    render(<TimelineRenderer widget={makeWidget({ playerControls: true })} tables={TABLES} />);
+    await screen.findByTestId("timeline-player");
+    await act(async () => { fireEvent.click(btn("Zoom to band")); });
+    await waitFor(() => expect(btn("Full range").disabled).toBe(false));
+    await act(async () => { fireEvent.click(btn("Full range")); });
+    await waitFor(() => expect(screen.getByTestId("timeline-renderer").getAttribute("data-interval")).toBe("hour"));
   });
 });

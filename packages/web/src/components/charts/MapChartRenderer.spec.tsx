@@ -947,6 +947,7 @@ import OlView from "ol/View";
 import { useSpatialFilterStore } from "../../store/spatialFilterStore";
 import { useThemeStore } from "../../store/theme";
 import { useAiSessionStore } from "../../store/aiSessionStore";
+import { useMapRenderBusyStore } from "../../store/mapRenderBusyStore";
 import { DashboardContextProvider } from "../DashboardContext";
 import { useRadiusPrefStore } from "../../store/radiusPrefStore";
 import { readShapeColors, buildRadiusShape } from "../../lib/radiusShape";
@@ -5929,6 +5930,39 @@ describe("quick-260608-rbq: WMS loading indicator", () => {
     });
 
     expect(screen.queryByText(/Loading/i)).toBeNull();
+  });
+
+  // Phase 174 (TPLAY-V26-04): the map's loading state is published to the dashboard-wide busy registry
+  // so the timeline player can wait for following maps to finish drawing.
+  it("TPMAP-1: imageloadstart marks this map busy in mapRenderBusyStore; imageloadend and unmount clear it", async () => {
+    _layersState.layers = [
+      makeLayer({ id: 1, position: 0, table_id: 10, config: {
+        spatialMode: "latlon", latColumn: "lat", lonColumn: "lon",
+        renderMode: "raster", visible: true, POINTOPACITY: 100,
+      } }),
+    ];
+    let unmount: () => void = () => {};
+    await act(async () => {
+      ({ unmount } = render(<MapChartRenderer widget={makeWidget()} tables={defaultTables} />));
+    });
+    expect(useMapRenderBusyStore.getState().busy[10]).toBeUndefined();
+
+    await act(async () => {
+      tileLoadListeners["imageloadstart"]?.forEach((fn) => fn());
+    });
+    expect(useMapRenderBusyStore.getState().busy[10]).toBe(true);
+
+    await act(async () => {
+      tileLoadListeners["imageloadend"]?.forEach((fn) => fn());
+    });
+    expect(useMapRenderBusyStore.getState().busy[10]).toBeUndefined();
+
+    await act(async () => {
+      tileLoadListeners["imageloadstart"]?.forEach((fn) => fn());
+    });
+    expect(useMapRenderBusyStore.getState().busy[10]).toBe(true);
+    act(() => unmount());
+    expect(useMapRenderBusyStore.getState().busy[10]).toBeUndefined();
   });
 
   it("toggling a layer visible:true→false calls source.un with 'imageloadstart' (no listener leak)", async () => {

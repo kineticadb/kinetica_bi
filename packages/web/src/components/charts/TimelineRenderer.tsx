@@ -27,7 +27,7 @@
  */
 
 import { legendTextFormatter } from "../../lib/chartLegend";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   CartesianGrid,
   Legend,
@@ -53,6 +53,7 @@ import {
   formatTimelineTick,
   bucketsSpanYears,
   DEFAULT_MAX_INTERVALS,
+  andTimeRange,
   type TimelineInterval,
   type TimelineMetric,
 } from "../../lib/timelineBin";
@@ -78,6 +79,10 @@ import { useCustomMetricsStore } from "../../store/customMetricsStore";
 import { resolveMetricExpr } from "../../lib/customMetricSql";
 // Phase 101 (YAXIS-V119-01/02/03/04): Y-axis scale mode — absent → {} → byte-identical.
 import { yAxisScaleProps } from "../../lib/yAxisScale";
+// Phase 174 (TPLAY-V26-01..06): timeline player.
+import { isPlayerControlsOn } from "../../lib/timelinePlayer";
+import { useTimelinePlayer } from "../../hooks/useTimelinePlayer";
+import { TimelinePlayerControls } from "./TimelinePlayerControls";
 
 type Props = {
   widget: WidgetDto;
@@ -121,6 +126,7 @@ export default function TimelineRenderer({ widget, tables }: Props): JSX.Element
   const dateFormatOverride = cfg.dateFormatOverride ?? "";
   const customWhere = cfg.customWhere ?? "";
   const yAxisScale = cfg.yAxisScale;
+  const playerOn = isPlayerControlsOn(widget.config);
 
   // Defensive: hard-cap to MAX_METRICS even if config persisted more. When grouped,
   // the chart uses a SINGLE metric (metrics[0]) split into one series per group value.
@@ -260,6 +266,23 @@ export default function TimelineRenderer({ widget, tables }: Props): JSX.Element
   // eslint-disable-next-line react-hooks/rules-of-hooks
   const [rowLimit, setRowLimit] = useState<TruncationInfo | null>(null);
 
+  // ----- Phase 174: timeline player — every frame commits through commitFilter (below, hoisted). -----
+  // Declared before the fetch effect: TPLAY-V26-07's zoom (session-only, held by the hook) limits the fetch.
+  // eslint-disable-next-line react-hooks/rules-of-hooks
+  const buckets = useMemo(() => data.map((r) => String(r.bucket)), [data]);
+  // eslint-disable-next-line react-hooks/rules-of-hooks
+  const player = useTimelinePlayer({
+    buckets,
+    appliedBand,
+    commit: commitFilter,
+    dashboardId,
+    configKey: JSON.stringify(widget.config ?? {}),
+    interval,
+  });
+  // TPLAY-V26-07: the zoomed visible range [start, end] (the band filter's bounds) — null = full range (byte-identical SQL).
+  const zoomStart = player.zoom?.start;
+  const zoomEnd = player.zoom?.end;
+
   // Fetch on mount + when relevant config / filterVersion changes (re-bin on filter)
   // eslint-disable-next-line react-hooks/rules-of-hooks
   useEffect(() => {
@@ -289,6 +312,9 @@ export default function TimelineRenderer({ widget, tables }: Props): JSX.Element
 
     const ctrl = new AbortController();
     let cancelled = false;
+    const timeRange = zoomStart !== undefined && zoomEnd !== undefined
+      ? { start: zoomStart, end: zoomEnd }
+      : null;
 
     async function fetchData() {
       setLoading(true);
@@ -299,12 +325,15 @@ export default function TimelineRenderer({ widget, tables }: Props): JSX.Element
           schema: querySchema,
           table: queryTable,
           timeCol,
+          timeRange,
         });
         const rangeResp = await runSql(rangeSql, undefined, ctrl.signal);
         const rangeRows = decodeSqlResponse(rangeResp);
         const lo = Number(rangeRows[0]?.lo ?? 0);
         const hi = Number(rangeRows[0]?.hi ?? 0);
-        if (!Number.isFinite(lo) || !Number.isFinite(hi) || hi <= lo) {
+        // TPLAY-V26-07: a zoom whose range holds a single instant still has data — bin it at the finest step.
+        const zoomedSingleInstant = timeRange !== null && rangeRows[0]?.lo != null && Number.isFinite(lo) && hi === lo;
+        if (!zoomedSingleInstant && (!Number.isFinite(lo) || !Number.isFinite(hi) || hi <= lo)) {
           if (!cancelled) {
             setError("No time range data");
             setLoading(false);
@@ -330,7 +359,7 @@ export default function TimelineRenderer({ widget, tables }: Props): JSX.Element
           const topSql =
             `SELECT ${groupByColumn} AS series, ${aggSql} AS value ` +
             `FROM ${fromTarget} ` +
-            `WHERE ${timeCol} IS NOT NULL AND ${groupByColumn} IS NOT NULL${andCustomWhere(customWhere)} ` +
+            `WHERE ${timeCol} IS NOT NULL AND ${groupByColumn} IS NOT NULL${andTimeRange(timeCol, timeRange)}${andCustomWhere(customWhere)} ` +
             `GROUP BY series ` +
             `ORDER BY value DESC ` +
             `LIMIT ${MAX_SERIES * 4}`;
@@ -350,6 +379,7 @@ export default function TimelineRenderer({ widget, tables }: Props): JSX.Element
             groupByColumn,
             seriesIn: top.series,
             customWhere,
+            timeRange,
             // Phase 100 (METRIC-V119-04): thread tableId so resolveMetricExpr resolves live.
             tableId,
             overflowProbe: true,
@@ -397,6 +427,7 @@ export default function TimelineRenderer({ widget, tables }: Props): JSX.Element
               interval: chosen,
               maxIntervals,
               customWhere,
+              timeRange,
               // Phase 100 (METRIC-V119-04): thread tableId so resolveMetricExpr resolves live.
               tableId,
             });
@@ -455,6 +486,8 @@ export default function TimelineRenderer({ widget, tables }: Props): JSX.Element
     customWhere,
     // Phase 100: re-fetch when a custom metric expression is edited.
     customMetricsConfigVersion,
+    // TPLAY-V26-07: re-fetch (and re-pick the interval) when the zoom changes.
+    zoomStart, zoomEnd,
   ]);
 
   // ----- Drag state machine -----
@@ -492,14 +525,28 @@ export default function TimelineRenderer({ widget, tables }: Props): JSX.Element
     ? { top: 10, right: 16, left: 4, bottom: 0 }
     : { top: 10, right: marginRight, left: 4, bottom: 0 };
 
-  if (loading) {
+  // Phase 174: with the player on, keep the chart (and player row) up while a frame's re-fetch is in
+  // flight instead of flashing "Loading…" on every frame.
+  if (loading && !(playerOn && data.length > 0)) {
     return <div className="widget-timeline widget-timeline--loading" data-testid="timeline-loading">Loading timeline…</div>;
   }
+  // TPLAY-V26-07: a zoomed view with nothing to show keeps the player row, so Full range stays reachable.
+  const zoomedOut = playerOn && player.zoom !== null && (error !== null || data.length === 0);
   if (error) {
-    return <div className="widget-timeline widget-timeline--error" data-testid="timeline-error" style={{ color: "var(--danger)" }}>Timeline error: {error}</div>;
+    return (
+      <div className="widget-timeline widget-timeline--error" data-testid="timeline-error" style={{ color: "var(--danger)" }}>
+        {zoomedOut && <TimelinePlayerControls player={player} />}
+        Timeline error: {error}
+      </div>
+    );
   }
   if (data.length === 0) {
-    return <div className="widget-timeline widget-timeline--empty"><div className="config-hint">No data for the selected range.</div></div>;
+    return (
+      <div className="widget-timeline widget-timeline--empty">
+        {zoomedOut && <TimelinePlayerControls player={player} />}
+        <div className="config-hint">No data for the selected range.</div>
+      </div>
+    );
   }
 
   // Phase 72: grouped render reads the ordered top-N series + truncation affordance.
@@ -539,8 +586,11 @@ export default function TimelineRenderer({ widget, tables }: Props): JSX.Element
       data-testid="timeline-renderer"
       data-interval={interval?.key ?? ""}
       data-vertical={vertical ? "true" : "false"}
-      style={{ width: "100%", height: "100%", cursor: "crosshair" }}
+      style={playerOn
+        ? { width: "100%", height: "100%", cursor: "crosshair", display: "flex", flexDirection: "column" }
+        : { width: "100%", height: "100%", cursor: "crosshair" }}
     >
+      {playerOn && <TimelinePlayerControls player={player} />}
       {/* Top-N affordance — surfaces silent series capping (no raw hex; theme token color). */}
       {grouped && top.truncated && (
         <div
@@ -563,6 +613,8 @@ export default function TimelineRenderer({ widget, tables }: Props): JSX.Element
           Limited to {rowLimit.shown.toLocaleString()} rows
         </div>
       )}
+      {/* Phase 174: with the player row on top, the chart takes the remaining height (player OFF: no wrapper). */}
+      <PlayerChartSlot playerOn={playerOn}>
       <ResponsiveContainer width="100%" height="100%">
         <LineChart
           data={data}
@@ -583,6 +635,7 @@ export default function TimelineRenderer({ widget, tables }: Props): JSX.Element
             isDraggingRef.current = false;
             if (dragStart && end && dragStart !== end) {
               const [from, to] = dragStart < end ? [dragStart, end] : [end, dragStart];
+              player.stop(); // Phase 174 (TPLAY-V26-05): a user drag stops playback
               commitFilter(from, to);
             }
             setDragStart(null);
@@ -742,6 +795,11 @@ export default function TimelineRenderer({ widget, tables }: Props): JSX.Element
           )}
         </LineChart>
       </ResponsiveContainer>
+      </PlayerChartSlot>
     </div>
   );
+}
+
+function PlayerChartSlot({ playerOn, children }: { playerOn: boolean; children: ReactNode }): JSX.Element {
+  return playerOn ? <div style={{ flex: 1, minHeight: 0 }}>{children}</div> : <>{children}</>;
 }

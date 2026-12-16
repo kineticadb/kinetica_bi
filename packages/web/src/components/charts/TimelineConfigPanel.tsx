@@ -57,6 +57,7 @@ export type TimelineConfig = {
   showLegend: boolean;
   showTooltip: boolean;
   vertical: boolean;          // true → render with the bucket axis vertical (Recharts layout="vertical")
+  playerControls?: boolean;   // Phase 174 (TPLAY-V26-01): show the player row; absent/false → OFF (unchanged)
   colorTheme: string;         // ColorBrewer scheme id; default "Set2"
   dateFormatOverride: string; // "" → "auto" smart format
   customWhere?: string;       // Phase 98 (VIZSQL-V119-01): raw SQL predicate ANDed into the query; absent → byte-identical
@@ -114,6 +115,7 @@ export default function TimelineConfigPanel({
   const showLegend = cfg.showLegend ?? true;
   const showTooltip = cfg.showTooltip ?? true;
   const vertical = cfg.vertical ?? false;
+  const playerControls = cfg.playerControls === true;
   const colorTheme = cfg.colorTheme ?? DEFAULT_COLOR_THEME;
   const dateFormatOverride = cfg.dateFormatOverride ?? "";
   const customWhere = cfg.customWhere ?? "";
@@ -585,6 +587,17 @@ export default function TimelineConfigPanel({
               onChange={(e) => patch({ vertical: e.target.checked })}
             />
             <span>Vertical orientation</span>
+          </label>
+
+          {/* Phase 174 (TPLAY-V26-01): player row; default OFF. */}
+          <label className="config-toggle" title="Adds Play / Pause, Step and Mode / Speed controls. While on, the timeline keeps its full range instead of zooming into its own band.">
+            <input
+              type="checkbox"
+              aria-label="Player controls"
+              checked={playerControls}
+              onChange={(e) => patch({ playerControls: e.target.checked })}
+            />
+            <span>Player controls</span>
           </label>
 
           <div className="ds-field">

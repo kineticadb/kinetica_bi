@@ -52,6 +52,10 @@ export type FilterCombinationState = {
   // Primitive version counter — Effect dep for suspend-gate lifts (PITFALL S-02 pattern,
   // mirrors filterViewStore.clearMaterializingVersion).
   combinationVersion: number;
+  // Phase 174 (TPLAY-V26-04): the filterVersion the orchestrator's latest tick processed. The timeline
+  // player waits for this to reach the version it committed before trusting "nothing materializing"
+  // (the tick is debounced 300 ms). Not a registry mutation → does NOT bump combinationVersion.
+  orchestratedFilterVersion: number;
 
   setEntry: (hash: string, entry: CombinationEntry) => void;
   markMaterializing: (
@@ -64,6 +68,7 @@ export type FilterCombinationState = {
   setVizHash: (vizKey: string, hash: string | undefined) => void;
   acquire: (hash: string) => void;  // refCount += 1
   release: (hash: string) => void;  // refCount -= 1; clearEntry when it reaches 0 (DROP-at-0)
+  markOrchestrated: (filterVersion: number) => void;
   reset: () => void;
 };
 
@@ -71,6 +76,7 @@ export const useFilterCombinationStore = create<FilterCombinationState>((set) =>
   registry: {},
   vizToHash: {},
   combinationVersion: 0,
+  orchestratedFilterVersion: 0,
 
   // setEntry: stores the entry and bumps combinationVersion (monotonic).
   // Reference-stable: only registry[hash] entry is new; other entries retain their object
@@ -166,5 +172,8 @@ export const useFilterCombinationStore = create<FilterCombinationState>((set) =>
 
   // reset: zeroes all three slices. Called at BOTH cleanup sites (App.tsx + DashboardsPage.tsx)
   // after a snapshot-then-DROP loop. Mirrors filterViewStore.reset().
-  reset: () => set({ registry: {}, vizToHash: {}, combinationVersion: 0 }),
+  markOrchestrated: (filterVersion) =>
+    set((s) => (s.orchestratedFilterVersion === filterVersion ? s : { orchestratedFilterVersion: filterVersion })),
+
+  reset: () => set({ registry: {}, vizToHash: {}, combinationVersion: 0, orchestratedFilterVersion: 0 }),
 }));

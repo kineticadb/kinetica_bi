@@ -103,6 +103,7 @@ import { isLayerEffectivelyVisible } from "../../lib/layerVisibility";
 import { getSpatialTargets, isSpatialTargetEligible } from "../../lib/spatialTargets";
 import { resolveInitialView } from "../../lib/mapInitialView";
 import { createMapBlankGuard, type MapBlankGuard } from "../../lib/mapBlankGuard";
+import { useMapRenderBusyStore } from "../../store/mapRenderBusyStore";
 import { useAiSessionStore } from "../../store/aiSessionStore";
 import { buildSpatialColumns } from "../../lib/spatialColumns";
 import { useEffectiveLayers } from "../../hooks/useEffectiveLayers";
@@ -1252,6 +1253,12 @@ export default function MapChartRenderer({ widget, tables = [] }: Props) {
   // deferred handlers via recomputeLoading() — same OL-fires-synchronously-during-commit
   // discipline as handleTileError/handleTileLoadEnd.
   const [isMapLoading, setIsMapLoading] = useState<boolean>(false);
+  // Phase 174 (TPLAY-V26-04): publish the aggregate loading state dashboard-wide so the timeline player can
+  // wait for this map to finish drawing a frame; cleared on unmount.
+  useEffect(() => {
+    useMapRenderBusyStore.getState().setBusy(widget.id, isMapLoading);
+  }, [widget.id, isMapLoading]);
+  useEffect(() => () => useMapRenderBusyStore.getState().setBusy(widget.id, false), [widget.id]);
 
   // ── Transparent placeholder (Fix C — loop prevention) ────────────────────
   const TRANSPARENT_PLACEHOLDER =

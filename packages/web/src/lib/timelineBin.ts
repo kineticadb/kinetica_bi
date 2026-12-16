@@ -156,8 +156,10 @@ export function buildTimelineRangeQuery(args: {
   schema: string;
   table: string;
   timeCol: string;
+  /** TPLAY-V26-07: the zoom's visible range; absent → byte-identical to before. */
+  timeRange?: TimelineTimeRange | null;
 }): string {
-  const { schema, table, timeCol } = args;
+  const { schema, table, timeCol, timeRange } = args;
   // Phase 44 follow-up: empty schema means the table arg is a bare unprefixed
   // identifier (e.g. a dynamic view's materialized view name like `_kbi_dv_...`).
   const fromTarget = schema === "" ? table : `${schema}.${table}`;
@@ -165,8 +167,37 @@ export function buildTimelineRangeQuery(args: {
     `SELECT EXTRACT(EPOCH FROM MIN(${timeCol})) AS lo, ` +
     `EXTRACT(EPOCH FROM MAX(${timeCol})) AS hi ` +
     `FROM ${fromTarget} ` +
-    `WHERE ${timeCol} IS NOT NULL`
+    `WHERE ${timeCol} IS NOT NULL${andTimeRange(timeCol, timeRange)}`
   );
+}
+
+/**
+ * TPLAY-V26-07: the timeline's zoomed visible range — [start, end], inclusive, the same bounds as the BETWEEN
+ * filter the band commits. Both are bucket-label-shaped date/time literals (see isSafeTimeLiteral).
+ */
+export type TimelineTimeRange = { start: string; end: string };
+
+/** Strict date / date-time literal shape: "YYYY-MM-DD", optionally " HH:MM", ":SS", ".fff". Nothing else. */
+const TIME_LITERAL_RE = /^\d{4}-\d{2}-\d{2}( \d{2}:\d{2}(:\d{2}(\.\d+)?)?)?$/;
+
+export function isSafeTimeLiteral(s: unknown): s is string {
+  return typeof s === "string" && TIME_LITERAL_RE.test(s);
+}
+
+/** Single-quote a validated date/time literal (throws on anything outside the strict shape). */
+function quoteTimeLiteral(s: string): string {
+  if (!isSafeTimeLiteral(s)) throw new Error(`Refusing unsafe time literal: ${JSON.stringify(s)}`);
+  return `'${s.replace(/'/g, "''")}'`;
+}
+
+/**
+ * TPLAY-V26-07: ` AND (<timeCol> >= '<start>' AND <timeCol> <= '<end>')` — the same leading-AND
+ * suffix shape as andCustomWhere, appended after the builders' `WHERE <timeCol> IS NOT NULL`.
+ * Absent range → "" (byte-identical no-op). Literals outside the strict shape throw — never emitted.
+ */
+export function andTimeRange(timeCol: string, range?: TimelineTimeRange | null): string {
+  if (!range) return "";
+  return ` AND (${timeCol} >= ${quoteTimeLiteral(range.start)} AND ${timeCol} <= ${quoteTimeLiteral(range.end)})`;
 }
 
 export type TimelineIntervalKey = TimelineInterval["key"];

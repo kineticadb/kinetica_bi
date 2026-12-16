@@ -12,7 +12,7 @@
 
 import { aggregateExpr } from "./aggregationLabels";
 import type { TimelineInterval, TimelineMetric } from "./timelineBin";
-import { buildTimelineBucket } from "./timelineBin";
+import { andTimeRange, buildTimelineBucket, type TimelineTimeRange } from "./timelineBin";
 import { MAX_SERIES } from "./groupedSeries";
 import { andCustomWhere } from "./customWhere";
 import { resolveMetricExpr } from "./customMetricSql";
@@ -54,6 +54,11 @@ export type BuildTimelineSqlArgs = {
    * reflects the server envelope. Grouped path only; ungrouped output is untouched.
    */
   overflowProbe?: boolean;
+  /**
+   * TPLAY-V26-07: the zoom's visible range — ANDed after IS NOT NULL (before customWhere) as
+   * `timeCol >= start AND timeCol <= end` (the band filter's own bounds). Absent → byte-identical output.
+   */
+  timeRange?: TimelineTimeRange | null;
 };
 
 /** Row limit of the grouped query (maxIntervals x series). Shared with the renderer's slice. */
@@ -103,7 +108,7 @@ function aggExpr(metric: TimelineMetric): string {
  * where row data keys are `{ bucket: string; value: number | null }`.
  */
 export function buildTimelineSql(args: BuildTimelineSqlArgs): string {
-  const { schema, table, timeCol, metric, interval, maxIntervals, groupByColumn, seriesIn, customWhere, tableId, overflowProbe } = args;
+  const { schema, table, timeCol, metric, interval, maxIntervals, groupByColumn, seriesIn, customWhere, tableId, overflowProbe, timeRange } = args;
   // Phase 44 follow-up: empty schema means the table arg is a bare unprefixed
   // identifier (e.g. a dynamic view's materialized view name).
   const fromTarget = schema === "" ? table : `${schema}.${table}`;
@@ -114,13 +119,15 @@ export function buildTimelineSql(args: BuildTimelineSqlArgs): string {
   const agg = resolved ?? realAgg;
   // Phase 98: compute once; returns "" when absent/empty (byte-identical no-op).
   const cw = andCustomWhere(customWhere);
+  // TPLAY-V26-07: "" when not zoomed (byte-identical).
+  const tr = andTimeRange(timeCol, timeRange);
 
   // Ungrouped path — kept literally identical for the byte-for-byte backward-compat lock.
   if (!groupByColumn) {
     return (
       `SELECT ${bucket} AS bucket, ${agg} AS value ` +
       `FROM ${fromTarget} ` +
-      `WHERE ${timeCol} IS NOT NULL${cw} ` +
+      `WHERE ${timeCol} IS NOT NULL${tr}${cw} ` +
       `GROUP BY bucket ` +
       `ORDER BY bucket ASC ` +
       `LIMIT ${maxIntervals}`
@@ -136,7 +143,7 @@ export function buildTimelineSql(args: BuildTimelineSqlArgs): string {
   return (
     `SELECT ${bucket} AS bucket, ${groupByColumn} AS series, ${agg} AS value ` +
     `FROM ${fromTarget} ` +
-    `WHERE ${timeCol} IS NOT NULL AND ${groupByColumn} IS NOT NULL${inClause}${cw} ` +
+    `WHERE ${timeCol} IS NOT NULL AND ${groupByColumn} IS NOT NULL${inClause}${tr}${cw} ` +
     `GROUP BY bucket, series ` +
     `ORDER BY bucket ASC ` +
     `LIMIT ${overflowProbe ? limit + 1 : limit}`
