@@ -793,6 +793,7 @@ export default function TimelineRenderer({ widget, tables }: Props): JSX.Element
                 : { yAxisId: AXIS_IDS[0], x1: dragStart, x2: dragEnd })}
               fill={BAND_COLOR}
               fillOpacity={0.2}
+              ifOverflow="hidden"
             />
           )}
 
@@ -804,6 +805,9 @@ export default function TimelineRenderer({ widget, tables }: Props): JSX.Element
                 : { yAxisId: AXIS_IDS[0], x1: shownBand[0], x2: shownBand[1] })}
               fill={BAND_COLOR}
               fillOpacity={0.15}
+              // Live UAT: an edge bucket can map a hair past the axis range (float), and recharts' default
+              // ifOverflow="discard" then drops the whole band (seen after Zoom to band). Clip instead.
+              ifOverflow="hidden"
               data-testid="timeline-applied-band"
             />
           )}
