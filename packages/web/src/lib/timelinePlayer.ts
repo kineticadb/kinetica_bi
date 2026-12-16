@@ -51,6 +51,19 @@ export function bandToBucketRange(
   return { start, end };
 }
 
+/**
+ * The applied band drawn on the category bucket axis: recharts draws a ReferenceArea only when its ends are bucket
+ * values, so snap inward to the visible buckets — first bucket ≥ start .. last bucket ≤ end. null when no bucket
+ * falls inside the band (nothing to draw). Bucket labels are sortable date/time strings.
+ */
+export function snapBandToBuckets(
+  buckets: readonly string[],
+  band: readonly [string, string] | null,
+): [string, string] | null {
+  const r = bandToBucketRange(buckets, band);
+  return r ? [buckets[r.start], buckets[r.end]] : null;
+}
+
 /** Coerce any range to a valid window for the mode (width ≥ 1, inside the buckets). */
 function normalize(n: number, r: BucketRange, mode: PlayerMode): BucketRange {
   const last = n - 1;

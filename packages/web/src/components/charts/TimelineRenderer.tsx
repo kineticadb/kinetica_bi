@@ -80,7 +80,7 @@ import { resolveMetricExpr } from "../../lib/customMetricSql";
 // Phase 101 (YAXIS-V119-01/02/03/04): Y-axis scale mode — absent → {} → byte-identical.
 import { yAxisScaleProps } from "../../lib/yAxisScale";
 // Phase 174 (TPLAY-V26-01..06): timeline player.
-import { isPlayerControlsOn } from "../../lib/timelinePlayer";
+import { isPlayerControlsOn, snapBandToBuckets } from "../../lib/timelinePlayer";
 import { useTimelinePlayer } from "../../hooks/useTimelinePlayer";
 import { TimelinePlayerControls } from "./TimelinePlayerControls";
 
@@ -579,6 +579,8 @@ export default function TimelineRenderer({ widget, tables }: Props): JSX.Element
   // Phase 101 (YAXIS-V119-01/02/03/04): plain call (not a hook) — data is only available here,
   // after early returns; absent mode → {} → no props emitted (YAXIS-V119-04 byte-identical).
   const scaleProps = yAxisScaleProps(yAxisScale, numericValues);
+  // The applied band snapped to the visible buckets (a category axis draws only exact bucket values).
+  const shownBand = snapBandToBuckets(buckets, appliedBand);
 
   return (
     <div
@@ -783,11 +785,11 @@ export default function TimelineRenderer({ widget, tables }: Props): JSX.Element
           )}
 
           {/* Persistent applied band */}
-          {appliedBand && (
+          {shownBand && (
             <ReferenceArea
               {...(vertical
-                ? { xAxisId: AXIS_IDS[0], y1: appliedBand[0], y2: appliedBand[1] }
-                : { yAxisId: AXIS_IDS[0], x1: appliedBand[0], x2: appliedBand[1] })}
+                ? { xAxisId: AXIS_IDS[0], y1: shownBand[0], y2: shownBand[1] }
+                : { yAxisId: AXIS_IDS[0], x1: shownBand[0], x2: shownBand[1] })}
               fill={BAND_COLOR}
               fillOpacity={0.15}
               data-testid="timeline-applied-band"
