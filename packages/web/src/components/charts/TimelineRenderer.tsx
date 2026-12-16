@@ -80,7 +80,7 @@ import { resolveMetricExpr } from "../../lib/customMetricSql";
 // Phase 101 (YAXIS-V119-01/02/03/04): Y-axis scale mode — absent → {} → byte-identical.
 import { yAxisScaleProps } from "../../lib/yAxisScale";
 // Phase 174 (TPLAY-V26-01..06): timeline player.
-import { isPlayerControlsOn } from "../../lib/timelinePlayer";
+import { isPlayerControlsOn, snapBandToBuckets, densifyBuckets, isLonePoint } from "../../lib/timelinePlayer";
 import { useTimelinePlayer } from "../../hooks/useTimelinePlayer";
 import { TimelinePlayerControls } from "./TimelinePlayerControls";
 
@@ -231,7 +231,8 @@ export default function TimelineRenderer({ widget, tables }: Props): JSX.Element
 
   // ----- Data fetch state -----
   // eslint-disable-next-line react-hooks/rules-of-hooks
-  const [data, setData] = useState<Record<string, number | string | null>[]>([]);
+  // The fetched rows (only buckets that have rows). `data` (below) is what the chart + player see.
+  const [rawData, setData] = useState<Record<string, number | string | null>[]>([]);
 
   // Phase 86 (AXIS-V117-02/03): Y-axis tick formatter — per-widget override OR bound column default.
   // configVersion dep ensures the column-default refreshes when the column's display config is edited.
@@ -243,14 +244,14 @@ export default function TimelineRenderer({ widget, tables }: Props): JSX.Element
     }
     if (tableId !== undefined && valueFormatColumn(metricColumn, metrics[0]?.aggregation) !== "") {
       // Every numeric cell is a plotted value (the bucket key is a string or the x value, never the largest).
-      const maxAbs = data.reduce((m, r) => Object.values(r).reduce<number>((mm, v) => (typeof v === "number" && Number.isFinite(v) ? Math.max(mm, Math.abs(v)) : mm), m), 0);
+      const maxAbs = rawData.reduce((m, r) => Object.values(r).reduce<number>((mm, v) => (typeof v === "number" && Number.isFinite(v) ? Math.max(mm, Math.abs(v)) : mm), m), 0);
       const fmt = resolveAxisFormatter(tableId, metricColumn, maxAbs);
       return (v: unknown) => String(fmt(v) ?? v);
     }
     const countTick = countTickFormatter(metrics[0]?.aggregation); // a count: "32,000"
     if (countTick) return countTick;
     return (v: unknown) => String(v ?? "");
-  }, [cfg.yAxisFormat, tableId, metricColumn, metrics[0]?.aggregation, data, configVersion]);
+  }, [cfg.yAxisFormat, tableId, metricColumn, metrics[0]?.aggregation, rawData, configVersion]);
   // eslint-disable-next-line react-hooks/rules-of-hooks
   const [loading, setLoading] = useState(true);
   // eslint-disable-next-line react-hooks/rules-of-hooks
@@ -265,6 +266,16 @@ export default function TimelineRenderer({ widget, tables }: Props): JSX.Element
   // Phase 127 D-16: ROW truncation (distinct from the series-count note above).
   // eslint-disable-next-line react-hooks/rules-of-hooks
   const [rowLimit, setRowLimit] = useState<TruncationInfo | null>(null);
+
+  // Polish (live UAT 2026-12-15): with the player on, fill the buckets GROUP BY omitted (sparse data) with null
+  // rows, so every player step is one interval and the lines show real gaps. The chart and the player share this
+  // list. Player OFF: the fetched rows, unchanged.
+  // eslint-disable-next-line react-hooks/rules-of-hooks
+  const data = useMemo(() => {
+    if (!playerOn || !interval) return rawData;
+    const valueKeys = grouped ? seriesValues : metrics.map((_, i) => `metric_${i}`);
+    return densifyBuckets(rawData, interval.key, valueKeys);
+  }, [playerOn, interval, rawData, grouped, seriesValues, metrics]);
 
   // ----- Phase 174: timeline player — every frame commits through commitFilter (below, hoisted). -----
   // Declared before the fetch effect: TPLAY-V26-07's zoom (session-only, held by the hook) limits the fetch.
@@ -573,12 +584,24 @@ export default function TimelineRenderer({ widget, tables }: Props): JSX.Element
   // width, so short SI labels ("18M") reclaim left-edge space for the plot while long raw
   // values ("1,234,567") still fit. recharts 2.x YAxis width is a fixed number (no "auto").
   const yValueKeys = grouped ? top.series : metrics.map((_, i) => `metric_${i}`);
-  const numericValues = data.flatMap((row) => yValueKeys.map((k) => Number((row as Record<string, unknown>)[k])));
+  // Fetched rows only — the player's null filler rows add no values.
+  const numericValues = rawData.flatMap((row) => yValueKeys.map((k) => Number((row as Record<string, unknown>)[k])));
   const yAxisWidth = estimateValueAxisWidth(numericValues, (v) => yAxisTickFormatter(v));
 
   // Phase 101 (YAXIS-V119-01/02/03/04): plain call (not a hook) — data is only available here,
   // after early returns; absent mode → {} → no props emitted (YAXIS-V119-04 byte-identical).
   const scaleProps = yAxisScaleProps(yAxisScale, numericValues);
+  // The applied band snapped to the visible buckets (a category axis draws only exact bucket values).
+  const shownBand = snapBandToBuckets(buckets, appliedBand);
+  // Polish (live UAT): on densified data a bucket between two empty ones has no segment to draw — dot it so it
+  // stays visible. Player OFF: no dots (unchanged).
+  const loneDot = (key: string) =>
+    playerOn
+      ? (p: { cx?: number | null; cy?: number | null; index: number; stroke?: string }) =>
+          p.cx != null && p.cy != null && isLonePoint(data, p.index, key)
+            ? <circle key={`${key}-${p.index}`} cx={p.cx} cy={p.cy} r={2.5} fill={p.stroke} />
+            : <g key={`${key}-${p.index}`} />
+      : false;
 
   return (
     <div
@@ -587,8 +610,8 @@ export default function TimelineRenderer({ widget, tables }: Props): JSX.Element
       data-interval={interval?.key ?? ""}
       data-vertical={vertical ? "true" : "false"}
       style={playerOn
-        ? { width: "100%", height: "100%", cursor: "crosshair", display: "flex", flexDirection: "column" }
-        : { width: "100%", height: "100%", cursor: "crosshair" }}
+        ? { width: "100%", height: "100%", cursor: "crosshair", userSelect: "none", WebkitUserSelect: "none", display: "flex", flexDirection: "column" }
+        : { width: "100%", height: "100%", cursor: "crosshair", userSelect: "none", WebkitUserSelect: "none" }}
     >
       {playerOn && <TimelinePlayerControls player={player} />}
       {/* Top-N affordance — surfaces silent series capping (no raw hex; theme token color). */}
@@ -740,7 +763,7 @@ export default function TimelineRenderer({ widget, tables }: Props): JSX.Element
                   dataKey={sv}
                   stroke={toCssColor(seriesColors[i] ?? seriesColors[0] ?? "FF66C2A5")}
                   strokeWidth={2}
-                  dot={false}
+                  dot={loneDot(sv)}
                   name={sv}
                   connectNulls={false}
                   isAnimationActive={false}
@@ -753,7 +776,7 @@ export default function TimelineRenderer({ widget, tables }: Props): JSX.Element
                   dataKey={`metric_${i}`}
                   stroke={toCssColor(m.color)}
                   strokeWidth={2}
-                  dot={false}
+                  dot={loneDot(`metric_${i}`)}
                   name={m.label && m.label !== "" ? m.label : aggregateExpr(m.aggregation, m.column)}
                   connectNulls={false}
                   isAnimationActive={false}
@@ -779,17 +802,21 @@ export default function TimelineRenderer({ widget, tables }: Props): JSX.Element
                 : { yAxisId: AXIS_IDS[0], x1: dragStart, x2: dragEnd })}
               fill={BAND_COLOR}
               fillOpacity={0.2}
+              ifOverflow="hidden"
             />
           )}
 
           {/* Persistent applied band */}
-          {appliedBand && (
+          {shownBand && (
             <ReferenceArea
               {...(vertical
-                ? { xAxisId: AXIS_IDS[0], y1: appliedBand[0], y2: appliedBand[1] }
-                : { yAxisId: AXIS_IDS[0], x1: appliedBand[0], x2: appliedBand[1] })}
+                ? { xAxisId: AXIS_IDS[0], y1: shownBand[0], y2: shownBand[1] }
+                : { yAxisId: AXIS_IDS[0], x1: shownBand[0], x2: shownBand[1] })}
               fill={BAND_COLOR}
               fillOpacity={0.15}
+              // Live UAT: an edge bucket can map a hair past the axis range (float), and recharts' default
+              // ifOverflow="discard" then drops the whole band (seen after Zoom to band). Clip instead.
+              ifOverflow="hidden"
               data-testid="timeline-applied-band"
             />
           )}

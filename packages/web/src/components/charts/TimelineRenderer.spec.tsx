@@ -14,6 +14,7 @@ vi.stubGlobal("ResizeObserver", vi.fn().mockImplementation(function MockResizeOb
 // Stub it to render children with fixed dimensions so SVG output is exercisable.
 vi.mock("recharts", async (importOriginal) => {
   const actual = (await importOriginal()) as Record<string, unknown>;
+  const ReactMod = await import("react");
   return {
     ...actual,
     ResponsiveContainer: ({ children }: { children: React.ReactNode }) => (
@@ -22,8 +23,23 @@ vi.mock("recharts", async (importOriginal) => {
     // Phase 127: expose the row count the chart receives (jsdom draws no SVG).
     LineChart: (props: { data?: unknown[]; children?: React.ReactNode }) => {
       const Actual = actual.LineChart as React.ComponentType<Record<string, unknown>>;
+      // Polish: expose the applied band's axis bounds (jsdom draws no ReferenceArea) + the bucket list.
+      const bands = ReactMod.Children.toArray(props.children)
+        .filter((c): c is React.ReactElement<Record<string, unknown>> =>
+          ReactMod.isValidElement(c) && (c.props as Record<string, unknown>)["data-testid"] === "timeline-applied-band");
+      const attr = (v: unknown) => (v === undefined ? "" : String(v));
       return (
-        <div data-testid="mock-linechart" data-rows={props.data?.length ?? 0}>
+        <div
+          data-testid="mock-linechart"
+          data-rows={props.data?.length ?? 0}
+          data-buckets={JSON.stringify((props.data ?? []).map((r) => (r as Record<string, unknown>).bucket))}
+          data-dots={JSON.stringify(ReactMod.Children.toArray(props.children)
+            .filter((c): c is React.ReactElement<Record<string, unknown>> => ReactMod.isValidElement(c) && "dot" in (c.props as Record<string, unknown>))
+            .map((c) => typeof c.props.dot))}
+        >
+          {bands.map((b, i) => (
+            <i key={i} data-testid="mock-applied-band" data-x1={attr(b.props.x1)} data-x2={attr(b.props.x2)} data-y1={attr(b.props.y1)} data-y2={attr(b.props.y2)} data-overflow={attr(b.props.ifOverflow)} />
+          ))}
           <Actual {...props} />
         </div>
       );
@@ -1185,4 +1201,160 @@ describe("TimelineRenderer — zoom to band (TPLAY-V26-07)", () => {
     await act(async () => { fireEvent.click(btn("Full range")); });
     await waitFor(() => expect(screen.getByTestId("timeline-renderer").getAttribute("data-interval")).toBe("hour"));
   });
+});
+
+// ---------------------------------------------------------------------------
+// Polish (live UAT 2026-12-15): the applied band snaps to the visible buckets.
+// The bucket axis is a category axis — recharts draws a ReferenceArea only when x1/x2 are bucket values.
+// ---------------------------------------------------------------------------
+describe("TimelineRenderer — applied band snaps to the visible buckets (polish)", () => {
+  const HOURS = ["2024-01-01 00:00:00", "2024-01-01 01:00:00", "2024-01-01 02:00:00", "2024-01-01 03:00:00"];
+  function setBand(lo: string, hi: string) {
+    mockFilters = {
+      1: [{ column: "pickup_time", operator: "between", value: [lo, hi], dataType: "datetime", sourceWidgetId: 100, addedAt: 1 }],
+    };
+  }
+  function mockHours() {
+    mockRangeAndMetricResponse(0, 4 * 3600, [HOURS.map((bucket, i) => ({ bucket, value: i + 1 }))]);
+  }
+
+  it("SNAP-R1: a band whose ends are not buckets is drawn from the first bucket ≥ start to the last bucket ≤ end", async () => {
+    setBand("2024-01-01 00:30:00", "2024-01-01 02:30:00");
+    mockHours();
+    render(<TimelineRenderer widget={makeWidget()} tables={TABLES} />);
+    const band = await screen.findByTestId("mock-applied-band");
+    expect(band.getAttribute("data-x1")).toBe(HOURS[1]);
+    expect(band.getAttribute("data-x2")).toBe(HOURS[2]);
+  });
+
+  it("SNAP-R2: vertical orientation snaps y1/y2 the same way", async () => {
+    setBand("2024-01-01 00:30:00", "2024-01-01 02:30:00");
+    mockHours();
+    render(<TimelineRenderer widget={makeWidget({ vertical: true, playerControls: true })} tables={TABLES} />);
+    const band = await screen.findByTestId("mock-applied-band");
+    expect(band.getAttribute("data-y1")).toBe(HOURS[1]);
+    expect(band.getAttribute("data-y2")).toBe(HOURS[2]);
+    expect(band.getAttribute("data-x1")).toBe("");
+  });
+
+  it("SNAP-R4: a band ending on the edge bucket is clipped, not discarded (live UAT: recharts' default 'discard' dropped it after Zoom to band)", async () => {
+    setBand("2024-01-01 00:00:00", "2024-01-01 03:00:00");
+    mockHours();
+    render(<TimelineRenderer widget={makeWidget({ playerControls: true })} tables={TABLES} />);
+    const band = await screen.findByTestId("mock-applied-band");
+    expect(band.getAttribute("data-x1")).toBe(HOURS[0]);
+    expect(band.getAttribute("data-x2")).toBe(HOURS[3]);
+    expect(band.getAttribute("data-overflow")).toBe("hidden");
+  });
+
+  it("SNAP-R3: a band holding no visible bucket draws nothing", async () => {
+    setBand("2024-01-01 01:10:00", "2024-01-01 01:50:00");
+    mockHours();
+    render(<TimelineRenderer widget={makeWidget()} tables={TABLES} />);
+    await screen.findByTestId("mock-linechart");
+    expect(screen.queryByTestId("mock-applied-band")).toBeNull();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Polish (live UAT 2026-12-15): Player controls ON → dense buckets (even Sliding steps on sparse data).
+// ---------------------------------------------------------------------------
+describe("TimelineRenderer — dense buckets with the player on (polish)", () => {
+  // 10-day range at maxIntervals 200 → "day" (hour would be 240 buckets). Jan 2 has no rows.
+  const SPARSE = ["2024-01-01 00:00:00", "2024-01-03 00:00:00", "2024-01-04 00:00:00"];
+  const DENSE = ["2024-01-01 00:00:00", "2024-01-02 00:00:00", "2024-01-03 00:00:00", "2024-01-04 00:00:00"];
+  const chartBuckets = () => JSON.parse(screen.getByTestId("mock-linechart").getAttribute("data-buckets") ?? "[]");
+
+  function mockSparse() {
+    (runSql as unknown as ReturnType<typeof vi.fn>).mockImplementation((sql: string) => {
+      if (sql.includes(" AS lo")) return Promise.resolve({ column_headers: ["lo", "hi"], column_1: [0], column_2: [10 * 86400] });
+      if (sql.includes("ORDER BY value DESC")) {
+        return Promise.resolve({ column_headers: ["series", "value"], column_1: ["A", "B"], column_2: [9, 5] });
+      }
+      if (sql.includes(" AS series,")) {
+        return Promise.resolve({
+          column_headers: ["bucket", "series", "value"],
+          column_1: [...SPARSE, SPARSE[0]], column_2: ["A", "A", "A", "B"], column_3: [1, 2, 3, 4],
+        });
+      }
+      return Promise.resolve({ column_headers: ["bucket", "value"], column_1: SPARSE, column_2: [1, 2, 3] });
+    });
+  }
+
+  it("DENSE-R1: player ON (ungrouped) → the chart gets every day between the first and last bucket", async () => {
+    mockSparse();
+    render(<TimelineRenderer widget={makeWidget({ playerControls: true })} tables={TABLES} />);
+    await screen.findByTestId("timeline-player");
+    await waitFor(() => expect(screen.getByTestId("timeline-renderer").getAttribute("data-interval")).toBe("day"));
+    expect(chartBuckets()).toEqual(DENSE);
+  });
+
+  it("DENSE-R2: player ON (grouped) → the pivoted series get the same dense buckets", async () => {
+    mockSparse();
+    render(<TimelineRenderer widget={makeWidget({ playerControls: true, groupByColumn: "vendor" })} tables={TABLES} />);
+    await screen.findByTestId("timeline-player");
+    await waitFor(() => expect(screen.getByTestId("timeline-renderer").getAttribute("data-interval")).toBe("day"));
+    expect(chartBuckets()).toEqual(DENSE);
+  });
+
+  it("DENSE-R3: the player steps over the filled buckets (Step forward commits Jan 1 – Jan 2, not Jan 1 – Jan 3)", async () => {
+    mockSparse();
+    render(<TimelineRenderer widget={makeWidget({ playerControls: true })} tables={TABLES} />);
+    await screen.findByTestId("timeline-player");
+    await waitFor(() => expect(chartBuckets()).toEqual(DENSE));
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Step forward" }));
+      await Promise.resolve();
+    });
+    expect(mockSetBulkFilters).toHaveBeenCalledWith(1, [expect.objectContaining({ value: [DENSE[0], DENSE[1]] })]);
+  });
+
+  it("DENSE-R6: player ON → lines draw lone-point dots (a bucket between two empty ones would otherwise be invisible)", async () => {
+    mockSparse();
+    render(<TimelineRenderer widget={makeWidget({ playerControls: true })} tables={TABLES} />);
+    await waitFor(() => expect(chartBuckets()).toEqual(DENSE));
+    expect(JSON.parse(screen.getByTestId("mock-linechart").getAttribute("data-dots") ?? "[]")).toEqual(["function"]);
+  });
+
+  it("DENSE-R7: player OFF → no dots (unchanged)", async () => {
+    mockSparse();
+    render(<TimelineRenderer widget={makeWidget()} tables={TABLES} />);
+    await waitFor(() => expect(chartBuckets()).toEqual(SPARSE));
+    expect(JSON.parse(screen.getByTestId("mock-linechart").getAttribute("data-dots") ?? "[]")).toEqual(["boolean"]);
+  });
+
+  it("DENSE-R4: player OFF → the chart data is unchanged (only buckets with rows)", async () => {
+    mockSparse();
+    render(<TimelineRenderer widget={makeWidget()} tables={TABLES} />);
+    await waitFor(() => expect(screen.getByTestId("timeline-renderer").getAttribute("data-interval")).toBe("day"));
+    expect(chartBuckets()).toEqual(SPARSE);
+  });
+
+  it("DENSE-R5: player OFF (grouped) → unchanged too", async () => {
+    mockSparse();
+    render(<TimelineRenderer widget={makeWidget({ groupByColumn: "vendor" })} tables={TABLES} />);
+    await waitFor(() => expect(screen.getByTestId("timeline-renderer").getAttribute("data-interval")).toBe("day"));
+    expect(chartBuckets()).toEqual(SPARSE);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Polish (live UAT 2026-12-15): dragging across the chart must not select the axis labels as text.
+// ---------------------------------------------------------------------------
+describe("TimelineRenderer — no text selection while dragging (polish)", () => {
+  function mockOne() {
+    mockRangeAndMetricResponse(0, 86400, [[
+      { bucket: "2024-01-01 00:00:00", value: 10 },
+      { bucket: "2024-01-01 06:00:00", value: 20 },
+    ]]);
+  }
+  for (const playerControls of [false, true]) {
+    it(`NOSEL-${playerControls ? "ON" : "OFF"}: the timeline container sets user-select: none (player ${playerControls ? "on" : "off"})`, async () => {
+      mockOne();
+      render(<TimelineRenderer widget={makeWidget({ playerControls })} tables={TABLES} />);
+      const el = await screen.findByTestId("timeline-renderer");
+      expect(el.style.userSelect).toBe("none");
+      expect(el.getAttribute("style")).toMatch(/user-select: none/);
+    });
+  }
 });
