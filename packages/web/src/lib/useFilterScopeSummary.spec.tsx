@@ -161,3 +161,59 @@ describe("useFilterScopeSummary — fellBack (ceiling fallback) detection", () =
     expect(result.current.fellBack).toBe(false);
   });
 });
+
+// ---------------------------------------------------------------------------
+// Polish (live UAT 2026-12-15): a timeline with Player controls ON is not narrowed by its own band
+// (orchestrator excludeOwnTimelineBand) — the badge counts + fellBack detection must agree.
+// ---------------------------------------------------------------------------
+describe("useFilterScopeSummary — excludeSourceWidgetId (timeline player self-exclusion)", () => {
+  const tableId = 31;
+  const dvId = 32;
+  const band = { column: "t", operator: "between" as const, value: ["2024-01-01", "2024-01-02"], dataType: "datetime" as const, sourceWidgetId: 7, addedAt: 1 };
+  const other = { column: "region", value: "east", dataType: "string" as const, sourceWidgetId: 3, addedAt: 2 };
+
+  beforeEach(() => {
+    act(() => {
+      useAuthStore.setState({ dvFilterScopeDisabled: false });
+      useFilterCombinationStore.getState().reset();
+      useFilterStore.setState((s) => ({
+        ...s,
+        filters: { [tableId]: [band, other] },
+        dvFilters: { [dvId]: [band, other] },
+        filterVersion: (s.filterVersion ?? 0) + 1,
+      }));
+    });
+  });
+
+  it("OWNX-H1: without the arg (player OFF) the own band counts — unchanged", () => {
+    const { result } = renderHook(() =>
+      useFilterScopeSummary({ cfg: undefined, tableId, dynamicViewId: undefined, spatialCapable: false }),
+    );
+    expect(result.current.totalCount).toBe(2);
+    expect(result.current.appliedCount).toBe(2);
+  });
+
+  it("OWNX-H2: excludeSourceWidgetId drops that source's filters from applied AND total (table-bound and dv-bound)", () => {
+    const { result } = renderHook(() =>
+      useFilterScopeSummary({ cfg: undefined, tableId, dynamicViewId: undefined, spatialCapable: false, excludeSourceWidgetId: 7 }),
+    );
+    expect(result.current.totalCount).toBe(1);
+    expect(result.current.appliedCount).toBe(1);
+    expect(result.current.applied.filters).toEqual([other]);
+    const { result: dv } = renderHook(() =>
+      useFilterScopeSummary({ cfg: undefined, tableId: undefined, dynamicViewId: dvId, spatialCapable: false, excludeSourceWidgetId: 7 }),
+    );
+    expect(dv.current.totalCount).toBe(1);
+    expect(dv.current.applied.filters).toEqual([other]);
+  });
+
+  it("OWNX-H3: bound to the orchestrator's band-less hash → no false 'fell back'", () => {
+    act(() => {
+      useFilterCombinationStore.getState().setVizHash("w:7", stableComboHash("table", tableId, [other]));
+    });
+    const { result } = renderHook(() =>
+      useFilterScopeSummary({ cfg: undefined, tableId, dynamicViewId: undefined, spatialCapable: false, vizKey: "w:7", excludeSourceWidgetId: 7 }),
+    );
+    expect(result.current.fellBack).toBe(false);
+  });
+});

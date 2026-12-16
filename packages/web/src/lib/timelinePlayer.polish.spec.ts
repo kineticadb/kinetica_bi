@@ -1,7 +1,7 @@
 // Polish (live UAT 2026-12-15): timeline player follow-ups — pure helpers.
 
 import { describe, it, expect } from "vitest";
-import { snapBandToBuckets, densifyBuckets, DENSIFY_MAX_BUCKETS } from "./timelinePlayer";
+import { snapBandToBuckets, densifyBuckets, DENSIFY_MAX_BUCKETS, ownBandExcludedSourceId } from "./timelinePlayer";
 import type { TimelineIntervalKey } from "./timelineBin";
 
 describe("snapBandToBuckets (applied band on a category axis)", () => {
@@ -138,5 +138,15 @@ describe("densifyBuckets (player ON: even steps on sparse data)", () => {
     // Exactly at the cap is filled: 4999 minutes apart = 5000 buckets.
     const atCap = rows(["2024-01-01 00:00:00", "2024-01-04 11:19:00"]);
     expect(densifyBuckets(atCap, "minute", ["metric_0"])).toHaveLength(5000);
+  });
+});
+
+describe("ownBandExcludedSourceId (scope badge / reverse map follow the player's self-exclusion)", () => {
+  it("OWNX-1: a timeline with Player controls ON → its own id; OFF / absent / other types → undefined", () => {
+    expect(ownBandExcludedSourceId({ id: 7, type: "timeline", config: { playerControls: true } })).toBe(7);
+    expect(ownBandExcludedSourceId({ id: 7, type: "timeline", config: { playerControls: false } })).toBeUndefined();
+    expect(ownBandExcludedSourceId({ id: 7, type: "timeline", config: {} })).toBeUndefined();
+    expect(ownBandExcludedSourceId({ id: 7, type: "bar", config: { playerControls: true } })).toBeUndefined();
+    expect(ownBandExcludedSourceId({ id: 7, type: "timeline", config: undefined })).toBeUndefined();
   });
 });

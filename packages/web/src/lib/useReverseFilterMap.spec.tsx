@@ -355,3 +355,35 @@ describe("useReverseFilterMap — hook wiring", () => {
     expect(entry!.widgets).toHaveLength(0);
   });
 });
+
+// Polish (live UAT 2026-12-15): a timeline with Player controls ON carries its own-band exclusion.
+describe("enumerateVizDescriptors — timeline player self-exclusion", () => {
+  it("OWNX-E1: excludeSourceWidgetId is set only for a timeline with Player controls ON", () => {
+    const vizs = enumerateVizDescriptors({
+      widgets: [
+        makeWidget(5, { type: "timeline", config: { tableId: 5, playerControls: true } }),
+        makeWidget(6, { type: "timeline", config: { tableId: 5 } }),
+        makeWidget(7, { type: "bar", config: { tableId: 5, playerControls: true } }),
+      ],
+      layers: [], associatedTables: [table], targetsByTable: new Map(),
+    });
+    const byId = (id: number) => vizs.find((v) => v.widgetId === id)!;
+    expect(byId(5).excludeSourceWidgetId).toBe(5);
+    expect(byId(6).excludeSourceWidgetId).toBeUndefined();
+    expect(byId(7).excludeSourceWidgetId).toBeUndefined();
+    expect("excludeSourceWidgetId" in byId(6)).toBe(false);
+  });
+
+  it("OWNX-E2: the live hook omits a Player-ON timeline from its own band's applies-to list", () => {
+    const band: ActiveFilter = { column: "t", value: ["2024-01-01", "2024-01-02"], operator: "between", dataType: "datetime", sourceWidgetId: 5, addedAt: 1 };
+    act(() => { useFilterStore.getState().setBulkFilters(5, [band]); });
+    const widgets = [
+      makeWidget(5, { type: "timeline", config: { tableId: 5, playerControls: true } }),
+      makeWidget(6, { type: "bar", config: { tableId: 5 } }),
+    ];
+    const { result } = renderHook(() =>
+      useReverseFilterMap({ widgets, layers: [], dynamicViews: [], associatedTables: [table], targetsByTable: new Map() }),
+    );
+    expect(result.current.filterEntries[0].widgets.map((w) => w.widgetId)).toEqual([6]);
+  });
+});

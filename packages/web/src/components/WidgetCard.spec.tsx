@@ -288,3 +288,34 @@ describe("WidgetCard - proposed ghost (150)", () => {
     expect(screen.queryByText("Proposed")).toBeNull();
   });
 });
+
+describe("WidgetCard — timeline Player controls self-exclusion in the scope badge (polish)", () => {
+  const band: ActiveFilter = {
+    column: "pickup_time", operator: "between", value: ["2024-01-01", "2024-01-02"], dataType: "datetime",
+    sourceWidgetId: 40, addedAt: 1,
+  };
+  const other: ActiveFilter = { column: "vendor", operator: "eq", value: "A", dataType: "string", sourceWidgetId: 999, addedAt: 2 };
+  const respondToNone = { sourceMode: "allowlist", allowedSourceWidgetIds: [] };
+
+  it("OWNX-C1: Player controls ON → the timeline's own band is not counted (0 of 1)", () => {
+    useFilterStore.getState().setBulkFilters(8, [band, other]);
+    render(
+      <WidgetCard
+        widget={makeWidget(40, { type: "timeline", config: { tableId: 8, playerControls: true, filterSelection: respondToNone } })}
+        {...baseProps}
+      />,
+    );
+    expect(screen.getByRole("status", { name: /0 of 1 filters applied/i }).textContent).toBe("0 of 1 filters");
+  });
+
+  it("OWNX-C2: Player controls OFF → unchanged (0 of 2)", () => {
+    useFilterStore.getState().setBulkFilters(9, [{ ...band }, { ...other }]);
+    render(
+      <WidgetCard
+        widget={makeWidget(40, { type: "timeline", config: { tableId: 9, filterSelection: respondToNone } })}
+        {...baseProps}
+      />,
+    );
+    expect(screen.getByRole("status", { name: /0 of 2 filters applied/i }).textContent).toBe("0 of 2 filters");
+  });
+});

@@ -463,3 +463,37 @@ describe("computeReverseFilterMap", () => {
     expect(shapeEntries).toEqual([]);
   });
 });
+
+// Polish (live UAT 2026-12-15): a timeline with Player controls ON is not narrowed by its own band.
+describe("computeReverseFilterMap — excludeSourceWidgetId (timeline player self-exclusion)", () => {
+  const band = mkFilter("t", 7);
+  const other = mkFilter("region", 3);
+  const widgetsFor = (r: ReturnType<typeof computeReverseFilterMap>, f: ActiveFilter) =>
+    r.filterEntries.find((e) => e.filter === f)!.widgets.map((w) => w.widgetId);
+
+  it("OWNX-R1: the viz is not listed under its own excluded source's filters; other filters still list it", () => {
+    const r = computeReverseFilterMap({
+      filters: { 10: [band, other] }, dvFilters: {}, shapes: [], dvFilterScopeDisabled: false,
+      vizs: [mkWidgetViz({ widgetId: 7, excludeSourceWidgetId: 7 }), mkWidgetViz({ widgetId: 8 })],
+    });
+    expect(widgetsFor(r, band)).toEqual([8]);
+    expect(widgetsFor(r, other)).toEqual([7, 8]);
+  });
+
+  it("OWNX-R2: same for a dv-bound viz", () => {
+    const r = computeReverseFilterMap({
+      filters: {}, dvFilters: { 4: [band, other] }, shapes: [], dvFilterScopeDisabled: false,
+      vizs: [mkWidgetViz({ widgetId: 7, tableId: undefined, dynamicViewId: 4, excludeSourceWidgetId: 7 })],
+    });
+    expect(widgetsFor(r, band)).toEqual([]);
+    expect(widgetsFor(r, other)).toEqual([7]);
+  });
+
+  it("OWNX-R3: without the field (player OFF) the timeline is listed under its own band — unchanged", () => {
+    const r = computeReverseFilterMap({
+      filters: { 10: [band, other] }, dvFilters: {}, shapes: [], dvFilterScopeDisabled: false,
+      vizs: [mkWidgetViz({ widgetId: 7 })],
+    });
+    expect(widgetsFor(r, band)).toEqual([7]);
+  });
+});

@@ -2455,3 +2455,75 @@ describe("useCombinationOrchestrator — timeline player (Phase 174)", () => {
     });
   });
 });
+
+// ---------------------------------------------------------------------------
+// Polish (live UAT 2026-12-15): a dv-bound timeline with Player controls ON is not narrowed by its own band
+// (the dv loop mirrors the table loop's excludeOwnTimelineBand).
+// ---------------------------------------------------------------------------
+describe("useCombinationOrchestrator — dv-bound timeline player self-exclusion (polish)", () => {
+  const BAND: ActiveFilter = {
+    column: "t", value: ["2024-01-01", "2024-01-02"], dataType: "datetime", operator: "between",
+    sourceWidgetId: 7, addedAt: 3000,
+  };
+  const OTHER: ActiveFilter = { column: "status", value: "active", dataType: "string", sourceWidgetId: 3, addedAt: 4000 };
+  function dvTimeline(playerControls?: boolean): WidgetDto {
+    return {
+      id: 7, dashboard_id: DASH_ID, title: "TL", type: "timeline", position: 0,
+      config: { dynamicViewId: DV_ID, ...(playerControls === undefined ? {} : { playerControls }) },
+      created_at: "2026-06-01T00:00:00Z", updated_at: "2026-06-01T00:00:00Z",
+    };
+  }
+  function seed(filters: ActiveFilter[]) {
+    act(() => {
+      useFilterStore.setState((s) => ({ dvFilters: { ...s.dvFilters, [DV_ID]: filters }, filterVersion: s.filterVersion + 1 }));
+    });
+  }
+
+  beforeEach(() => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    useFilterCombinationStore.getState().reset();
+    useFilterStore.setState({ filters: {}, dvFilters: {}, filterVersion: 0 });
+    useDynamicViewStore.getState().reset();
+    useAuthStore.setState({ maxCombinationViewsPerTable: 10, dvFilterScopeDisabled: false } as Parameters<typeof useAuthStore.setState>[0]);
+    (materializeFilter as Mock).mockReset();
+    (materializeFilter as Mock).mockResolvedValue({ viewName: "_kbi_combo_dv_v", expiresAt: 9_999_999_999 });
+    (dropCombinationView as Mock).mockReset();
+    (dropCombinationView as Mock).mockResolvedValue({});
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("OWNX-O1: Player controls ON → the dv combination excludes the timeline's own band", async () => {
+    seedDvMaterialized(DV_ID);
+    seed([BAND, OTHER]);
+    renderHook(() => useCombinationOrchestrator(DASH_ID, [dvTimeline(true)], []));
+    bumpFilterVersion();
+    advanceDebounce();
+    await waitFor(() => {
+      expect(useFilterCombinationStore.getState().vizToHash["w:7"]).toBe(stableComboHash("dv", DV_ID, [OTHER]));
+    });
+  });
+
+  it("OWNX-O2: Player controls ON with only its own band → NOFILTER (reads the raw dv)", async () => {
+    seedDvMaterialized(DV_ID);
+    seed([BAND]);
+    renderHook(() => useCombinationOrchestrator(DASH_ID, [dvTimeline(true)], []));
+    bumpFilterVersion();
+    advanceDebounce();
+    await act(async () => { await Promise.resolve(); });
+    expect(useFilterCombinationStore.getState().vizToHash["w:7"]).toBeUndefined();
+    expect(materializeFilter).not.toHaveBeenCalled();
+  });
+
+  it("OWNX-O3: Player controls OFF → unchanged (the band narrows the dv-bound timeline)", async () => {
+    seedDvMaterialized(DV_ID);
+    seed([BAND, OTHER]);
+    renderHook(() => useCombinationOrchestrator(DASH_ID, [dvTimeline()], []));
+    bumpFilterVersion();
+    advanceDebounce();
+    await waitFor(() => {
+      expect(useFilterCombinationStore.getState().vizToHash["w:7"]).toBe(stableComboHash("dv", DV_ID, [BAND, OTHER]));
+    });
+  });
+});
