@@ -1242,3 +1242,71 @@ describe("TimelineRenderer — applied band snaps to the visible buckets (polish
     expect(screen.queryByTestId("mock-applied-band")).toBeNull();
   });
 });
+
+// ---------------------------------------------------------------------------
+// Polish (live UAT 2026-12-15): Player controls ON → dense buckets (even Sliding steps on sparse data).
+// ---------------------------------------------------------------------------
+describe("TimelineRenderer — dense buckets with the player on (polish)", () => {
+  // 10-day range at maxIntervals 200 → "day" (hour would be 240 buckets). Jan 2 has no rows.
+  const SPARSE = ["2024-01-01 00:00:00", "2024-01-03 00:00:00", "2024-01-04 00:00:00"];
+  const DENSE = ["2024-01-01 00:00:00", "2024-01-02 00:00:00", "2024-01-03 00:00:00", "2024-01-04 00:00:00"];
+  const chartBuckets = () => JSON.parse(screen.getByTestId("mock-linechart").getAttribute("data-buckets") ?? "[]");
+
+  function mockSparse() {
+    (runSql as unknown as ReturnType<typeof vi.fn>).mockImplementation((sql: string) => {
+      if (sql.includes(" AS lo")) return Promise.resolve({ column_headers: ["lo", "hi"], column_1: [0], column_2: [10 * 86400] });
+      if (sql.includes("ORDER BY value DESC")) {
+        return Promise.resolve({ column_headers: ["series", "value"], column_1: ["A", "B"], column_2: [9, 5] });
+      }
+      if (sql.includes(" AS series,")) {
+        return Promise.resolve({
+          column_headers: ["bucket", "series", "value"],
+          column_1: [...SPARSE, SPARSE[0]], column_2: ["A", "A", "A", "B"], column_3: [1, 2, 3, 4],
+        });
+      }
+      return Promise.resolve({ column_headers: ["bucket", "value"], column_1: SPARSE, column_2: [1, 2, 3] });
+    });
+  }
+
+  it("DENSE-R1: player ON (ungrouped) → the chart gets every day between the first and last bucket", async () => {
+    mockSparse();
+    render(<TimelineRenderer widget={makeWidget({ playerControls: true })} tables={TABLES} />);
+    await screen.findByTestId("timeline-player");
+    await waitFor(() => expect(screen.getByTestId("timeline-renderer").getAttribute("data-interval")).toBe("day"));
+    expect(chartBuckets()).toEqual(DENSE);
+  });
+
+  it("DENSE-R2: player ON (grouped) → the pivoted series get the same dense buckets", async () => {
+    mockSparse();
+    render(<TimelineRenderer widget={makeWidget({ playerControls: true, groupByColumn: "vendor" })} tables={TABLES} />);
+    await screen.findByTestId("timeline-player");
+    await waitFor(() => expect(screen.getByTestId("timeline-renderer").getAttribute("data-interval")).toBe("day"));
+    expect(chartBuckets()).toEqual(DENSE);
+  });
+
+  it("DENSE-R3: the player steps over the filled buckets (Step forward commits Jan 1 – Jan 2, not Jan 1 – Jan 3)", async () => {
+    mockSparse();
+    render(<TimelineRenderer widget={makeWidget({ playerControls: true })} tables={TABLES} />);
+    await screen.findByTestId("timeline-player");
+    await waitFor(() => expect(chartBuckets()).toEqual(DENSE));
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Step forward" }));
+      await Promise.resolve();
+    });
+    expect(mockSetBulkFilters).toHaveBeenCalledWith(1, [expect.objectContaining({ value: [DENSE[0], DENSE[1]] })]);
+  });
+
+  it("DENSE-R4: player OFF → the chart data is unchanged (only buckets with rows)", async () => {
+    mockSparse();
+    render(<TimelineRenderer widget={makeWidget()} tables={TABLES} />);
+    await waitFor(() => expect(screen.getByTestId("timeline-renderer").getAttribute("data-interval")).toBe("day"));
+    expect(chartBuckets()).toEqual(SPARSE);
+  });
+
+  it("DENSE-R5: player OFF (grouped) → unchanged too", async () => {
+    mockSparse();
+    render(<TimelineRenderer widget={makeWidget({ groupByColumn: "vendor" })} tables={TABLES} />);
+    await waitFor(() => expect(screen.getByTestId("timeline-renderer").getAttribute("data-interval")).toBe("day"));
+    expect(chartBuckets()).toEqual(SPARSE);
+  });
+});
