@@ -16,7 +16,7 @@
  */
 
 import type { ActiveFilter } from "../store/filterStore";
-import { isSafeTimeLiteral, type TimelineInterval } from "./timelineBin";
+import { isSafeTimeLiteral, type TimelineInterval, type TimelineIntervalKey } from "./timelineBin";
 
 export type PlayerMode = "sliding" | "cumulative";
 export type BucketRange = { start: number; end: number };
@@ -200,4 +200,106 @@ export function canZoomToBand(
 export function zoomRangeLabel(zoom: TimelineZoom): string {
   const short = (s: string) => s.replace(/(:\d{2})\.\d+$/, "$1").replace(/ 00:00(:00)?$/, "").replace(/( \d{2}:\d{2}):00$/, "$1");
   return `${short(zoom.start)} – ${short(zoom.end)}`;
+}
+
+// ---------------------------------------------------------------------------
+// Polish (live UAT 2026-12-15): dense buckets for the player.
+// ---------------------------------------------------------------------------
+
+/** Above this many buckets densifyBuckets leaves the data as it is. */
+export const DENSIFY_MAX_BUCKETS = 5000;
+
+const BUCKET_LABEL_RE = /^(\d{4})-(\d{2})-(\d{2})(?:([ T])(\d{2}):(\d{2})(?::(\d{2})(\.\d+)?)?)?$/;
+
+type LabelShape = { sep: string | null; seconds: boolean; fracLen: number };
+
+function parseBucketLabel(label: unknown): { ms: number; shape: LabelShape } | null {
+  if (typeof label !== "string") return null;
+  const m = BUCKET_LABEL_RE.exec(label);
+  if (!m) return null;
+  const frac = m[8] ?? "";
+  const ms = Date.UTC(
+    Number(m[1]), Number(m[2]) - 1, Number(m[3]),
+    Number(m[5] ?? 0), Number(m[6] ?? 0), Number(m[7] ?? 0),
+    frac ? Math.round(Number(`0${frac}`) * 1000) : 0,
+  );
+  return Number.isFinite(ms) ? { ms, shape: { sep: m[4] ?? null, seconds: m[7] !== undefined, fracLen: Math.max(frac.length - 1, 0) } } : null;
+}
+
+const pad2 = (n: number) => String(n).padStart(2, "0");
+
+function formatBucketLabel(ms: number, shape: LabelShape): string {
+  const d = new Date(ms);
+  const date = `${d.getUTCFullYear()}-${pad2(d.getUTCMonth() + 1)}-${pad2(d.getUTCDate())}`;
+  if (shape.sep === null) return date;
+  let time = `${pad2(d.getUTCHours())}:${pad2(d.getUTCMinutes())}`;
+  if (shape.seconds) time += `:${pad2(d.getUTCSeconds())}`;
+  if (shape.fracLen > 0) time += `.${String(d.getUTCMilliseconds()).padStart(3, "0").padEnd(shape.fracLen, "0").slice(0, shape.fracLen)}`;
+  return `${date}${shape.sep}${time}`;
+}
+
+const CALENDAR_MONTHS: Partial<Record<TimelineIntervalKey, number>> = { year: 12, quarter: 3, month: 1 };
+const FIXED_STEP_MS: Partial<Record<TimelineIntervalKey, number>> = {
+  week: 604_800_000, day: 86_400_000, "12h": 43_200_000, "6h": 21_600_000, hour: 3_600_000,
+  "30min": 1_800_000, "15min": 900_000, "5min": 300_000, minute: 60_000,
+};
+
+/** The k-th bucket after `first` (UTC). Calendar intervals step whole months, clamping the day to the month's end. */
+function nthBucket(first: Date, key: TimelineIntervalKey, k: number): number {
+  const months = CALENDAR_MONTHS[key];
+  if (months === undefined) return first.getTime() + k * (FIXED_STEP_MS[key] ?? NaN);
+  const y = first.getUTCFullYear();
+  const m = first.getUTCMonth() + k * months;
+  const lastDay = new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
+  return Date.UTC(
+    y, m, Math.min(first.getUTCDate(), lastDay),
+    first.getUTCHours(), first.getUTCMinutes(), first.getUTCSeconds(), first.getUTCMilliseconds(),
+  );
+}
+
+/**
+ * Player ON: Kinetica's GROUP BY omits empty buckets, so on sparse data one bucket INDEX step can jump months.
+ * Fill every missing bucket between the first and last one at the interval (UTC; months / quarters / years by
+ * calendar) with a row whose value keys are null — the lines show a real gap (connectNulls is off).
+ * Filler labels copy the data's label shape. Returns the input unchanged (same array) when nothing is missing,
+ * with < 2 rows, an unparseable label, a row off the step grid, or more than DENSIFY_MAX_BUCKETS buckets.
+ */
+export function densifyBuckets<R extends Record<string, unknown>>(
+  rows: R[],
+  intervalKey: TimelineIntervalKey,
+  valueKeys: readonly string[],
+): R[] {
+  if (rows.length < 2) return rows;
+  const byMs = new Map<number, R>();
+  let shape: LabelShape | null = null;
+  let lo = Infinity;
+  let hi = -Infinity;
+  for (const r of rows) {
+    const p = parseBucketLabel(r.bucket);
+    if (!p || byMs.has(p.ms)) return rows;
+    shape ??= p.shape;
+    byMs.set(p.ms, r);
+    lo = Math.min(lo, p.ms);
+    hi = Math.max(hi, p.ms);
+  }
+  if (!shape) return rows;
+  const first = new Date(lo);
+  const out: R[] = [];
+  for (let k = 0; ; k++) {
+    const t = nthBucket(first, intervalKey, k);
+    if (!Number.isFinite(t) || t > hi) break;
+    if (out.length >= DENSIFY_MAX_BUCKETS) return rows;
+    const existing = byMs.get(t);
+    if (existing) {
+      out.push(existing);
+      byMs.delete(t);
+    } else {
+      const filler: Record<string, unknown> = { bucket: formatBucketLabel(t, shape) };
+      for (const key of valueKeys) filler[key] = null;
+      out.push(filler as R);
+    }
+  }
+  // A row off the step grid (unexpected bucketing) → leave the data alone rather than drop it.
+  if (byMs.size > 0 || out.length === rows.length) return rows;
+  return out;
 }

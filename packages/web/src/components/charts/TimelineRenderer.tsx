@@ -80,7 +80,7 @@ import { resolveMetricExpr } from "../../lib/customMetricSql";
 // Phase 101 (YAXIS-V119-01/02/03/04): Y-axis scale mode — absent → {} → byte-identical.
 import { yAxisScaleProps } from "../../lib/yAxisScale";
 // Phase 174 (TPLAY-V26-01..06): timeline player.
-import { isPlayerControlsOn, snapBandToBuckets } from "../../lib/timelinePlayer";
+import { isPlayerControlsOn, snapBandToBuckets, densifyBuckets } from "../../lib/timelinePlayer";
 import { useTimelinePlayer } from "../../hooks/useTimelinePlayer";
 import { TimelinePlayerControls } from "./TimelinePlayerControls";
 
@@ -231,7 +231,8 @@ export default function TimelineRenderer({ widget, tables }: Props): JSX.Element
 
   // ----- Data fetch state -----
   // eslint-disable-next-line react-hooks/rules-of-hooks
-  const [data, setData] = useState<Record<string, number | string | null>[]>([]);
+  // The fetched rows (only buckets that have rows). `data` (below) is what the chart + player see.
+  const [rawData, setData] = useState<Record<string, number | string | null>[]>([]);
 
   // Phase 86 (AXIS-V117-02/03): Y-axis tick formatter — per-widget override OR bound column default.
   // configVersion dep ensures the column-default refreshes when the column's display config is edited.
@@ -243,14 +244,14 @@ export default function TimelineRenderer({ widget, tables }: Props): JSX.Element
     }
     if (tableId !== undefined && valueFormatColumn(metricColumn, metrics[0]?.aggregation) !== "") {
       // Every numeric cell is a plotted value (the bucket key is a string or the x value, never the largest).
-      const maxAbs = data.reduce((m, r) => Object.values(r).reduce<number>((mm, v) => (typeof v === "number" && Number.isFinite(v) ? Math.max(mm, Math.abs(v)) : mm), m), 0);
+      const maxAbs = rawData.reduce((m, r) => Object.values(r).reduce<number>((mm, v) => (typeof v === "number" && Number.isFinite(v) ? Math.max(mm, Math.abs(v)) : mm), m), 0);
       const fmt = resolveAxisFormatter(tableId, metricColumn, maxAbs);
       return (v: unknown) => String(fmt(v) ?? v);
     }
     const countTick = countTickFormatter(metrics[0]?.aggregation); // a count: "32,000"
     if (countTick) return countTick;
     return (v: unknown) => String(v ?? "");
-  }, [cfg.yAxisFormat, tableId, metricColumn, metrics[0]?.aggregation, data, configVersion]);
+  }, [cfg.yAxisFormat, tableId, metricColumn, metrics[0]?.aggregation, rawData, configVersion]);
   // eslint-disable-next-line react-hooks/rules-of-hooks
   const [loading, setLoading] = useState(true);
   // eslint-disable-next-line react-hooks/rules-of-hooks
@@ -265,6 +266,16 @@ export default function TimelineRenderer({ widget, tables }: Props): JSX.Element
   // Phase 127 D-16: ROW truncation (distinct from the series-count note above).
   // eslint-disable-next-line react-hooks/rules-of-hooks
   const [rowLimit, setRowLimit] = useState<TruncationInfo | null>(null);
+
+  // Polish (live UAT 2026-12-15): with the player on, fill the buckets GROUP BY omitted (sparse data) with null
+  // rows, so every player step is one interval and the lines show real gaps. The chart and the player share this
+  // list. Player OFF: the fetched rows, unchanged.
+  // eslint-disable-next-line react-hooks/rules-of-hooks
+  const data = useMemo(() => {
+    if (!playerOn || !interval) return rawData;
+    const valueKeys = grouped ? seriesValues : metrics.map((_, i) => `metric_${i}`);
+    return densifyBuckets(rawData, interval.key, valueKeys);
+  }, [playerOn, interval, rawData, grouped, seriesValues, metrics]);
 
   // ----- Phase 174: timeline player — every frame commits through commitFilter (below, hoisted). -----
   // Declared before the fetch effect: TPLAY-V26-07's zoom (session-only, held by the hook) limits the fetch.
@@ -573,7 +584,8 @@ export default function TimelineRenderer({ widget, tables }: Props): JSX.Element
   // width, so short SI labels ("18M") reclaim left-edge space for the plot while long raw
   // values ("1,234,567") still fit. recharts 2.x YAxis width is a fixed number (no "auto").
   const yValueKeys = grouped ? top.series : metrics.map((_, i) => `metric_${i}`);
-  const numericValues = data.flatMap((row) => yValueKeys.map((k) => Number((row as Record<string, unknown>)[k])));
+  // Fetched rows only — the player's null filler rows add no values.
+  const numericValues = rawData.flatMap((row) => yValueKeys.map((k) => Number((row as Record<string, unknown>)[k])));
   const yAxisWidth = estimateValueAxisWidth(numericValues, (v) => yAxisTickFormatter(v));
 
   // Phase 101 (YAXIS-V119-01/02/03/04): plain call (not a hook) — data is only available here,
