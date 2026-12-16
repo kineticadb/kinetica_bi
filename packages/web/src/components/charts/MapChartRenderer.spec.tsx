@@ -658,6 +658,8 @@ vi.mock("./MapDrawToolbar", () => ({
         <button aria-label="Go to coordinates" aria-expanded={!!props.gotoOpen} onClick={props.onToggleGoto} />
         {/* Phase 169: Swipe is a toggle (not a draw mode). */}
         {props.swipeAvailable && <button aria-label="Swipe" aria-pressed={!!props.swipeOn} onClick={props.onToggleSwipe} />}
+        {/* Phase 173: Export map (last) opens the export dialog. */}
+        {props.onExportMap && <button aria-label="Export map" onClick={props.onExportMap} />}
       </div>
     );
   }),
@@ -9445,7 +9447,8 @@ describe("MapChartRenderer — Phase 170 go to coordinates", () => {
       render(<MapChartRenderer widget={makeWidget({ savedViews: [{ id: "a", name: "A", center: [0, 0], zoom: 3 }] })} tables={defaultTables} />);
     });
     const labels = [...screen.getByRole("toolbar", { name: "Drawing tools" }).querySelectorAll("button")].map((b) => b.getAttribute("aria-label"));
-    expect(labels.slice(-3)).toEqual(["Saved views", "Go to coordinates", "Swipe"]);
+    // Phase 173: Export map is last, after Swipe; nothing above it moves.
+    expect(labels.slice(-4)).toEqual(["Saved views", "Go to coordinates", "Swipe", "Export map"]);
     await press("Swipe");
     expect(screen.getByRole("group", { name: "Swipe layers" }).style.top).toBe("calc(268px)"); // 72 + 7 × 28
     await press("Go to coordinates");
@@ -9966,5 +9969,48 @@ describe("Phase 172 nearest N (NEAR-V26)", () => {
     _layersState.layers = [makeLayer({ id: 1, config: { spatialMode: "wkb", wkbColumn: "G", renderMode: "raster", visible: true } })];
     await renderMap();
     expect(screen.getByRole("button", { name: "Nearest" }).getAttribute("data-nearest-count")).toBe("0");
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/*  Phase 173 (MEXP-V26-01/04): map export                              */
+/* ------------------------------------------------------------------ */
+describe("MapChartRenderer — Phase 173 map export", () => {
+  beforeEach(() => {
+    _filterState.filters = {};
+    _layersState.layers = [makeLayer({ id: 1, position: 0, config: { ...makeLayer().config, name: "Pickups" } })];
+    lastMapInstance = null;
+    vi.clearAllMocks();
+    vi.stubGlobal("ResizeObserver", MockResizeObserver);
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  it("MEXP-RR1 basemap tiles load with crossOrigin anonymous (CARTO / XYZ and OSM), so export can read them", async () => {
+    const XYZ = (await import("ol/source/XYZ")).default as unknown as ReturnType<typeof vi.fn>;
+    const OSM = (await import("ol/source/OSM")).default as unknown as ReturnType<typeof vi.fn>;
+    const { rerender } = await act(async () =>
+      render(<MapChartRenderer widget={makeWidget({ basemap: "osm" })} tables={defaultTables} />),
+    );
+    expect(OSM.mock.calls.at(-1)?.[0]).toMatchObject({ crossOrigin: "anonymous" });
+    await act(async () => {
+      rerender(<MapChartRenderer widget={makeWidget({ basemap: "voyager" })} tables={defaultTables} />);
+    });
+    expect(XYZ.mock.calls.at(-1)?.[0]).toMatchObject({ crossOrigin: "anonymous" });
+  });
+
+  it("MEXP-RR2 Export map opens the export dialog with the widget title; Cancel closes it", async () => {
+    await act(async () => {
+      render(<MapChartRenderer widget={makeWidget()} tables={defaultTables} />);
+    });
+    expect(screen.queryByRole("dialog", { name: "Export map" })).toBeNull();
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Export map" }));
+    });
+    const dialog = screen.getByRole("dialog", { name: "Export map" });
+    expect((within(dialog).getByLabelText("Title") as HTMLInputElement).value).toBe("My Map");
+    await act(async () => {
+      fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    });
+    expect(screen.queryByRole("dialog", { name: "Export map" })).toBeNull();
   });
 });

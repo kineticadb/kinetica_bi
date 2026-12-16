@@ -12,9 +12,10 @@
  * pixels: 5 alpha samples per canvas (centre + the 25%/75% points), copied into one small
  * willReadFrequently scratch canvas and read back once (never getImageData on a map canvas),
  * blank only when every readable alpha is 0. Uncertain is NOT blank: a zero-area target (hidden widget/tab),
- * no visible layers, any unreadable canvas (CARTO XYZ tiles carry no crossOrigin, so that
- * canvas is tainted and getImageData throws), or any exception. Cost: the pixel check cannot
- * see a blank CARTO basemap canvas; the structural checks still apply.
+ * no visible layers, any unreadable canvas (basemap tiles load with crossOrigin "anonymous" since
+ * Phase 173, but a tile server that sends no CORS headers would still taint that canvas, and then
+ * getImageData throws), or any exception. Cost: the pixel check cannot see a blank tainted
+ * basemap canvas; the structural checks still apply.
  *
  * Blank -> one console.warn ("[kbi-map-blank] ...") with a diagnostic payload and ONE
  * re-render (updateSize + render) per arm; the re-check then logs "still blank" or
@@ -121,7 +122,7 @@ export function createCanvasProbe(
       const data = s.ctx.getImageData(0, 0, SAMPLE_POINTS, 1).data;
       return { lost, alphas: points.map((_, i) => data[i * 4 + 3]) };
     } catch {
-      scratch = null; // tainted (cross-origin tiles): the copy stays tainted, start fresh next time
+      scratch = null; // tainted (cross-origin source): the copy stays tainted, start fresh next time
       return { lost, alphas: unreadable };
     }
   };
