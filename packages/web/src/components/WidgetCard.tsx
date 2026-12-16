@@ -9,6 +9,7 @@ import WidgetRenderer from "./charts/WidgetRenderer";
 import { FilteringBadge } from "./FilteringBadge";
 import { MapFilteringBadge } from "./MapFilteringBadge";
 import { WidgetFilterBadge } from "./WidgetFilterBadge";
+import { ownBandExcludedSourceId } from "../lib/timelinePlayer";
 import type { FilterSelectionConfig } from "../types/filterSelection";
 import { coalesceCalendarFilterSelection } from "../lib/coalesceCalendarFilterSelection";
 
@@ -173,6 +174,7 @@ function WidgetCardImpl(
             <FilteringBadge tableId={(w.config as Record<string, unknown> | undefined)?.tableId as number | undefined} />
             <WidgetFilterBadge
               widgetId={w.id}
+              excludeSourceWidgetId={ownBandExcludedSourceId(w)}
               cfg={
                 w.type === "calendar"
                   ? coalesceCalendarFilterSelection((w.config as Record<string, unknown> | undefined) ?? {})

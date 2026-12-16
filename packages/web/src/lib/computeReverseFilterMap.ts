@@ -54,6 +54,11 @@ export type VizDescriptor = {
    * forces this to false internally for dv-bound vizs regardless of the value passed here.
    */
   spatialCapable: boolean;
+  /**
+   * Filters from this source widget never apply to this viz — a timeline with Player controls ON is not narrowed
+   * by its own band (orchestrator excludeOwnTimelineBand). Absent → byte-identical.
+   */
+  excludeSourceWidgetId?: number;
 };
 
 export type WidgetApplyEntry = {
@@ -106,9 +111,12 @@ export function computeReverseFilterMap(args: {
     // dv forces spatialCapable=false regardless of what the caller passed.
     const effectiveSpatialCapable = isDv ? false : viz.spatialCapable;
 
-    const activeList: ActiveFilter[] = isDv
+    const sourceList: ActiveFilter[] = isDv
       ? (args.dvFilters[viz.dynamicViewId as number] ?? [])
       : (viz.tableId !== undefined ? args.filters[viz.tableId] ?? [] : []);
+    const activeList = viz.excludeSourceWidgetId === undefined
+      ? sourceList
+      : sourceList.filter((f) => f.sourceWidgetId !== viz.excludeSourceWidgetId);
 
     const resolvedFilters = resolveFilterSet(effectiveCfg, activeList);
     for (const f of resolvedFilters) {

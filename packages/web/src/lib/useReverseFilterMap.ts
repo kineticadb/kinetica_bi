@@ -26,6 +26,7 @@ import {
 } from "./computeReverseFilterMap";
 import type { FilterSelectionConfig } from "../types/filterSelection";
 import { coalesceCalendarFilterSelection } from "./coalesceCalendarFilterSelection";
+import { ownBandExcludedSourceId } from "./timelinePlayer";
 
 // Mirrors useCombinationOrchestrator.ts's NON_TRIGGER_TYPES — widget types that never
 // produce a materialized combo view (and so are never a chart/table "applies-to" target).
@@ -76,6 +77,8 @@ export function enumerateVizDescriptors(args: {
     const cfg = (w.config ?? {}) as Record<string, unknown>;
     const tableId = cfg.tableId as number | undefined;
     const dynamicViewId = cfg.dynamicViewId as number | undefined;
+    // Polish: a Player-ON timeline is not narrowed by its own band (field set only then → others byte-identical).
+    const excludeSourceWidgetId = ownBandExcludedSourceId(w);
     vizs.push({
       vizKind: "widget",
       widgetId: w.id,
@@ -84,6 +87,7 @@ export function enumerateVizDescriptors(args: {
       tableId,
       dynamicViewId,
       spatialCapable: tableId !== undefined && targetsByTable.has(tableId),
+      ...(excludeSourceWidgetId !== undefined ? { excludeSourceWidgetId } : {}),
     });
   }
 

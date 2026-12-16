@@ -25,6 +25,8 @@ type Props = {
   spatialCapable: boolean;
   /** Widget id — enables ceiling-fallback detection via the combination store binding. */
   widgetId?: number;
+  /** Filters from this source are not filters on this widget (a Player-ON timeline's own band). */
+  excludeSourceWidgetId?: number;
 };
 
 // ─── Breakdown title builder ──────────────────────────────────────────────────

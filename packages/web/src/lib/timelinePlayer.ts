@@ -133,6 +133,17 @@ export function excludeOwnTimelineBand(
   return filters.filter((f) => f.sourceWidgetId !== widget.id);
 }
 
+/**
+ * The source widget id whose filters do not apply to this widget: a timeline with Player controls ON → its own id
+ * (its band never narrows itself — see excludeOwnTimelineBand); anything else → undefined. Used by the scope badge
+ * and the reverse filter map so they agree with what the orchestrator binds.
+ */
+export function ownBandExcludedSourceId(
+  widget: { id: number; type: string; config: Record<string, unknown> | undefined | null },
+): number | undefined {
+  return widget.type === "timeline" && isPlayerControlsOn(widget.config) ? widget.id : undefined;
+}
+
 // ---------------------------------------------------------------------------
 // TPLAY-V26-07: Zoom to band / Full range.
 // ---------------------------------------------------------------------------

@@ -99,8 +99,14 @@ export function useFilterScopeSummary(args: {
    * Omit to skip fallback detection (fellBack stays false).
    */
   vizKey?: string;
+  /**
+   * Filters from this source widget are not filters on this viz at all (dropped from applied AND total) — a
+   * timeline with Player controls ON is never narrowed by its own band (orchestrator excludeOwnTimelineBand).
+   * Omit → byte-identical.
+   */
+  excludeSourceWidgetId?: number;
 }): FilterScopeSummary {
-  const { cfg, tableId, dynamicViewId, spatialCapable, vizKey } = args;
+  const { cfg, tableId, dynamicViewId, spatialCapable, vizKey, excludeSourceWidgetId } = args;
 
   // SCOPED primitive selectors to drive re-renders on mutation (PITFALL S-02)
   const filterVersion = useFilterStore((s) => s.filterVersion);
@@ -124,6 +130,9 @@ export function useFilterScopeSummary(args: {
       activeFilters = filterState.dvFilters[dynamicViewId] ?? [];
     } else {
       activeFilters = tableId !== undefined ? (filterState.filters[tableId] ?? []) : [];
+    }
+    if (excludeSourceWidgetId !== undefined && activeFilters.some((f) => f.sourceWidgetId === excludeSourceWidgetId)) {
+      activeFilters = activeFilters.filter((f) => f.sourceWidgetId !== excludeSourceWidgetId);
     }
 
     const activeShapes = effectiveSpatialCapable ? spatialState.shapes : [];
@@ -165,5 +174,5 @@ export function useFilterScopeSummary(args: {
 
     return { ...summary, fellBack };
     // combinationVersion is a re-render trigger (vizToHash read imperatively above).
-  }, [cfg, tableId, dynamicViewId, spatialCapable, vizKey, filterVersion, spatialFilterVersion, dvFilterScopeDisabled, combinationVersion]);
+  }, [cfg, tableId, dynamicViewId, spatialCapable, vizKey, excludeSourceWidgetId, filterVersion, spatialFilterVersion, dvFilterScopeDisabled, combinationVersion]);
 }

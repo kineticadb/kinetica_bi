@@ -179,7 +179,8 @@ export function useCombinationOrchestrator(
     () =>
       widgets
         .filter((w) => isTriggerType(w.type) && typeof w.config.dynamicViewId === "number")
-        .map((w) => `dv:${w.config.dynamicViewId as number}:${w.id}`)
+        // Polish: a dv-bound timeline's Player controls flag changes its resolved set → part of the key.
+        .map((w) => `dv:${w.config.dynamicViewId as number}:${w.id}${w.type === "timeline" && isPlayerControlsOn(w.config) ? ":player" : ""}`)
         .sort()
         .join(","),
     [widgets],
@@ -404,7 +405,8 @@ export function useCombinationOrchestrator(
         // Phase 96-01 GAP 3: when dvScopeDisabled, treat as accept-all (cfg=undefined → resolveFilterSet returns all dvFilters).
         const cfg = dvScopeDisabled ? undefined : (w.type === "calendar" ? coalesceCalendarFilterSelection(w.config) : (w.config.filterSelection as FilterSelectionConfig | undefined));
         // dvFilters keyed by dvId — imperative read (Pitfall 4 — never subscribe to dvFilters array)
-        const dvFilters = (filterState.dvFilters[dvId] ?? []) as ReturnType<typeof resolveFilterSet>;
+        // Polish: a timeline with Player controls ON is not narrowed by its own band (mirrors the table loop).
+        const dvFilters = excludeOwnTimelineBand(w, (filterState.dvFilters[dvId] ?? []) as ReturnType<typeof resolveFilterSet>);
         const resolved = resolveFilterSet(cfg, dvFilters);
         // NO 4th shapes arg — dv + spatial is server-rejected 400 (94-RESEARCH §"dv + Spatial Deferred Boundary")
         const hash = stableComboHash("dv", dvId, resolved);
